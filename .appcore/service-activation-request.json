@@ -1,0 +1,7 @@
+{
+  "confirm": true,
+  "scope": "service-health-analytics-metadata-fcm-validation",
+  "noDelivery": true,
+  "noDeployment": true,
+  "requestId": "activation-20261128-01"
+}

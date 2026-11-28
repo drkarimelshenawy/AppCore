@@ -1,0 +1,82 @@
+name: AppCore external service activation
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.appcore/service-activation-request.json']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-service-activation
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'drkarimelshenawy/AppCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify authorized one-time activation
+        run: |
+          node --input-type=module -e "import fs from 'node:fs';const r=JSON.parse(fs.readFileSync('.appcore/service-activation-request.json','utf8'));if(r.confirm!==true||r.scope!=='service-health-analytics-metadata-fcm-validation'||r.noDelivery!==true||r.noDeployment!==true)throw Error('Unapproved operation')"
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/analytics.readonly
+      - name: Record actual service health
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          OPERATIONS_CONFIRM: 'true'
+        run: node scripts/appcore-operations.mjs health
+      - name: Import verified configured GA streams
+        if: always() && steps.auth.outcome == 'success'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          OPERATIONS_CONFIRM: 'true'
+          GA_EXMORE_PROPERTY: ${{ vars.GA_EXMORE_PROPERTY }}
+          GA_EXMORE_STREAM: ${{ vars.GA_EXMORE_STREAM }}
+          GA_ALTABLOH_PROPERTY: ${{ vars.GA_ALTABLOH_PROPERTY }}
+          GA_ALTABLOH_STREAM: ${{ vars.GA_ALTABLOH_STREAM }}
+          GA_ALTABLOH_WEB_PROPERTY: ${{ vars.GA_ALTABLOH_WEB_PROPERTY }}
+          GA_ALTABLOH_WEB_STREAM: ${{ vars.GA_ALTABLOH_WEB_STREAM }}
+        run: |
+          node scripts/appcore-operations.mjs analytics
+      - name: Inspect Google metadata without reading individual events
+        if: always() && steps.auth.outcome == 'success'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/verify-activation.mjs metadata
+      - name: Validate FCM authorization without delivering any message
+        if: always() && steps.auth.outcome == 'success'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          node --input-type=module <<'JS'
+          const r=await fetch('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send',{method:'POST',headers:{Authorization:'Bearer '+process.env.GOOGLE_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({validate_only:true,message:{topic:'appcore_activation_validation',data:{kind:'validation_only'}}}),redirect:'error',signal:AbortSignal.timeout(20000)});
+          console.log('FCM validate_only HTTP '+r.status);
+          await r.body?.cancel();
+          if(!r.ok)process.exitCode=1;
+          JS
+      - name: Report remaining configuration prerequisites
+        if: always()
+        env:
+          GA_ALTABLOH_WEB_PROPERTY: ${{ vars.GA_ALTABLOH_WEB_PROPERTY }}
+          GA_ALTABLOH_WEB_STREAM: ${{ vars.GA_ALTABLOH_WEB_STREAM }}
+          BQ_LOCATION: ${{ vars.BQ_LOCATION }}
+          BQ_EXMORE_PERF_TABLE: ${{ vars.BQ_EXMORE_PERF_TABLE }}
+          BQ_ALTABLOH_PERF_TABLE: ${{ vars.BQ_ALTABLOH_PERF_TABLE }}
+          APPCORE_AUTO_ANALYTICS: ${{ vars.APPCORE_AUTO_ANALYTICS }}
+          APPCORE_AUTO_DIAGNOSTICS: ${{ vars.APPCORE_AUTO_DIAGNOSTICS }}
+        run: |
+          node --input-type=module <<'JS'
+          for(const k of ['GA_ALTABLOH_WEB_PROPERTY','GA_ALTABLOH_WEB_STREAM','BQ_LOCATION','BQ_EXMORE_PERF_TABLE','BQ_ALTABLOH_PERF_TABLE'])console.log(k+': '+(process.env[k]?'set (not proof of correctness)':'missing'));
+          for(const k of ['APPCORE_AUTO_ANALYTICS','APPCORE_AUTO_DIAGNOSTICS'])console.log(k+': '+(process.env[k]==='true'?'enabled':'disabled'));
+          JS
