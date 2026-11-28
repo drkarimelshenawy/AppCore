@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/appcore-command-center]
+    paths-ignore: ['.appcore/operation-request.json']
 permissions:
   contents: read
 jobs:

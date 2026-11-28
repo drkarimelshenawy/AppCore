@@ -2,6 +2,7 @@ name: AppCore checks
 on:
   push:
     branches: [feat/appcore-command-center]
+    paths-ignore: ['.appcore/operation-request.json']
   pull_request:
   workflow_dispatch:
 concurrency:

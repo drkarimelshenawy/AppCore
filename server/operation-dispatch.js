@@ -50,11 +50,21 @@ export async function ownerDispatch(request,env,authorize,dispatch=dispatchOpera
  try{return respond(await dispatch(value,{token:env.APPCORE_OPERATION_TOKEN,invocation:value.invocation}),202)}
  catch(error){const stage=error instanceof UpstreamError?error.stage:'unknown',upstreamStatus=error instanceof UpstreamError?error.upstreamStatus:null;return respond({error:'Request not confirmed; inspect job status before retry',stage,upstreamStatus},upstreamStatus===409||upstreamStatus===422?409:502)}
 }
-export async function scheduledOperations(controller,env,dispatch=dispatchOperation){
+// A scheduled cycle never intentionally replaces an active owner job. Fail closed on unavailable status.
+export async function ownerOperationsIdle(token,fetchImpl=(...args)=>globalThis.fetch(...args)){
+ if(!token)return false;
+ try{
+  const url=repo+'/actions/workflows/appcore-operations.yml/runs?branch='+encodeURIComponent(branch)+'&per_page=10';
+  const data=await githubRequest(fetchImpl,url,{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'AppCore-cycle'}},'cycle_status');
+  return Array.isArray(data.workflow_runs)&&data.workflow_runs.length>0&&data.workflow_runs.every(r=>r.head_branch===branch&&r.status==='completed');
+ }catch{return false}
+}
+export async function scheduledOperations(controller,env,dispatch=dispatchOperation,idle=ownerOperationsIdle){
  if(env.APPCORE_OPERATION_BRIDGE!=='true'||env.APPCORE_AUTO_CYCLE!=='true'||!env.APPCORE_OPERATION_TOKEN)return null;
  const t=controller?.scheduledTime;
  if(!Number.isFinite(t)||new Date(t).getUTCHours()!==3||new Date(t).getUTCMinutes()!==0)return null;
  // Daily aggregate imports; existing 30-minute service probes remain unchanged.
+ if(!await idle(env.APPCORE_GITHUB_READ_TOKEN))return null;
  const invocation='cycle-'+Math.floor(t/86400000);
  return dispatch({operation:'cycle',confirm:true},{token:env.APPCORE_OPERATION_TOKEN,invocation});
 }
