@@ -3,6 +3,7 @@ import {ownerDispatch,scheduledOperations} from './operation-dispatch.js';
 import {ownerIntegrationStatus} from './integration-status.js';
 import {checkWebsite} from './website-monitor.js';
 import {delegatedProof} from './delegated-proof.js';
+import {githubConnectionProof} from './github-connection-proof.js';
 import {createOwnerFirestore} from './owner-firestore.js';
 const readApp=createOwnerFirestore({projectId:'appcore-2026'});
 // Isolated network diagnostics. No credentials, writes or notification delivery.
@@ -32,6 +33,7 @@ export default {
   if(pilotConfig&&request.method==='GET')return readPublicConfig(pilotConfig[1],pilotConfig[2],undefined,'pilot');
   const config=/^\/api\/v1\/apps\/([a-z0-9-]+)\/([a-z]+)\/config$/.exec(path);
   if(config&&request.method==='GET')return readPublicConfig(config[1],config[2]);
+  if(path==='/internal/github-connection-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return githubConnectionProof(request,env);
   if(path==='/internal/delegated-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return delegatedProof(request);
   const match=/^\/api\/apps\/(exmore|altabloh)(\/website)?$/.exec(path);
   if(match){

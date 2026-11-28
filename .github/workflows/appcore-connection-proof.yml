@@ -1,0 +1,26 @@
+name: AppCore Worker connection proof
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.appcore/connection-proof-request.json']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  proof:
+    if: github.repository == 'drkarimelshenawy/AppCore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check corrected live worker with existing WIF trust
+        shell: bash
+        run: |
+          set -euo pipefail
+          audience='https://iam.googleapis.com/projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github'
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$audience" | jq -er .value)
+          echo "::add-mask::$token"
+          curl -fsS --max-time 40 -X POST -H "Authorization: Bearer $token" https://appcore-poc.dr-karimelshenawy.workers.dev/internal/github-connection-proof | jq -c .
+      - name: Confirm owner auth still rejects anonymous operations
+        run: |
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://appcore-2026.web.app' -H 'Content-Type: application/json' -d '{"operation":"health","confirm":true}' https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations)" = 401

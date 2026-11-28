@@ -4,8 +4,8 @@ const validTime=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(
 const slug=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 class UpstreamHTTP extends Error {constructor(status){super('Upstream HTTP');this.status=status}}
 async function json(url,token,fetchImpl,extra={}){
- const r=await fetchImpl(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json',...extra},redirect:'error',signal:AbortSignal.timeout(8000)});
- if(!r.ok){await r.body?.cancel();throw new UpstreamHTTP(r.status)}
+ const r=await fetchImpl(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json',...extra},redirect:'manual',signal:AbortSignal.timeout(8000)});
+ if(!r.ok){try{await r.body?.cancel()}catch{}throw new UpstreamHTTP(r.status)}
  const raw=await r.text();if(raw.length>1500000)throw Error('Oversized response');return JSON.parse(raw);
 }
 export async function githubStatus(env,fetchImpl=(...a)=>fetch(...a)){

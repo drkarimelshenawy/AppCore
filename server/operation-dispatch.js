@@ -4,7 +4,12 @@ const branch='feat/appcore-command-center';
 const path='.appcore/operation-request.json';
 const operations=new Set(['notify','webnotify','health','analytics','diagnostics','cycle']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-class UpstreamError extends Error { constructor(stage,status){super('GitHub request failed');this.stage=stage;this.upstreamStatus=status} }
+class UpstreamError extends Error { constructor(stage,status=null){super('GitHub request failed');this.stage=stage;this.upstreamStatus=status} }
+async function githubRequest(fetchImpl,url,options,stage){
+ let r;try{r=await fetchImpl(url,{...options,redirect:'manual',signal:AbortSignal.timeout(10000)})}catch{throw new UpstreamError(stage+'_transport')}
+ if(!r.ok){try{await r.body?.cancel()}catch{}throw new UpstreamError(stage,r.status)}
+ try{return await r.json()}catch{throw new UpstreamError(stage+'_decode',r.status)}
+}
 export function operationRequest(input,invocation=crypto.randomUUID()){
  if(!input||input.confirm!==true||!operations.has(input.operation))throw Error('Invalid operation');
  const notify=['notify','webnotify'].includes(input.operation);
@@ -17,18 +22,14 @@ export async function dispatchOperation(input,{token,fetchImpl=(...a)=>fetch(...
  if(typeof token!=='string'||!token.trim())throw Error('Operation bridge not activated');
  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'AppCore-operations','Content-Type':'application/json'};
  const url=repo+'/contents/'+path;
- const get=await fetchImpl(url+'?ref='+encodeURIComponent(branch),{headers,redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!get.ok){await get.body?.cancel();throw new UpstreamError('read_request',get.status)}
- const old=await get.json();
- if(old.path!==path||!/^[0-9a-f]{40}$/.test(old.sha??''))throw Error('Unexpected request file');
+ const old=await githubRequest(fetchImpl,url+'?ref='+encodeURIComponent(branch),{headers},'read_request');
+ if(old.path!==path||!/^[0-9a-f]{40}$/.test(old.sha??''))throw new UpstreamError('read_request_contract',200);
  if(typeof old.content==='string'&&old.encoding==='base64'){
   let previous;try{previous=JSON.parse(atob(old.content.replace(/\s/g,'')))}catch{}
   if(previous?.invocation===value.invocation)return {status:'already_requested'};
  }
- const put=await fetchImpl(url,{method:'PUT',headers,redirect:'error',signal:AbortSignal.timeout(10000),body:JSON.stringify({branch,sha:old.sha,message:'AppCore: approve '+value.operation+' operation',content:btoa(JSON.stringify(value,null,2)+'\n')})});
- if(!put.ok){await put.body?.cancel();throw new UpstreamError('write_request',put.status)}
- const result=await put.json();
- if(!/^[0-9a-f]{40}$/.test(result.commit?.sha??''))throw Error('No commit receipt');
+ const result=await githubRequest(fetchImpl,url,{method:'PUT',headers,body:JSON.stringify({branch,sha:old.sha,message:'AppCore: approve '+value.operation+' operation',content:btoa(JSON.stringify(value,null,2)+'\n')})},'write_request');
+ if(!/^[0-9a-f]{40}$/.test(result.commit?.sha??''))throw new UpstreamError('write_request_contract',200);
  return {status:'requested',commit:result.commit.sha};
 }
 export async function ownerDispatch(request,env,authorize,dispatch=dispatchOperation){
