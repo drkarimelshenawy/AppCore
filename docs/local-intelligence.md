@@ -1,0 +1,2 @@
+# Local intelligence
+The canonical conflict planner is sdk/sync-conflicts.mjs. Consumers vendor exact bytes at an explicit AppCore commit. planMerge is advisory only; scope validation is not authentication. compareVehicleSnapshots provides read-only SHA-256 comparison of vehicle records in two local snapshots, excluding settings; it never merges, transmits or deletes data. No cloud transport, accounts, tombstone protocol or automatic cloud restore is enabled.
