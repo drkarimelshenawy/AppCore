@@ -2,9 +2,10 @@
 const repos=Object.freeze({appcore:['AppCore','feat/appcore-command-center'],exmore:['todo-shift-android','feat/exmore-official-identity-migration'],altabloh:['3al-Tabloh','feat/official-identity-migration-20261125']});
 const validTime=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;
 const slug=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
+class UpstreamHTTP extends Error {constructor(status){super('Upstream HTTP');this.status=status}}
 async function json(url,token,fetchImpl,extra={}){
  const r=await fetchImpl(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json',...extra},redirect:'error',signal:AbortSignal.timeout(8000)});
- if(!r.ok){await r.body?.cancel();throw Error('Upstream HTTP '+r.status)}
+ if(!r.ok){await r.body?.cancel();throw new UpstreamHTTP(r.status)}
  const raw=await r.text();if(raw.length>1500000)throw Error('Oversized response');return JSON.parse(raw);
 }
 export async function githubStatus(env,fetchImpl=(...a)=>fetch(...a)){
@@ -19,7 +20,7 @@ export async function githubStatus(env,fetchImpl=(...a)=>fetch(...a)){
     return {id:w.id,name:typeof w.name==='string'?w.name.slice(0,100):'Workflow',commit:w.head_sha,status:w.status,conclusion:typeof w.conclusion==='string'?w.conclusion.slice(0,30):null,updatedAt:validTime(w.updated_at),url:'https://github.com/drkarimelshenawy/'+repo+'/actions/runs/'+w.id};
    });
    return {id,branch,status:'available',runs};
-  }catch{return {id,branch,status:'unavailable'}}
+  }catch(error){return {id,branch,status:'unavailable',reason:error instanceof UpstreamHTTP?(error.status===401?'unauthorized':error.status===403?'forbidden':error.status===404?'repository_or_actions_not_found':error.status===429?'rate_limited':'upstream_http'):'network_or_invalid_response',upstreamStatus:error instanceof UpstreamHTTP?error.status:null}}
  }));
  return {status:projects.every(x=>x.status==='available')?'available':projects.some(x=>x.status==='available')?'partial':'unavailable',projects};
 }

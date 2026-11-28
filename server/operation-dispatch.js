@@ -4,6 +4,7 @@ const branch='feat/appcore-command-center';
 const path='.appcore/operation-request.json';
 const operations=new Set(['notify','webnotify','health','analytics','diagnostics','cycle']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+class UpstreamError extends Error { constructor(stage,status){super('GitHub request failed');this.stage=stage;this.upstreamStatus=status} }
 export function operationRequest(input,invocation=crypto.randomUUID()){
  if(!input||input.confirm!==true||!operations.has(input.operation))throw Error('Invalid operation');
  const notify=['notify','webnotify'].includes(input.operation);
@@ -17,7 +18,7 @@ export async function dispatchOperation(input,{token,fetchImpl=(...a)=>fetch(...
  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'AppCore-operations','Content-Type':'application/json'};
  const url=repo+'/contents/'+path;
  const get=await fetchImpl(url+'?ref='+encodeURIComponent(branch),{headers,redirect:'error',signal:AbortSignal.timeout(10000)});
- if(!get.ok)throw Error('Operation request unavailable: '+get.status);
+ if(!get.ok){await get.body?.cancel();throw new UpstreamError('read_request',get.status)}
  const old=await get.json();
  if(old.path!==path||!/^[0-9a-f]{40}$/.test(old.sha??''))throw Error('Unexpected request file');
  if(typeof old.content==='string'&&old.encoding==='base64'){
@@ -25,7 +26,7 @@ export async function dispatchOperation(input,{token,fetchImpl=(...a)=>fetch(...
   if(previous?.invocation===value.invocation)return {status:'already_requested'};
  }
  const put=await fetchImpl(url,{method:'PUT',headers,redirect:'error',signal:AbortSignal.timeout(10000),body:JSON.stringify({branch,sha:old.sha,message:'AppCore: approve '+value.operation+' operation',content:btoa(JSON.stringify(value,null,2)+'\n')})});
- if(!put.ok)throw Error('Operation request not confirmed: '+put.status);
+ if(!put.ok){await put.body?.cancel();throw new UpstreamError('write_request',put.status)}
  const result=await put.json();
  if(!/^[0-9a-f]{40}$/.test(result.commit?.sha??''))throw Error('No commit receipt');
  return {status:'requested',commit:result.commit.sha};
@@ -33,7 +34,7 @@ export async function dispatchOperation(input,{token,fetchImpl=(...a)=>fetch(...
 export async function ownerDispatch(request,env,authorize,dispatch=dispatchOperation){
  const origin=request.headers.get('Origin');
  const allowed=['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com','https://appcore-2026--gateway-poc-ill315eo.web.app'].includes(origin);
- const headers={'Cache-Control':'no-store','Vary':'Origin',...(allowed?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}:{})};
+ const headers={'Cache-Control':'no-store','Vary':'Origin',...(allowed?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, Idempotency-Key'}:{})};
  const respond=(body,status)=>Response.json(body,{status,headers});
  if(!allowed)return respond({error:'Forbidden origin'},403);
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -44,9 +45,9 @@ export async function ownerDispatch(request,env,authorize,dispatch=dispatchOpera
  if(env.APPCORE_OPERATION_BRIDGE!=='true'||!env.APPCORE_OPERATION_TOKEN)return respond({error:'Operation bridge not activated'},503);
  if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')??''))return respond({error:'JSON required'},415);
  let value;
- try{const raw=await request.text();if(raw.length>1024)throw Error();value=operationRequest(JSON.parse(raw));}catch{return respond({error:'Invalid operation'},400)}
+ try{const raw=await request.text();if(raw.length>1024)throw Error();const key=request.headers.get('Idempotency-Key');if(key!==null&&!uuid.test(key))throw Error();value=operationRequest(JSON.parse(raw),key??crypto.randomUUID());}catch{return respond({error:'Invalid operation'},400)}
  try{return respond(await dispatch(value,{token:env.APPCORE_OPERATION_TOKEN,invocation:value.invocation}),202)}
- catch{return respond({error:'Request not confirmed; inspect job status before retry'},502)}
+ catch(error){const stage=error instanceof UpstreamError?error.stage:'unknown',upstreamStatus=error instanceof UpstreamError?error.upstreamStatus:null;return respond({error:'Request not confirmed; inspect job status before retry',stage,upstreamStatus},upstreamStatus===409||upstreamStatus===422?409:502)}
 }
 export async function scheduledOperations(controller,env,dispatch=dispatchOperation){
  if(env.APPCORE_OPERATION_BRIDGE!=='true'||env.APPCORE_AUTO_CYCLE!=='true'||!env.APPCORE_OPERATION_TOKEN)return null;

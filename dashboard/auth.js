@@ -479,11 +479,14 @@ window.appcoreDispatchOperation=async(operation,notificationId='')=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
- if(!r.ok)throw Error('Gateway HTTP '+r.status+' — لم يتم تأكيد الطلب');
+ const key='appcore:operation:'+operation+':'+notificationId;let invocation=sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
+ const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':invocation},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
+ if(!r.ok){let failure={};try{failure=await r.json()}catch{}throw Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب')}
  const v=await r.json();
- if(ticket!==generation||auth.currentUser!==user||v.status!=='requested'||!/^[0-9a-f]{40}$/.test(v.commit??''))throw Error('No request receipt');
- return v.commit;
+ if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+ if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
+ if(v.status!=='requested'||!/^[0-9a-f]{40}$/.test(v.commit??''))throw Error('No request receipt');
+ sessionStorage.removeItem(key);return v.commit;
 };
 
 window.appcoreExternalStatus=async()=>{
