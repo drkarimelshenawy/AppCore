@@ -53,7 +53,8 @@ export async function ownerDispatch(request,env,authorize,dispatch=dispatchOpera
 export async function scheduledOperations(controller,env,dispatch=dispatchOperation){
  if(env.APPCORE_OPERATION_BRIDGE!=='true'||env.APPCORE_AUTO_CYCLE!=='true'||!env.APPCORE_OPERATION_TOKEN)return null;
  const t=controller?.scheduledTime;
- if(!Number.isFinite(t)||new Date(t).getUTCMinutes()!==0)return null;
- const invocation='cycle-'+Math.floor(t/3600000);
+ if(!Number.isFinite(t)||new Date(t).getUTCHours()!==3||new Date(t).getUTCMinutes()!==0)return null;
+ // Daily aggregate imports; existing 30-minute service probes remain unchanged.
+ const invocation='cycle-'+Math.floor(t/86400000);
  return dispatch({operation:'cycle',confirm:true},{token:env.APPCORE_OPERATION_TOKEN,invocation});
 }

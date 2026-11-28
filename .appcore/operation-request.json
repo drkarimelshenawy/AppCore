@@ -1,6 +1,6 @@
 {
-  "operation": "health",
+  "operation": "cycle",
   "notificationId": "",
   "confirm": true,
-  "invocation": "c75e2793-306b-460d-8195-b471c938d7da"
+  "invocation": "cycle-final-manual-20261129"
 }

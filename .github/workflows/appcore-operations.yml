@@ -65,17 +65,14 @@ jobs:
           OPERATIONS_CONFIRM: 'true'
           OPERATION: ${{ steps.request.outputs.operation }}
           NOTIFICATION_ID: ${{ steps.request.outputs.notification_id }}
-          GA_EXMORE_PROPERTY: ${{ vars.GA_EXMORE_PROPERTY }}
-          GA_EXMORE_STREAM: ${{ vars.GA_EXMORE_STREAM }}
-          GA_ALTABLOH_PROPERTY: ${{ vars.GA_ALTABLOH_PROPERTY }}
-          GA_ALTABLOH_STREAM: ${{ vars.GA_ALTABLOH_STREAM }}
-          GA_ALTABLOH_WEB_PROPERTY: ${{ vars.GA_ALTABLOH_WEB_PROPERTY }}
-          GA_ALTABLOH_WEB_STREAM: ${{ vars.GA_ALTABLOH_WEB_STREAM }}
-          BQ_LOCATION: ${{ vars.BQ_LOCATION }}
-          BQ_EXMORE_PERF_TABLE: ${{ vars.BQ_EXMORE_PERF_TABLE }}
-          BQ_ALTABLOH_PERF_TABLE: ${{ vars.BQ_ALTABLOH_PERF_TABLE }}
-          AUTO_ANALYTICS: ${{ vars.APPCORE_AUTO_ANALYTICS }}
-          AUTO_DIAGNOSTICS: ${{ vars.APPCORE_AUTO_DIAGNOSTICS }}
+          GA_EXMORE_PROPERTY: ${{ vars.GA_EXMORE_PROPERTY || '565755286' }}
+          GA_EXMORE_STREAM: ${{ vars.GA_EXMORE_STREAM || '16409781993' }}
+          GA_ALTABLOH_PROPERTY: ${{ vars.GA_ALTABLOH_PROPERTY || '565755286' }}
+          GA_ALTABLOH_STREAM: ${{ vars.GA_ALTABLOH_STREAM || '16409785340' }}
+          GA_ALTABLOH_WEB_PROPERTY: ${{ vars.GA_ALTABLOH_WEB_PROPERTY || '565755286' }}
+          GA_ALTABLOH_WEB_STREAM: ${{ vars.GA_ALTABLOH_WEB_STREAM || '16432238318' }}
+          AUTO_ANALYTICS: ${{ vars.APPCORE_AUTO_ANALYTICS || 'true' }}
+          AUTO_DIAGNOSTICS: ${{ vars.APPCORE_AUTO_DIAGNOSTICS || 'true' }}
         run: |
           set -euo pipefail
           case "$OPERATION" in
