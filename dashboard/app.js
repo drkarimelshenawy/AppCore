@@ -466,7 +466,7 @@ function sona3MetricsPanel(a){
 }
 
 function pilotPairPanel(a,readOnly=false){
- const p=readOnly?card('قياسات أجهزة الاختبار','العدادات ومقياس بدء التشغيل من الأجهزة التي سمحت بالمشاركة'):card('ربط أجهزة الاختبار','رمز خاص لكل جهاز؛ لا تشاركه علنًا');
+ const p=readOnly?card('قياسات أجهزة الاختبار','العدادات ومقياس بدء التشغيل من الأجهزة التي سمحت بالمشاركة'):card(a.id==='sona3'?'أجهزة صُنّاع الحياة وإشعاراتها':'ربط أجهزة الاختبار','رمز خاص لكل جهاز؛ لا تشاركه علنًا');
  const platform=el('select');for(const v of (a.id==='exmore'?['android']:['android','web'])){const o=el('option',v);o.value=v;platform.append(o)}
  const create=el('button','إنشاء رمز ربط');const load=el('button','عرض الأجهزة');const out=el('div',undefined,'pilot-pair-output');
  async function act(fn){create.disabled=load.disabled=true;try{await fn()}catch(e){out.textContent=e.message}finally{create.disabled=load.disabled=false}}
@@ -485,12 +485,19 @@ function pilotPairPanel(a,readOnly=false){
   const m=r.metrics;
   line.append(el('p',m?'تشغيلات '+m.launches+' · أخطاء '+m.errors+' · أعطال Android '+(m.nativeCrashes??0)+' · فئة بدء التشغيل '+m.startupBucket:'لا قياسات'));
   if(!readOnly&&r.pushToken){
-   const send=el('button','إشعار اختباري للجهاز');
-   send.onclick=()=>act(async()=>{if(confirm('إرسال إشعار اختبار إلى هذا الجهاز فقط؟')){
-    const id=await window.appcoreSonaPush(r.token,true);
-    out.textContent='معرّف طلب الاختبار: '+id+' — شغّل sonanotify في AppCore Operations للتحقق من التسليم.';
-   }});
-   line.append(send);
+   const title=el('input');title.placeholder='عنوان الإشعار';title.maxLength=80;title.setAttribute('aria-label','عنوان الإشعار');
+   const body=el('textarea');body.placeholder='رسالة عامة فقط — لا تكتب بيانات حالات أو أشخاص';body.maxLength=400;body.setAttribute('aria-label','نص الإشعار');
+   const send=el('button','إرسال إشعار لهذا الجهاز');send.disabled=r.versionCode<62006;
+   send.onclick=()=>act(async()=>{
+    if(!title.value.trim()||!body.value.trim())throw Error('اكتب العنوان والرسالة');
+    if(!confirm('إرسال هذا الإشعار العام إلى الجهاز المحدد فقط؟'))return;
+    send.disabled=true;
+    const id=await window.appcoreSonaPush(r.token,true,{title:title.value,body:body.value});
+    try{const commit=await window.appcoreDispatchOperation('webnotify',id);out.textContent='تم تسجيل طلب الإرسال؛ لم يؤكد التسليم بعد. '+commit;}
+    catch(e){out.textContent='الطلب مسجل: '+id+' — تعذر تأكيد تشغيل الإرسال. شغّل sonanotify لهذا المعرّف فقط من AppCore Operations؛ لا تكرر إنشاء الطلب.';}
+   });
+   if(r.versionCode<62006)line.append(el('p','يلزم تحديث الجهاز إلى الإصدار 6.2.5 لاستقبال الرسائل العامة.'));
+   line.append(title,body,send);
   }
  }
  out.append(line)}});
@@ -671,7 +678,7 @@ function keepAlivePanel(){
 }
 
 function sonaReleasePanel(a){
- const panel=card('إصدار Sona3 الموقّع','اعتمد APK موقّعًا من إصدارات Sona3 فقط. التطبيق يتحقق من الملف والتوقيع قبل مشاركته.');
+ const panel=card('إصدار Sona3 الموقّع','اعتمد APK موقّعًا من إصدارات Sona3 فقط. التطبيق يتحقق من الملف والتوقيع قبل فتح مثبت Android بموافقة المستخدم.');
  const input=(label)=>{const field=el('input');field.placeholder=label;field.setAttribute('aria-label',label);return field;};
  const version=input('الإصدار'),code=input('Version code'),url=input('GitHub release APK URL'),sha=input('SHA-256'),out=el('p');
  const publish=action('اعتماد الإصدار',async()=>{

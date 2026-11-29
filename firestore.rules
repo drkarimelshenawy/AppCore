@@ -374,7 +374,11 @@ service cloud.firestore {
   // Same delivery queue, separate validated Sona3 job shape, one paired device.
   match /webPushJobs/{id} {
    allow create: if owner() && id.matches('[0-9a-f-]{36}')
-    && request.resource.data.keys().hasOnly(['appId','pairing','status','createdAt'])
+    && (request.resource.data.keys().hasOnly(['appId','pairing','status','createdAt'])
+      || (request.resource.data.keys().hasAll(['title','body'])
+        && request.resource.data.keys().hasOnly(['appId','pairing','status','createdAt','title','body'])
+        && request.resource.data.title is string && request.resource.data.title.size()>0 && request.resource.data.title.size()<=80
+        && request.resource.data.body is string && request.resource.data.body.size()>0 && request.resource.data.body.size()<=400))
     && request.resource.data.appId == 'sona3' && request.resource.data.status == 'queued'
     && request.resource.data.pairing.matches('[0-9a-f]{64}')
     && request.resource.data.createdAt == request.time

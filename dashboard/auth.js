@@ -566,9 +566,11 @@ window.registerSona3Pilot = async () => {
  });
 };
 
-window.appcoreSonaPush=async(pairing,confirmed)=>{
+window.appcoreSonaPush=async(pairing,confirmed,notice=null)=>{
  if(!ready||auth.currentUser?.uid!==owner||confirmed!==true||!/^[a-f0-9]{64}$/.test(pairing))throw Error('Invalid request');
+ const message=notice===null?{}:{title:notice.title?.trim(),body:notice.body?.trim()};
+ if(notice!==null&&(typeof message.title!=='string'||!message.title||message.title.length>80||typeof message.body!=='string'||!message.body||message.body.length>400))throw Error('عنوان أو رسالة غير صالحة');
  const id=crypto.randomUUID();
- await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',pairing,status:'queued',createdAt:serverTimestamp()});
+ await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',pairing,...message,status:'queued',createdAt:serverTimestamp()});
  return id;
 };

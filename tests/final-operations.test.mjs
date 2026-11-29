@@ -56,3 +56,18 @@ test('Sona3 sends only fixed data to the exact paired device after the queue cla
  await assert.rejects(api.sonanotify(id),/Invalid Sona3 test request/);
  assert.equal(sent,1);
 });
+
+test('Sona3 general notice routes through existing owner bridge and rejects old builds',async()=>{
+ const pair='b'.repeat(64),target='synthetic-push-token-for-notice-only',name=root+'/webPushJobs/'+id;
+ let version=62005,claimed=false,sent=0;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture-revision',fields:{appId:s('sona3'),pairing:s(pair),title:s('Maintenance'),body:s('Public service notice'),createdAt:job.createdAt,status:s(claimed?'sending':'queued')}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/pairedDevices/sona3/items/'+pair))return Response.json({name:root+'/pairedDevices/sona3/items/'+pair,fields:{platform:s('web'),pushToken:s(target),versionCode:{integerValue:String(version)}}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({})}
+  assert.ok(claimed);const payload=JSON.parse(opts.body).message;assert.equal(payload.token,target);assert.deepEqual(payload.data,{type:'sona3_notice',title:'Maintenance',body:'Public service notice'});sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/Device needs final/);assert.equal(sent,0);assert.equal(claimed,false);
+ version=62006;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+ await assert.rejects(api.webnotify(id),/Invalid Sona3 test request/);assert.equal(sent,1);
+});

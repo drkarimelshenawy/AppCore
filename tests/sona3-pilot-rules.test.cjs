@@ -75,3 +75,15 @@ test('Sona3 push and telemetry require the existing capability and reject payloa
  await assertFails(updateDoc(doc(guest,...path),{metrics,metricsAt:serverTimestamp()}));
  await assertFails(getDoc(doc(guest,...path)));
 });
+
+test('general Sona3 notice requires owner, existing device and bounded text',async()=>{
+ const admin=env.authenticatedContext(owner).firestore(),guest=env.unauthenticatedContext().firestore();
+ const pair='f'.repeat(64);
+ await assertSucceeds(setDoc(doc(admin,'pairedDevices','sona3','items',pair),{platform:'web',versionCode:0,lastSeen:serverTimestamp()}));
+ const target=doc(admin,'webPushJobs','22222222-2222-4222-8222-222222222222');
+ const shape=()=>({appId:'sona3',pairing:pair,title:'Notice',body:'General public service message',status:'queued',createdAt:serverTimestamp()});
+ await assertFails(setDoc(doc(guest,'webPushJobs',target.id),shape()));
+ await assertFails(setDoc(target,{...shape(),body:'x'.repeat(401)}));
+ await assertFails(setDoc(target,{...shape(),patient:'not allowed'}));
+ await assertSucceeds(setDoc(target,shape()));
+});
