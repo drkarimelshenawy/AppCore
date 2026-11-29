@@ -96,9 +96,9 @@ service cloud.firestore {
   }
 
   match /pilotConfigs/{id} {
-   allow get: if id in ['exmore_android','altabloh_android','altabloh_web'];
+   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android'];
    allow list: if owner();
-   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web']
+   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android']
     && request.resource.data.keys().hasOnly(['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'])
     && request.resource.data.schemaVersion == 1
     && id == request.resource.data.projectId + '_' + request.resource.data.platform
