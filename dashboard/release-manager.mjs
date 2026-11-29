@@ -86,12 +86,25 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     const candidate=candidates[Number(assets.value)];
     if(assets.value===''||!candidate||!verification)return;
     let result=await verification('read',app.value,candidate);
-    if(!result.record&&['not-requested','queued'].includes(result.status)){
+    if(!result.record&&['not-requested','queued','retryable','trust-required'].includes(result.status)){
       if(!confirm(t('فحص هذا الملف دون نشره؟','Verify this APK without publishing?')))return;
       result=await verification('request',app.value,{...candidate,confirm:true});
     }
     if(result.record){dynamic.push(result.record);display(result.record);report(t('تم فحص التوقيع والملف بنجاح.','Signature and APK verified.'));}
-    else report(t('حالة الفحص: ','Verification: ')+result.status+t(' — تابع النتيجة من نفس الزر.',' — check again using this button.'));
+    else {
+      const descriptions={
+        'not-requested':t('لم يبدأ الفحص','Not requested'),
+        'queued':t('طلب الفحص محفوظ','Verification queued'),
+        'queued-or-processed':t('الطلب محفوظ بالفعل','Request already saved'),
+        'requested':t('تم طلب تشغيل الفحص','Verification requested'),
+        'busy':t('الخادم مشغول، حاول لاحقًا','Runner busy; try later'),
+        'unconfirmed':t('تعذر تأكيد تشغيل الفحص، راجع النتيجة','Dispatch unconfirmed; check result'),
+        'trust-required':t('شهادة توقيع التطبيق تحتاج اعتمادًا رسميًا مرة واحدة','Official signing identity requires one-time approval'),
+        'retryable':t('تعذر تنزيل الملف، يمكن إعادة الفحص','Download failed; verification may be retried'),
+        'rejected':t('رُفض الملف: الهوية أو التوقيع أو البصمة غير متوافقة','Rejected: identity, signature or digest mismatch')
+      };
+      report(t('حالة الفحص: ','Verification: ')+(descriptions[result.status]||t('غير مؤكدة','Unconfirmed')));
+    }
   }));
   assets.onchange=()=>run(async()=>{
     report('');display(null);

@@ -619,7 +619,7 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
  if(action!=='request'||candidate.confirm!==true||!validAsset(project,candidate.url,candidate.size,sha))throw Error('Invalid APK request');
  const created=await runTransaction(db,async tx=>{
   const prior=await tx.get(ref);check();
-  if(prior.exists())return prior.data().status==='queued';
+  if(prior.exists())return ['queued','retryable','trust-required'].includes(prior.data().status);
   tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp()});return true;
  });
  if(!created)return {status:'queued-or-processed'};

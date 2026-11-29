@@ -115,3 +115,23 @@ test('v2 clients fail open for local access and honor the Web activation capabil
   assert.equal((await resolveReleasePolicy('sona3','web',6,{fetchImpl,capabilities:['safe-web-activation-v2']})).state,'activate-web');
   assert.deepEqual(await resolveReleasePolicy('sona3','web',6,{fetchImpl:async()=>{throw Error('offline')}}),{state:'unavailable',localAccess:true});
 });
+
+test('dynamic attestation is trusted only from privileged runner and matches every release field',async()=>{
+  const sha='b'.repeat(64),signer='c'.repeat(64),key='exmore_'+sha;
+  const att={schemaVersion:2,projectId:'exmore',applicationId:'com.exmore.app',versionCode:900,versionName:'9.0',
+    url:'https://github.com/drkarimelshenawy/todo-shift-android/releases/download/v9/signed.apk',sha256:sha,signerSha256:signer,size:120,verification:'verified'};
+  const ref=firebase.doc(db,'simpleApkAttestations',key);
+  await assertFails(firebase.setDoc(ref,att));
+  await assertFails(firebase.setDoc(firebase.doc(db,'simpleApkTrust','exmore'),{applicationId:att.applicationId,signerSha256:signer}));
+  const service=centralReleaseStore({...deps(),publicOrigin:()=>false});
+  const request={app:'exmore',platform:'android',channel:'pilot',versionCode:att.versionCode,url:att.url,sha256:sha,policy:{mode:'optional',minimumVersion:0,stopped:false},confirm:true,expectedRevision:0};
+  await assert.rejects(service('publish',request),/Verified release/);
+  await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleApkAttestations',key),att));
+  await assertFails(firebase.getDoc(firebase.doc(guest,'simpleApkAttestations',key)));
+  const published=await service('publish',request);
+  assert.equal(published.sha256,sha);
+  const live=firebase.doc(db,'simpleReleases','exmore_android_pilot');
+  const saved=(await firebase.getDoc(live)).data();
+  await assertFails(firebase.setDoc(live,{...saved,revision:2,signerSha256:'d'.repeat(64),updatedAt:firebase.serverTimestamp()}));
+  await assertFails(firebase.setDoc(live,{...saved,revision:2,size:999,updatedAt:firebase.serverTimestamp()}));
+});

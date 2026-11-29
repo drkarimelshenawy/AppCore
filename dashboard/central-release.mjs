@@ -54,6 +54,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       check();
       if (revision !== input.expectedRevision) throw Error('Revision conflict');
       if (previous && candidate.versionCode < previous.versionCode) throw Error('Version rollback rejected');
+      if (previous && platform==='android' && candidate.versionCode===previous.versionCode && candidate.sha256!==previous.sha256) throw Error('Same build cannot identify different APK bytes');
       if (writesLegacy && (policy.mode !== 'optional' || policy.stopped || policy.minimumVersion || policy.availableAt || policy.mandatoryAt ||
           legacy.exists() && legacy.data().code >= candidate.versionCode)) throw Error('Legacy channel accepts newer optional releases only');
       const record = {

@@ -1,4 +1,4 @@
-name: AppCore SIMPLE preview
+name: AppCore SIMPLE isolated acceptance
 on:
   push:
     branches: [feat/appcore-simple]

@@ -10,7 +10,7 @@ import {apkKey,validAsset,shaPattern} from '../../dashboard/apk-trust.mjs';
 const root='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/';
 const fallback={sona3:{applicationId:'com.sona3.app',signerSha256:'e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511'}};
 export function validateRequest(id,row,trust){
- if(!row||row.status!=='queued'||apkKey(row.projectId,row.sha256)!==id||!validAsset(row.projectId,row.url,row.size,row.sha256))throw Error('Invalid verification request');
+ if(!row||!['queued','trust-required','retryable'].includes(row.status)||apkKey(row.projectId,row.sha256)!==id||!validAsset(row.projectId,row.url,row.size,row.sha256))throw Error('Invalid verification request');
  if(!trust||trust.applicationId!==releaseSources[row.projectId].package||!shaPattern.test(trust.signerSha256)||trust.enabled===false)throw Error('Official signing identity not approved');
  return trust;
 }
@@ -28,13 +28,21 @@ async function main(id){
  const path='simpleApkRequests/'+id,att='simpleApkAttestations/'+id;
  const existing=await get(att,true);if(existing)return;
  const request=await get(path),row=decode(request.fields);
+ if(!row||apkKey(row.projectId,row.sha256)!==id||!validAsset(row.projectId,row.url,row.size,row.sha256))throw Error('Invalid verification request');
+ const saveStatus=async status=>write(path,{...row,status},'currentDocument.updateTime='+encodeURIComponent(request.updateTime));
  const trustDoc=await get('simpleApkTrust/'+row.projectId,true);
- const trust=validateRequest(id,row,trustDoc?decode(trustDoc.fields):fallback[row.projectId]);
+ let trust;
+ try{trust=validateRequest(id,row,trustDoc?decode(trustDoc.fields):fallback[row.projectId]);}
+ catch(error){await saveStatus('trust-required');throw error;}
  const folder=mkdtempSync(join(tmpdir(),'appcore-apk-')),file=join(folder,'release.apk');
  try{
-  execFileSync('curl',['--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-redirs','5','--max-time','120','--max-filesize',String(row.size),'-o',file,row.url],{timeout:130000,stdio:'ignore'});
-  if(statSync(file).size!==row.size)throw Error('Invalid downloaded size');
-  const result=validateResult(row,inspectApk(file,{aapt:process.env.APPCORE_AAPT,apksigner:process.env.APPCORE_APKSIGNER,expectedPackage:trust.applicationId,approvedSigner:trust.signerSha256}));
+  try{execFileSync('curl',['--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-redirs','5','--max-time','120','--max-filesize',String(row.size),'-o',file,row.url],{timeout:130000,stdio:'ignore'});}
+  catch(error){await saveStatus('retryable');throw Error('APK download failed');}
+  let result;
+  try{
+   if(statSync(file).size!==row.size)throw Error('Invalid downloaded size');
+   result=validateResult(row,inspectApk(file,{aapt:process.env.APPCORE_AAPT,apksigner:process.env.APPCORE_APKSIGNER,expectedPackage:trust.applicationId,approvedSigner:trust.signerSha256}));
+  }catch(error){await saveStatus('rejected');throw error;}
   await write(att,result,'currentDocument.exists=false');
  }finally{rmSync(folder,{recursive:true,force:true});}
 }
