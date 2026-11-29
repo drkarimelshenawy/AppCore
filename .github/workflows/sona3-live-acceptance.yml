@@ -32,7 +32,8 @@ jobs:
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: node scripts/sona3-live-acceptance.mjs
-      - name: Read-only Sona3 provider readiness (no user data)
+      - name: Read-only Sona3 provider readiness and stream discovery (no user data)
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          SONA3_GA_PROPERTY: ${{ vars.GA_EXMORE_PROPERTY || '565755286' }}
         run: node scripts/sona3-provider-readiness.mjs

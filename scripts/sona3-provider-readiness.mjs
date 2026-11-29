@@ -9,3 +9,22 @@ async function probe(label,url,project){
 for(const [dataset,kind] of [['firebase_crashlytics','Crashlytics'],['firebase_performance','Performance']])await probe(kind+' Sona3 Android table','https://bigquery.googleapis.com/bigquery/v2/projects/appcore-2026/datasets/'+dataset+'/tables/com_sona3_app_ANDROID',v=>({tablePresent:v.tableReference?.tableId==='com_sona3_app_ANDROID',location:v.location??null}));
 await probe('Firebase Analytics association','https://firebase.googleapis.com/v1beta1/projects/appcore-2026/analyticsDetails',v=>({propertyLinked:Boolean(v.analyticsProperty?.id),sona3AndroidMapped:(v.streamMappings??[]).some(m=>m.app?.endsWith('/1:316863421809:android:b61b97bc7e38ab5c4f2ad0')),sona3WebMapped:(v.streamMappings??[]).some(m=>m.app?.endsWith('/1:316863421809:web:d8b866e0aae3068f4f2ad0'))}));
 console.log('Provider metadata only; no event collection or user record read. Missing table/permissions does not prove zero events.');
+
+const property=process.env.SONA3_GA_PROPERTY??'565755286';
+if(!/^\d{1,20}$/.test(property))throw Error('Invalid property');
+const streamIds=[];
+await probe('GA4 Sona3 stream mapping','https://analyticsadmin.googleapis.com/v1beta/properties/'+property+'/dataStreams?pageSize=200',v=>{
+ const rows=v.dataStreams??[];
+ const a=rows.filter(x=>x.androidAppStreamData?.firebaseAppId==='1:316863421809:android:b61b97bc7e38ab5c4f2ad0'&&x.androidAppStreamData?.packageName==='com.sona3.app');
+ const w=rows.filter(x=>x.webStreamData?.measurementId==='G-8J28H5S9ZS');
+ for(const [platform,items] of [['android',a],['web',w]])if(items.length===1){const id=items[0].name?.split('/').at(-1);if(/^\d{1,20}$/.test(id??''))streamIds.push({platform,id});}
+ return {property,matched:streamIds,hasMore:Boolean(v.nextPageToken)};
+});
+for(const {platform,id} of streamIds){
+ try{
+ const r=await fetch('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({dateRanges:[{startDate:'7daysAgo',endDate:'today'}],metrics:[{name:'eventCount'}],dimensionFilter:{filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:id}}},limit:'1'}),redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(!r.ok){await r.body?.cancel();console.log('GA4 Sona3 '+platform+' HTTP '+r.status);continue;}
+ const v=await r.json();const value=v.rows?.[0]?.metricValues?.[0]?.value;
+ console.log('GA4 Sona3 '+platform+' HTTP 200',JSON.stringify({hasReportedEvents:/^\d+$/.test(value??'')&&Number(value)>0,eventCount:value??null}));
+ }catch{console.log('GA4 Sona3 '+platform+' network-or-invalid-response');}
+}
