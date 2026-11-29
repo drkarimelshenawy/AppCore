@@ -18,3 +18,5 @@ APPCORE_VISUAL_REVIEW=1 APPCORE_SIGNED_APK=/tmp/sona3-signed.apk npx firebase em
 ```
 
 [Acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) · [Owner guide](AppCore-SIMPLE-User-Guide-AR.md) · [v2 contract](AppCore-Universal-Integration-Standard-v2.md)
+
+The hosted preview workflow now fails closed unless separate preview project, provider and deployer variables are configured. It never deploys to appcore-2026; it only deploys Hosting channel appcore-simple in the isolated preview project. The capability discovery panel reads up to 100 advisory declarations per platform without enabling any new privileged operation. No client repository has been changed.

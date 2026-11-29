@@ -11,6 +11,39 @@ service cloud.firestore {
       && a.projectId == d.projectId && a.sha256 == d.sha256 && a.signerSha256 == d.signerSha256
       && a.url == d.url && a.size == d.size && a.versionCode == d.versionCode && a.versionName == d.versionName;
   }
+  // Self-reported capabilities cannot grant privileges or prove an installed binary.
+  match /simpleCapabilityReports/{target}/items/{uid} {
+    function linked(d) {
+      return (d.platform == 'android' && d.projectId in ['exmore','altabloh']
+        && exists(/databases/$(database)/documents/registeredDevices/$(d.projectId)/items/$(uid))
+        && get(/databases/$(database)/documents/registeredDevices/$(d.projectId)/items/$(uid)).data.versionCode == d.versionCode)
+        || (d.projectId == 'sona3'
+          && exists(/databases/$(database)/documents/sona3Installations/$(uid))
+          && get(/databases/$(database)/documents/sona3Installations/$(uid)).data.platform == d.platform
+          && get(/databases/$(database)/documents/sona3Installations/$(uid)).data.versionCode == d.versionCode)
+        || (d.projectId == 'altabloh' && d.platform == 'web'
+          && exists(/databases/$(database)/documents/webPushSubscriptions/$(uid)));
+    }
+    function self() {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function valid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['schemaVersion','projectId','platform','versionCode','capabilities','reportedAt'])
+        && d.schemaVersion == 2 && target in ['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web']
+        && target == d.projectId + '_' + d.platform && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
+        && d.capabilities is list && d.capabilities.size() <= 5
+        && d.capabilities.hasOnly(['required-update-v2','safe-web-activation-v2','notification-receipts-v2','registration-v2','remote-config-v2'])
+        && (d.platform == 'web' || !d.capabilities.hasAny(['safe-web-activation-v2']))
+        && d.reportedAt == request.time && linked(d);
+    }
+    allow read: if owner();
+    allow create: if self() && valid();
+    allow update: if self() && valid() && request.resource.data.versionCode >= resource.data.versionCode
+      && (request.time >= resource.data.reportedAt + duration.value(1,'h') || request.resource.data.versionCode > resource.data.versionCode);
+    allow delete: if self() || owner();
+  }
   match /simpleApkAttestations/{id} {
     allow get: if owner();
     allow list, write: if false;

@@ -10,9 +10,9 @@ Phase 3 continues PR #2 from `8c38e86d1a56e3e36eaabf9c0b3355d7ce89cf26`. “Emul
 | 04 UX levels | Daily controls and existing Advanced tools. |
 | 05 Navigation | Six daily destinations and an Advanced entry. |
 | 06 Dashboard | Published release and latest active-user sample per platform on demand. Empty samples have no inferred totals. |
-| 07 Applications | Unified app pages. Capabilities are constrained by known integration and enabled modules. Dynamic discovery from client build attestations remains outstanding. |
+| 07 Applications | Unified app pages. Capabilities are constrained by known integration and enabled modules. Advisory client capability declarations and bounded discovery UI added; independently verified client capability evidence and client adoption remain outstanding. |
 | 08 Notifications | Durable setup and receipt, supported test topics and selected installations only. Emulator verifies the same job survives an uncertain dispatch and reload. A live authorized device send was not performed. |
-| 09 Releases | AppCore discovers GitHub APKs and matches a selected file to verified APK metadata. Actual Sona3 6.2.6 signature and package checked. Chromium and Firestore verify selection, draft, Pilot publication and reload. Only that release is trusted; new builds need attestation. |
+| 09 Releases | AppCore discovers GitHub APKs and matches a selected file to verified APK metadata. Actual Sona3 6.2.6 signature and package checked. Chromium and Firestore verify selection, draft, Pilot publication and reload. The dynamic verifier now prepares an attestation for future assets signed by a trusted identity; real runner deployment and other app signer provisioning are pending. Direct local upload remains unimplemented. |
 | 10 Policies | Revisioned draft/publish/stop in Firestore, optional, required, deadline, scheduled and Web silent modes. Emulator verifies store, conflict rejection and distribution stop. App enforcement requires v2. |
 | 11 Update engine | Web SDK v2 reader evaluates policy, device version and capability. Android client implementation and update telemetry are pending. |
 | 12 Web updates | Fixed deployed origin and strict JSON marker verified before both save and publish. Current Sona3/AlTabloh hosts returned HTML. Web policy activated in fixture only. |
@@ -35,7 +35,7 @@ Phase 3 continues PR #2 from `8c38e86d1a56e3e36eaabf9c0b3355d7ce89cf26`. “Emul
 
 ## Preview access
 
-The previous Firebase deployment failed at token exchange with `unauthorized_client` and “The given credential is rejected by the attribute condition.” We could not read the provider's effective condition. The workflow now runs emulator/Chromium checks separately and does not try to impersonate the production deployer.
+The previous Firebase deployment failed at token exchange with `unauthorized_client` and “The given credential is rejected by the attribute condition.” We could not read the provider's effective condition. The isolated acceptance workflow runs emulator/Chromium tests. A separate hosted preview workflow is prepared for an explicitly authorized run using an isolated preview project and identity.
 
 For a hosted preview, the owner action is to open [Workload Identity Federation](https://console.cloud.google.com/iam-admin/workload-identity-pools?project=appcore-2026), expand pool `appcore-github` and read the attribute condition and mapping on provider `github`. Supply those expressions for a precise change review. Use a preview-only deployment identity/project with the exact AppCore repository ID `1470407024`, ref `refs/heads/feat/appcore-simple` and preview workflow. Do not widen the existing production deployment grant.
 

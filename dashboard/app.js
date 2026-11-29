@@ -101,7 +101,7 @@ function appWorkspace(a){scopeApp=a.id;const h=heading(a.name||a.id,'إدارة 
   if(permitted(a,'releases')&&k==='web')abilities.push('مسار إصدار Web باشتراط التحقق');
   for(const ability of abilities)row.append(badge(ability,'info'));
   if(!abilities.length)row.append(badge('لا توجد قدرات مفعلة','neutral'));
-  body.append(row)}};s.onchange();p.append(s,body,action('الإشعارات',()=>{scopeApp=a.id;navigate('notifications')}),action('التحديثات',()=>{scopeApp=a.id;navigate('updates')}),action('إعدادات التطبيق',()=>{scopeApp=a.id;navigate('settings')}));main.append(p);return}const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';const t=el('div',undefined,'tabs');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');for(const [key,label] of available){const b=action(label,()=>navigate(a.id,key));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));t.append(b)}main.append(t,grid(appSection(a,appTab)))}
+  body.append(row)}};s.onchange();p.append(s,body,capabilityPanel(a,s),action('الإشعارات',()=>{scopeApp=a.id;navigate('notifications')}),action('التحديثات',()=>{scopeApp=a.id;navigate('updates')}),action('إعدادات التطبيق',()=>{scopeApp=a.id;navigate('settings')}));main.append(p);return}const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';const t=el('div',undefined,'tabs');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');for(const [key,label] of available){const b=action(label,()=>navigate(a.id,key));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));t.append(b)}main.append(t,grid(appSection(a,appTab)))}
 function settingsPanel(){const p=card('بيئة العمل والتكاملات','إعدادات العرض فقط؛ لا تتغير صلاحيات الخدمات أو مفاتيحها من هذا القسم.'),r=el('div',undefined,'service-row');r.append(el('strong','المظهر'),action('تبديل فاتح / داكن',()=>toggleTheme()));p.append(r);for(const [name,url] of [['Firebase','https://console.firebase.google.com/project/appcore-2026/overview'],['Cloudflare','https://dash.cloudflare.com/'],['GitHub','https://github.com/drkarimelshenawy/AppCore/actions'],['Google Cloud','https://console.cloud.google.com/'],['Sentry','https://sentry.io/']]){const row=el('div',undefined,'service-row'),a=el('a','فتح '+name);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(el('strong',name),a);p.append(row)}return p}
 // All simple controls call the existing owner-only operations. A displayed capability
 // describes an observed client path; it does not assert delivery or device adoption.
@@ -964,4 +964,25 @@ function simpleAppMetrics(){
  });
  p.append(app,load,out);
  return p;
+}
+
+function capabilityPanel(a,platform){
+ const panel=card('قدرات التكامل V2','إعلانات التطبيقات لا تثبت التنفيذ الفعلي ولا تتيح صلاحيات جديدة.'),out=el('div');
+ const english=document.documentElement.lang==='en',t=(ar,en)=>english?en:ar;
+ if(english){panel.querySelector('h2')?.replaceChildren('V2 integration capabilities');}
+ const load=action(t('اكتشاف القدرات المعلنة','Discover declared capabilities'),async()=>{
+  load.disabled=true;out.replaceChildren();
+  const targets=platform.value==='all'?simpleOptions(a):[platform.value];
+  try{
+   for(const k of targets){
+    const v=await window.appcoreSimpleCapabilities(a.id,k);
+    if(!panel.isConnected)return;
+    const names={'required-update-v2':t('التحديث الإجباري','Required updates'),'safe-web-activation-v2':t('تحديث سريع للتطبيق','Quick app update'),'notification-receipts-v2':t('إثبات استلام الإشعار','Notification receipts'),'registration-v2':t('التسجيل التلقائي','Automatic registration'),'remote-config-v2':t('التحكم عن بعد V2','Remote control V2')};
+    out.append(el('strong',k==='web'?'Web':'Android'));
+    out.append(el('p',v.sampled?t('أحدث عينة: ','Recent sample: ')+v.sampled:t('لا توجد إعلانات قدرات من التطبيقات حتى الآن.','No client capability reports yet.')));
+    for(const x of v.features)out.append(el('p',names[x.key]+' · '+(x.declared?t('مُعلن ذاتيًا من ','Self-declared by ')+x.declared:t('ينتظر إعلان التطبيق','Awaiting client declaration'))));
+   }
+  }catch(e){out.append(el('p',friendlyError(e)))}finally{load.disabled=false}
+ });
+ panel.append(load,out);return panel;
 }

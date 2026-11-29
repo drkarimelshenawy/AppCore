@@ -29,7 +29,7 @@ async function main(id){
  const existing=await get(att,true);if(existing)return;
  const request=await get(path),row=decode(request.fields);
  if(!row||apkKey(row.projectId,row.sha256)!==id||!validAsset(row.projectId,row.url,row.size,row.sha256))throw Error('Invalid verification request');
- const saveStatus=async status=>write(path,{...row,status},'currentDocument.updateTime='+encodeURIComponent(request.updateTime));
+ const saveStatus=async status=>write(path,{status},'updateMask.fieldPaths=status&currentDocument.updateTime='+encodeURIComponent(request.updateTime));
  const trustDoc=await get('simpleApkTrust/'+row.projectId,true);
  let trust;
  try{trust=validateRequest(id,row,trustDoc?decode(trustDoc.fields):fallback[row.projectId]);}

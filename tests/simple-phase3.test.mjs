@@ -135,3 +135,17 @@ test('dynamic attestation is trusted only from privileged runner and matches eve
   await assertFails(firebase.setDoc(live,{...saved,revision:2,signerSha256:'d'.repeat(64),updatedAt:firebase.serverTimestamp()}));
   await assertFails(firebase.setDoc(live,{...saved,revision:2,size:999,updatedAt:firebase.serverTimestamp()}));
 });
+
+test('capability report is advisory, scoped to linked anonymous installation and never readable publicly',async()=>{
+  const uid='test-capability-installation', client=environment.authenticatedContext(uid,{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ref=firebase.doc(client,'simpleCapabilityReports','exmore_android','items',uid);
+  const report={schemaVersion:2,projectId:'exmore',platform:'android',versionCode:81,capabilities:['registration-v2'],reportedAt:firebase.serverTimestamp()};
+  await assertFails(firebase.setDoc(ref,report));
+  await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'registeredDevices','exmore','items',uid),{platform:'android',versionCode:81,lastSeen:firebase.serverTimestamp()}));
+  await assertFails(firebase.setDoc(ref,{...report,capabilities:['unknown']}));
+  await assertFails(firebase.setDoc(ref,{...report,capabilities:['safe-web-activation-v2']}));
+  await firebase.setDoc(ref,report);
+  await assertFails(firebase.getDoc(ref));
+  assert.equal((await firebase.getDoc(firebase.doc(db,'simpleCapabilityReports','exmore_android','items',uid))).data().versionCode,81);
+  await assertFails(firebase.setDoc(ref,report)); // hourly throttle
+});

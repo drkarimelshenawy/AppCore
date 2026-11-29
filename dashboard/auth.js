@@ -641,6 +641,14 @@ window.appcoreSimpleAliases=async(app,key,name)=>{
  check();
  await setDoc(doc(registry,key),{name:validAlias(name),updatedAt:serverTimestamp()});
 };
+window.appcoreSimpleCapabilities=async(app,platform)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ const {summarizeCapabilityReports}=await import('./capability-summary.mjs');
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(project+'_'+platform))throw Error('Unsupported capability target');
+ const snapshot=await getDocs(query(collection(db,'simpleCapabilityReports',project+'_'+platform,'items'),orderBy('reportedAt','desc'),limit(100)));
+ check();
+ return summarizeCapabilityReports(snapshot.docs.map(d=>d.data()),platform);
+};
 window.appcoreSimpleOverview=async app=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app);
  if(!['sona3','altabloh','exmore'].includes(project))throw Error('Invalid application');
