@@ -33,7 +33,7 @@ jobs:
         run: node scripts/sona3-seed-pilot-config.mjs
   web-preview:
     if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot' && contains(github.event.head_commit.message, '[approved-sona3-pilot]')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

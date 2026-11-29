@@ -1,0 +1,21 @@
+name: Sona3 deployed Web push acceptance
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+    paths: ['.github/workflows/sona3-web-push-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify already deployed Web worker (no deployment)
+        run: |
+          printf '%s' 'https://appcore-2026--sona3-web-pilot-op4frpb3.web.app' > "$RUNNER_TEMP/sona3-pilot-url.txt"
+          npm install --prefix "$RUNNER_TEMP/sona3-browser" --no-package-lock --no-save playwright@1.52.0
+          "$RUNNER_TEMP/sona3-browser/node_modules/.bin/playwright" install --with-deps chromium
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/sona3-browser/node_modules/playwright/index.mjs" node scripts/sona3-web-push-browser-smoke.mjs
