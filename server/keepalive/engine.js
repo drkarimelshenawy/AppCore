@@ -1,8 +1,13 @@
-import {activity,supabaseAdapter,PulseError} from './supabase.js';
+import {providerFor} from './providers.js';
+import {makeOwnerDelivery} from './owner-delivery.js';
+import {activity,PulseError} from './supabase.js';
 import {defaults,nextSlot,normalizeSchedule,MINUTE,HOUR} from './schedule.js';
 export const PULSE_CRON='*/5 * * * *';
 const DAY=24*HOUR;
 const MAX_REQUESTS=150;
+const SCHEDULER_GAP=20*MINUTE;
+const provider=providerFor('sona3/supabase');
+const limit=state=>state.requestLimit??MAX_REQUESTS;
 const slotKey='state';
 const fresh=()=>({enabled:false,paused:false,revision:0,schedule:{...defaults},history:[],audit:[],alerts:[],budget:{},failures:0});
 const utcDay=now=>new Date(now).toISOString().slice(0,10);
@@ -19,6 +24,7 @@ function recordAlert(state,now){
  if((state.activeAlert?.severity??null)===severity&&(state.activeAlert?.reason??null)===reason)return false;
  if(!severity&&(!state.activeAlert||!state.lastSuccess||state.lastSuccess<state.activeAlert.at))return false;
  const event=severity?{severity,reason,at:now}:{severity:'recovered',reason:'verified_cycle',at:now};
+ event.delivery='pending';
  state.activeAlert=severity?event:null;
  state.alerts=[event,...(state.alerts??[])].slice(0,100);
  return true;
@@ -28,7 +34,7 @@ function report(state,now){
  const risk=since&&state.enabled?now-since:null;
  const status=!state.enabled?'disabled':state.paused?'paused':state.blocked?'blocked':
   state.run?(state.run.leaseUntil>now?'running':'retrying'):state.failures?'degraded':'scheduled';
- return {...state,status,warning:risk===null?null:risk>=2*DAY?'critical':risk>=DAY?'warning':null,
+ return {...state,status,requestLimit:limit(state),schedulerStale:Boolean(state.enabled&&!state.paused&&state.schedulerAt&&now-state.schedulerAt>=SCHEDULER_GAP),warning:risk===null?null:risk>=2*DAY?'critical':risk>=DAY?'warning':null,
   dailyRequests:state.budget[utcDay(now)]?.requests??0,
   monthlyRequests:Object.entries(state.budget).filter(([day])=>day.startsWith(utcDay(now).slice(0,7)))
    .reduce((total,[,entry])=>total+entry.requests,0)};
@@ -48,9 +54,9 @@ export class KeepAlive {
   if(path==='/state'&&request.method==='GET')return Response.json(report(await this.storage.get(slotKey)??fresh(),Date.now()));
   if(request.method!=='POST')return new Response(null,{status:405});
   try{
-   if(path==='/tick'){const result=await this.tick();return Response.json({result});}
+   if(path==='/tick'){const result=await this.scheduledTick();return Response.json({result});}
    if(path!=='/control')return new Response(null,{status:404});
-   const {action,schedule,revision,actor}=await request.json();
+   const {action,schedule,revision,actor,requestLimit}=await request.json();
    if(action==='test'||action==='verify')return await this.inspect(action,revision,actor);
    const now=Date.now();
    await this.stateChange(s=>{
@@ -59,7 +65,7 @@ export class KeepAlive {
      if(!s.enabled||s.paused||s.blocked||s.run||s.manualRequestedAt||s.nextAt<=now||
         (s.lastSequence&&now-s.lastSequence<10*MINUTE))throw Error('unavailable');
      const budget=dayBudget(s,now);
-     if(budget.manual>=3||budget.requests+3>MAX_REQUESTS)throw Error('budget');
+     if(budget.manual>=3||budget.requests+3>limit(s))throw Error('budget');
      s.manualRequestedAt=now;budget.manual++;
     }else{
      if(s.run&&['enable','resume','reset','schedule'].includes(action))throw Error('in_flight');
@@ -69,8 +75,12 @@ export class KeepAlive {
      else if(action==='resume')s.paused=false;
      else if(action==='reset'){s.blocked=null;s.failures=0;}
      else if(action==='schedule')s.schedule=normalizeSchedule(schedule);
+     else if(action==='budget'){
+      if(!Number.isSafeInteger(requestLimit)||requestLimit<9||requestLimit>MAX_REQUESTS)throw Error('invalid_budget');
+      s.requestLimit=requestLimit;
+     }
      else throw Error('invalid_action');
-     if(s.enabled&&!s.paused)s.nextAt=nextSlot(s.schedule,now,s.lastSequence);
+     if(s.enabled&&!s.paused&&action!=='budget')s.nextAt=nextSlot(s.schedule,now,s.lastSequence);
     }
     s.revision++;
     s.audit=[{actor,action,at:now},...s.audit].slice(0,100);
@@ -79,10 +89,60 @@ export class KeepAlive {
    if(action==='run')await this.tick();
    return Response.json(report(await this.storage.get(slotKey)??fresh(),Date.now()));
   }catch(error){
-   const allowed=['invalid_schedule','revision_conflict','in_flight','unavailable','budget','invalid_action'];
+   const allowed=['invalid_schedule','revision_conflict','in_flight','unavailable','budget','invalid_action','invalid_budget'];
    const code=allowed.includes(error.message)?error.message:'operation_failed';
    return Response.json({code},{status:code==='operation_failed'?503:code==='revision_conflict'?409:400});
   }
+ }
+ async scheduledTick(now=Date.now()){
+  if(this.env.SONA3_KEEPALIVE_ARMED!=='true')return 'not_armed';
+  const alarmAt=await this.stateChange(s=>{
+   // Revise the watchdog once per 5-minute slot without touching the pulse lease.
+   if(s.schedulerAt && Math.floor(s.schedulerAt/(5*MINUTE))>=Math.floor(now/(5*MINUTE)))return;
+   s.schedulerAt=now;
+   if(s.schedulerAlert){
+    s.alerts=[{severity:'scheduler_recovered',reason:'cron_resumed',at:now,delivery:'pending'},...s.alerts].slice(0,100);
+    s.schedulerAlert=false;
+   }
+   return {changed:true,value:s.enabled&&!s.paused?now+SCHEDULER_GAP:null};
+  });
+  if(alarmAt)await this.storage.setAlarm(alarmAt);
+  else if(alarmAt===null)await this.storage.deleteAlarm();
+  const result=await this.tick(now);
+  await this.deliverOne();
+  return result;
+ }
+ async alarm(){
+  if(this.env.SONA3_KEEPALIVE_ARMED!=='true')return;
+  const now=Date.now();
+  const next=await this.stateChange(s=>{
+   if(!s.enabled||s.paused||!s.schedulerAt)return;
+   if(now-s.schedulerAt<SCHEDULER_GAP)return {value:s.schedulerAt+SCHEDULER_GAP};
+   if(s.schedulerAlert)return;
+   s.schedulerAlert=true;
+   s.alerts=[{severity:'scheduler_stalled',reason:'cron_missing',at:now,delivery:'pending'},...s.alerts].slice(0,100);
+   return {changed:true};
+  });
+  if(next)await this.storage.setAlarm(next);
+  await this.deliverOne();
+ }
+ async deliverOne(send=makeOwnerDelivery(this.env)){
+  if(!send)return 'not_configured';
+  const claim=crypto.randomUUID();
+  const event=await this.stateChange(s=>{
+   const pending=[...(s.alerts??[])].reverse().find(a=>a.delivery==='pending');
+   if(!pending)return;
+   pending.delivery='attempted';pending.deliveryClaim=claim;
+   return {changed:true,value:{...pending}};
+  });
+  if(!event)return 'idle';
+  let result='uncertain';
+  try{await send(event);result='accepted';}catch{/* No retry after an uncertain delivery. */}
+  return this.stateChange(s=>{
+   const latest=s.alerts.find(a=>a.deliveryClaim===claim);
+   if(latest){latest.delivery=result;delete latest.deliveryClaim;}
+   return {changed:Boolean(latest),value:result};
+  });
  }
  async inspect(action,revision,actor){
   const now=Date.now();
@@ -93,14 +153,14 @@ export class KeepAlive {
    const latest=s.history.find(run=>run.status==='successful');
    if(action==='verify'&&!latest)throw Error('unavailable');
    const budget=dayBudget(s,now);
-   if(budget.requests>=MAX_REQUESTS)throw Error('budget');
+   if(budget.requests>=limit(s))throw Error('budget');
    budget.requests++;s.lastInspection=now;s.revision++;
    s.audit=[{actor,action,at:now},...s.audit].slice(0,100);
    return {changed:true,value:latest};
   });
   let inspection;
   try{
-   const row=await supabaseAdapter(this.env).read();
+   const row=await provider.create(this.env).read();
    const verified=action==='test'||(row.last_run_id===reference.id &&
       row.last_run_sequence===reference.sequence&&row.last_activity_at===reference.verifiedAt);
    inspection={action,at:now,result:verified?'verified':'not_matched'};
@@ -113,7 +173,7 @@ export class KeepAlive {
   });
   return Response.json(report(state,Date.now()));
  }
- async tick(now=Date.now(),makeAdapter=supabaseAdapter){
+ async tick(now=Date.now(),makeAdapter=provider.create){
   if(this.env.SONA3_KEEPALIVE_ARMED!=='true')return 'not_armed';
   const claim=crypto.randomUUID();
   const id=crypto.randomUUID();
@@ -129,7 +189,7 @@ export class KeepAlive {
    }
    if(!s.run&&!s.manualRequestedAt&&!(s.nextAt<=now))return {changed};
    const budget=dayBudget(s,now);
-   if(budget.requests+3>MAX_REQUESTS)return {changed:true};
+   if(budget.requests+3>limit(s))return {changed:true};
    if(!s.run){
     const sequence=Math.max(now,(s.lastSequence??0)+1);
     s.run={id,sequence,scheduledAt:s.manualRequestedAt??s.nextAt,startedAt:now,

@@ -56,3 +56,22 @@ test('Sona3 pairing creates only as owner, then queues an existing device heartb
  await assertSucceeds(updateDoc(doc(guest,...path),{versionCode:62001,lastSeen:serverTimestamp()}));
  await assertFails(updateDoc(doc(guest,...path),{versionCode:62002,lastSeen:serverTimestamp()}));
 });
+
+test('Sona3 push and telemetry require the existing capability and reject payloads',async()=>{
+ const {updateDoc}=require('firebase/firestore');
+ const admin=env.authenticatedContext(owner).firestore();
+ const guest=env.unauthenticatedContext().firestore();
+ const key='d'.repeat(64),path=['pairedDevices','sona3','items',key];
+ const metrics={launches:1,errors:0,nativeCrashes:0,startupBucket:2};
+ const pushToken='test-token-for-isolated-emulator-only';
+ await assertSucceeds(setDoc(doc(admin,...path),{platform:'web',versionCode:0,lastSeen:serverTimestamp()}));
+ await assertFails(updateDoc(doc(guest,'pairedDevices','sona3','items','e'.repeat(64)),{pushToken,pushUpdatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(guest,...path),{pushToken,pushUpdatedAt:serverTimestamp(),platform:'android'}));
+ await assertSucceeds(updateDoc(doc(guest,...path),{pushToken,pushUpdatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(guest,...path),{pushToken,pushUpdatedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(guest,...path),{pushToken:'',pushUpdatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(guest,...path),{metrics:{...metrics,user:'fixture'},metricsAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(guest,...path),{metrics,metricsAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(guest,...path),{metrics,metricsAt:serverTimestamp()}));
+ await assertFails(getDoc(doc(guest,...path)));
+});

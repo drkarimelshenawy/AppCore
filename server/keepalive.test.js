@@ -117,3 +117,28 @@ test('preventive alerts deduplicate until their severity changes or a pulse is v
  })), 'successful');
  assert.deepEqual(state.alerts.map(a=>a.severity),['recovered','critical','warning']);
 });
+
+test('stalled scheduler sends one sanitized owner alert and never repeats an uncertain send',async()=>{
+ const now=Date.now();
+ let state={enabled:true,paused:false,nextAt:now+HOUR,schedulerAt:now-HOUR,
+  revision:1,schedule:defaults,history:[],audit:[],budget:{},alerts:[],failures:0};
+ let sent=0,alarmTime;
+ const storage={get:async()=>structuredClone(state),put:async(key,value)=>{state=structuredClone(value);},
+  setAlarm:async at=>{alarmTime=at;}};
+ let previous=Promise.resolve();
+ storage.transaction=fn=>{const task=previous.then(()=>fn(storage));previous=task.catch(()=>{});return task;};
+ const engine=new KeepAlive({storage},{
+  SONA3_KEEPALIVE_ARMED:'true',SONA3_ALERT_FROM:'appcore@example.test',SONA3_ALERT_TO:'owner@example.test',
+  SONA3_OWNER_ALERTS:{send:async message=>{
+   sent++;assert.equal(message.to,'owner@example.test');
+   assert.match(message.subject,/scheduler has stopped/);
+   assert.deepEqual(Object.keys(message).sort(),['from','subject','text','to']);throw Error('uncertain fixture');
+  }}
+ });
+ await engine.alarm();await engine.alarm();
+ assert.equal(sent,1);
+ assert.equal(state.alerts[0].delivery,'uncertain');
+ await engine.scheduledTick(now);
+ assert.ok(alarmTime>now);
+ assert.equal(state.alerts[0].severity,'scheduler_recovered');
+});

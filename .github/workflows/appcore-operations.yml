@@ -7,10 +7,10 @@ on:
     inputs:
       operation:
         type: choice
-        options: [notify, webnotify, analytics, diagnostics, health, cycle]
+        options: [notify, webnotify, sonanotify, analytics, diagnostics, health, cycle]
         required: true
       notification_id:
-        description: Owner-created queue ID (notify/webnotify only)
+        description: Owner-created single-device queue ID
         type: string
         required: false
       confirm:
@@ -25,7 +25,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   run:
-    if: (github.event_name == 'push' || inputs.confirm == true) && github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    if: >-
+      github.repository == 'drkarimelshenawy/AppCore' &&
+      ((github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'push' || inputs.confirm == true)) ||
+       (github.ref == 'refs/heads/feat/sona3-phase02-pilot' && github.event_name == 'workflow_dispatch' && inputs.confirm == true && inputs.operation == 'sonanotify'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -45,8 +48,8 @@ jobs:
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           const v=process.env.EVENT==='push'?JSON.parse(fs.readFileSync('.appcore/operation-request.json','utf8')):{operation:process.env.INPUT_OPERATION,notificationId:process.env.INPUT_ID,confirm:process.env.INPUT_CONFIRM==='true'};
-          if(v.confirm!==true||!['notify','webnotify','analytics','diagnostics','health','cycle'].includes(v.operation))throw Error('Explicit approval required');
-          const notification=['notify','webnotify'].includes(v.operation);
+          if(v.confirm!==true||!['notify','webnotify','sonanotify','analytics','diagnostics','health','cycle'].includes(v.operation))throw Error('Explicit approval required');
+          const notification=['notify','webnotify','sonanotify'].includes(v.operation);
           if(notification&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v.notificationId??''))throw Error('Invalid notification ID');
           fs.appendFileSync(process.env.GITHUB_OUTPUT,'operation='+v.operation+'\nnotification_id='+(notification?v.notificationId:'')+'\n');
           JS
@@ -76,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$OPERATION" in
-            webnotify|diagnostics) node scripts/appcore-final-operations.mjs "$OPERATION";;
+            webnotify|sonanotify|diagnostics) node scripts/appcore-final-operations.mjs "$OPERATION";;
             health|analytics|notify) node scripts/appcore-operations.mjs "$OPERATION";;
             cycle)
               rc=0

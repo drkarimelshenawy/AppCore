@@ -11,6 +11,30 @@ export function decodeRows(result,kind){const headers=kind==='crashes'?['issue_i
 export function fields(v){if(typeof v==='string')return s(v);if(Number.isSafeInteger(v))return {integerValue:String(v)};if(Array.isArray(v))return {arrayValue:{values:v.map(fields)}};if(v&&typeof v==='object')return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fields(x)]))}};throw Error('Invalid snapshot');}
 export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()=>Date.now()}){if(!token)throw Error('Google token required');async function req(url,method='GET',body){const r=await fetchImpl(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000),redirect:'error'});if(!r.ok){await r.body?.cancel();throw Object.assign(Error('Google API HTTP '+r.status),{status:r.status})}return r.json();}const commit=writes=>req(base+':commit','POST',{writes});const patch=(name,fields,currentDocument)=>({update:{name,fields},updateMask:{fieldPaths:Object.keys(fields)},currentDocument});
  async function webnotify(id){if(!uuid.test(id??''))throw Error('Invalid job ID');const name=root+'/webPushJobs/'+id,job=await req(base+'/webPushJobs/'+id);if(job.name!==name||!job.updateTime)throw Error('Unexpected job');const {uid,title,body}=webJob(job.fields,clock());const app=await req(base+'/apps/3al-tabloh');if(app.name!==root+'/apps/3al-tabloh'||(app.fields?.modules?.arrayValue?.values&&!app.fields.modules.arrayValue.values.some(v=>v.stringValue==='notifications')))throw Error('Notifications disabled');const sub=await req(base+'/webPushSubscriptions/'+uid),token=sub.fields?.token?.stringValue;if(sub.name!==root+'/webPushSubscriptions/'+uid||typeof token!=='string'||token.length<20||token.length>4096)throw Error('Subscription unavailable');await commit([patch(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:job.updateTime})]);try{const r=await req(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`,'POST',{message:{token,notification:{title,body},webpush:{headers:{TTL:'300'},fcm_options:{link:'https://al-tabloh.web.app/'}}}});if(!r.name?.startsWith(`projects/${project}/messages/`))throw Error('No receipt');await commit([patch(name,{status:s('accepted_by_fcm'),finishedAt:ts(new Date(clock()).toISOString())},{exists:true})]);}catch{await commit([patch(name,{status:s('unknown_or_failed'),finishedAt:ts(new Date(clock()).toISOString())},{exists:true})]).catch(()=>{});throw Error('Send not confirmed; never retry claimed job')};return {status:'accepted_by_fcm'};}
+ async function sonanotify(id){
+  if(!uuid.test(id??''))throw Error('Invalid job ID');
+  const path='/webPushJobs/'+id,name=root+path,job=await req(base+path);
+  const f=job.fields,pair=f?.pairing?.stringValue,created=Date.parse(f?.createdAt?.timestampValue);
+  if(job.name!==name||!job.updateTime||f?.appId?.stringValue!=='sona3'||f.status?.stringValue!=='queued'||
+   !/^[a-f0-9]{64}$/.test(pair??'')||!Number.isFinite(created)||created>clock()||clock()-created>300000)throw Error('Invalid Sona3 test request');
+  const app=await req(base+'/apps/sona3');
+  if(app.name!==root+'/apps/sona3'||!app.fields?.modules?.arrayValue?.values?.some(v=>v.stringValue==='notifications'))throw Error('Notifications disabled');
+  const devicePath='/pairedDevices/sona3/items/'+pair;
+  const sub=await req(base+devicePath),target=sub.fields?.pushToken?.stringValue,platform=sub.fields?.platform?.stringValue;
+  if(sub.name!==root+devicePath||!['web','android'].includes(platform)||typeof target!=='string'||target.length<20||target.length>4096)throw Error('Subscription unavailable');
+  await commit([patch(name,{status:s('sending')},{updateTime:job.updateTime})]);
+  try{
+   const result=await req('https://fcm.googleapis.com/v1/projects/'+project+'/messages:send','POST',{
+    message:{token:target,data:{type:'sona3_test'},android:{ttl:'300s'},webpush:{headers:{TTL:'300'}}}
+   });
+   if(!result.name?.startsWith('projects/'+project+'/messages/'))throw Error('No receipt');
+   await commit([patch(name,{status:s('accepted_by_fcm')},{exists:true})]);
+  }catch{
+   await commit([patch(name,{status:s('unknown_or_failed')},{exists:true})]).catch(()=>{});
+   throw Error('Send not confirmed; never retry claimed job');
+  }
+  return {status:'accepted_by_fcm'};
+ }
  async function diagnostics(app,table,location){
   if(!Object.hasOwn(packages,app)||table!=='appcore-2026.firebase_performance.'+packages[app]||location!=='US')throw Error('Expected verified AppCore table and US location');
   const [c,p]=queries(app,table),url='https://bigquery.googleapis.com/bigquery/v2/projects/'+project+'/queries';
@@ -29,6 +53,6 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   await commit([{update:{name:root+'/diagnosticSnapshots/'+app,fields:{...fields(snapshot).mapValue.fields,importedAt:ts(new Date(clock()).toISOString())}}}]);
   return {app,crashStatus:crash.status,performanceStatus:perf.status,crashHttp:crash.http??200,performanceHttp:perf.http??200,crashIssues:crash.rows.length,performanceDays:perf.rows.length};
  }
- return {webnotify,diagnostics};}
-async function main(){if(process.env.OPERATIONS_CONFIRM!=='true')throw Error('Confirmation required');const api=createFinalOperations({token:process.env.GOOGLE_ACCESS_TOKEN});if(process.argv[2]==='webnotify')console.log(JSON.stringify(await api.webnotify(process.env.NOTIFICATION_ID)));else if(process.argv[2]==='diagnostics'){let failed=false;for(const app of Object.keys(packages)){try{const result=await api.diagnostics(app,'appcore-2026.firebase_performance.'+packages[app],'US');console.log(JSON.stringify(result));if([result.crashStatus,result.performanceStatus].some(s=>!['imported','no-data-returned','table-not-created'].includes(s)))failed=true}catch{console.error(JSON.stringify({app,status:'snapshot-write-or-configuration-failed'}));failed=true}}if(failed)process.exitCode=1;}else throw Error('Unknown operation');}
+ return {webnotify,sonanotify,diagnostics};}
+async function main(){if(process.env.OPERATIONS_CONFIRM!=='true')throw Error('Confirmation required');const api=createFinalOperations({token:process.env.GOOGLE_ACCESS_TOKEN});if(process.argv[2]==='webnotify')console.log(JSON.stringify(await api.webnotify(process.env.NOTIFICATION_ID)));else if(process.argv[2]==='sonanotify')console.log(JSON.stringify(await api.sonanotify(process.env.NOTIFICATION_ID)));else if(process.argv[2]==='diagnostics'){let failed=false;for(const app of Object.keys(packages)){try{const result=await api.diagnostics(app,'appcore-2026.firebase_performance.'+packages[app],'US');console.log(JSON.stringify(result));if([result.crashStatus,result.performanceStatus].some(s=>!['imported','no-data-returned','table-not-created'].includes(s)))failed=true}catch{console.error(JSON.stringify({app,status:'snapshot-write-or-configuration-failed'}));failed=true}}if(failed)process.exitCode=1;}else throw Error('Unknown operation');}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1});

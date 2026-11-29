@@ -32,28 +32,3 @@ jobs:
         run: |
           npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
           npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/sona3-pilot-rules.test.cjs tests/registry-rules.test.cjs'
-  preview:
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
-          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
-      - name: Deploy isolated Sona3 dashboard preview only
-        run: |
-          set -euo pipefail
-          npx --yes firebase-tools@14.27.0 hosting:channel:deploy sona3-pilot --no-authorized-domains --expires 7d --project appcore-2026 --non-interactive --json > "$RUNNER_TEMP/sona3-preview.json"
-          url="$(node -e 'const d=require(process.argv[1]);const urls=Object.values(d.result??{}).map(p=>p.url).filter(Boolean);if(urls.length!==1||!/^https:\/\/appcore-2026--sona3-pilot-[a-z0-9]+\.web\.app$/.test(urls[0]))process.exit(1);console.log(urls[0])' "$RUNNER_TEMP/sona3-preview.json")"
-          for path in app.js auth.js; do
-            curl --fail --silent --show-error --retry 2 --max-time 20 "$url/$path?commit=$GITHUB_SHA" -o "$RUNNER_TEMP/$path"
-            cmp "dashboard/$path" "$RUNNER_TEMP/$path"
-          done
-          printf 'Verified Sona3 dashboard preview: %s\n' "$url"

@@ -85,14 +85,15 @@ window.appcoreDrafts = async (id,kind,data,draftId) => {
  if(kind==="releases"){
  const version=String(data.version||"").trim(),code=Number(data.code),url=new URL(data.url);
  if(!version||version.length>50||!Number.isSafeInteger(code)||code<1||code>2100000000||url.protocol!=="https:"||url.username||url.password) throw new Error("Invalid release");
- payload={version,code,url:url.href,notes:String(data.notes||"").slice(0,4000),mandatory:data.mandatory===true};
+ if(id==='sona3'&&!/^[a-f0-9]{64}$/.test(data.sha256??''))throw Error("SHA-256 مطلوب");
+ payload={version,code,url:url.href,...(id==='sona3'?{sha256:data.sha256}:{}),notes:String(data.notes||"").slice(0,4000),mandatory:data.mandatory===true};
  }else{
  const title=String(data.title||"").trim(),body=String(data.body||"").trim();
  if(!title||title.length>100||!body||body.length>1000) throw new Error("Invalid notification");
  payload={title,body,audience:"test"};
  }
  if(!ready||auth.currentUser?.uid!==owner) throw new Error("Unauthorized");
- if(draftId){await runTransaction(db,async tx=>{const ref=doc(db,types[kind],draftId);const old=await tx.get(ref);if(!old.exists()||old.data().appId!==id||old.data().status!=="draft")throw new Error("Draft unavailable");tx.update(ref,{...payload,updatedAt:serverTimestamp()});});}else await setDoc(doc(collection(db,types[kind])),{...payload,appId:id,status:"draft",createdAt:serverTimestamp()});
+ if(draftId){await runTransaction(db,async tx=>{const ref=doc(db,types[kind],draftId);const old=await tx.get(ref);if(!old.exists()||old.data().appId!==id||old.data().status!=="draft")throw new Error("Draft unavailable");tx.update(ref,{...payload,updatedAt:serverTimestamp()});});}else {const ref=doc(collection(db,types[kind]));await setDoc(ref,{...payload,appId:id,status:"draft",createdAt:serverTimestamp()});return ref.id;}
 };
 
  // Explicit diagnostic: never marks an application connected merely because its document exists.
@@ -123,7 +124,7 @@ async function appcoreOperations(name,data){
  const modules=app.data().modules??defaults;
  if(name==='publishRelease'){
   if(data.confirm!==true||!/^[A-Za-z0-9]{20}$/.test(data.draftId)||!(app.data().modules??defaults).includes('releases'))throw Error('Invalid publication');
-  return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),mandatory:false,publishedAt:serverTimestamp()});
+  return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(id==='sona3'&&(!/^https:\/\/github\.com\/drkarimelshenawy\/Sona3\/releases\/download\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.apk$/.test(url.href)||!/^[a-f0-9]{64}$/.test(d.sha256??'')))throw Error('Invalid Sona3 signed release');if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),...(id==='sona3'?{sha256:d.sha256}:{}),mandatory:false,publishedAt:serverTimestamp()});
 tx.set(doc(collection(db,'controlAudit')),{
   appId:id,
   action:'release.publish',
@@ -266,10 +267,10 @@ window.appcoreBulletin = async (id, action, input={}) => {
   const ticket=generation;
 
   if(!ready || user?.uid!==owner ||
-     !['exmore','3al-tabloh'].includes(id))
+     !['exmore','3al-tabloh','sona3'].includes(id))
     throw Error('Unauthorized');
 
-  const scope=input.scope??'production';if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
+  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(id==='sona3'&&scope!=='pilot'))throw Error('Invalid scope');
   const ref=doc(db,scope==='pilot'?'pilotBulletins':'publicBulletins',id);
 
   return runTransaction(db,async tx=>{
@@ -506,7 +507,7 @@ window.appcoreExternalStatus=async()=>{
 
 window.appcorePilotReleaseFixture=async(id,active,confirmed)=>{
  const user=auth.currentUser,ticket=generation;
- if(!ready||user?.uid!==owner||confirmed!==true||!['exmore','3al-tabloh'].includes(id)||typeof active!=='boolean')throw Error('Unauthorized or invalid fixture');
+ if(!ready||user?.uid!==owner||confirmed!==true||!['exmore','3al-tabloh','sona3'].includes(id)||typeof active!=='boolean')throw Error('Unauthorized or invalid fixture');
  return runTransaction(db,async tx=>{
   const app=await tx.get(doc(db,'apps',id));
   if(!app.exists()||ticket!==generation||auth.currentUser!==user)throw Error('Session changed or app unavailable');
@@ -541,7 +542,14 @@ window.registerSona3Pilot = async () => {
   if(record.exists())return {status:'already_registered'};
   tx.set(ref,{...identityMetadata('sona3'),name:'صُنّاع الحياة',englishName:'Sona3',
    versionName:'6.2.1-dev',versionCode:62001,channel:'development',state:'pilot',
-   website:'https://sona3.pages.dev',modules:['remote'],createdAt:serverTimestamp()});
+   website:'https://sona3.pages.dev',modules:['remote','notifications','releases'],createdAt:serverTimestamp()});
   return {status:'registered'};
  });
+};
+
+window.appcoreSonaPush=async(pairing,confirmed)=>{
+ if(!ready||auth.currentUser?.uid!==owner||confirmed!==true||!/^[a-f0-9]{64}$/.test(pairing))throw Error('Invalid request');
+ const id=crypto.randomUUID();
+ await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',pairing,status:'queued',createdAt:serverTimestamp()});
+ return id;
 };

@@ -1,5 +1,5 @@
 import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
-import {keepAliveAdmin,pulseStub} from './keepalive/gateway.js';
+import {keepAliveAdmin,pulseStub,isSona3Preview} from './keepalive/gateway.js';
 export {KeepAlive};
 import {readPublicConfig} from './public-config.js';
 import {ownerDispatch,scheduledOperations,ownerOperationStatus} from './operation-dispatch.js';
@@ -40,10 +40,10 @@ export default {
   if(config&&request.method==='GET')return readPublicConfig(config[1],config[2]);
   if(path==='/internal/github-connection-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return githubConnectionProof(request,env);
   if(path==='/internal/delegated-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return delegatedProof(request);
-  const match=/^\/api\/apps\/(exmore|altabloh)(\/website)?$/.exec(path);
+  const match=/^\/api\/apps\/(exmore|altabloh|sona3)(\/website)?$/.exec(path);
   if(match){
    const origin=request.headers.get('Origin');
-   const allowed=origin==='https://appcore-2026.web.app'||origin==='https://appcore-2026.firebaseapp.com'||origin==='https://appcore-2026--gateway-poc-ill315eo.web.app';
+   const allowed=origin==='https://appcore-2026.web.app'||origin==='https://appcore-2026.firebaseapp.com'||origin==='https://appcore-2026--gateway-poc-ill315eo.web.app'||(match[1]==='sona3'&&isSona3Preview(origin,env));
    const headers=allowed?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Authorization','Vary':'Origin'}:{};
    if(origin&&!allowed)return new Response(null,{status:403});
    if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
