@@ -1,3 +1,6 @@
+import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
+import {keepAliveAdmin,pulseStub,isSona3Preview} from './keepalive/gateway.js';
+export {KeepAlive};
 import {readPublicConfig} from './public-config.js';
 import {ownerDispatch,scheduledOperations,ownerOperationStatus} from './operation-dispatch.js';
 import {ownerIntegrationStatus} from './integration-status.js';
@@ -27,6 +30,7 @@ async function run(){return Promise.all(endpoints.map(probe));}
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
+  if(path==='/api/admin/keepalive/sona3'||path==='/api/admin/keepalive/sona3/health')return keepAliveAdmin(request,env,readApp);
   if(path==='/api/admin/operations')return ownerDispatch(request,env,readApp);
   if(path==='/api/admin/operation-status')return ownerOperationStatus(request,env,readApp);
   if(path==='/api/admin/integrations')return ownerIntegrationStatus(request,env,readApp);
@@ -36,10 +40,10 @@ export default {
   if(config&&request.method==='GET')return readPublicConfig(config[1],config[2]);
   if(path==='/internal/github-connection-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return githubConnectionProof(request,env);
   if(path==='/internal/delegated-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return delegatedProof(request);
-  const match=/^\/api\/apps\/(exmore|altabloh)(\/website)?$/.exec(path);
+  const match=/^\/api\/apps\/(exmore|altabloh|sona3)(\/website)?$/.exec(path);
   if(match){
    const origin=request.headers.get('Origin');
-   const allowed=origin==='https://appcore-2026.web.app'||origin==='https://appcore-2026.firebaseapp.com'||origin==='https://appcore-2026--gateway-poc-ill315eo.web.app';
+   const allowed=origin==='https://appcore-2026.web.app'||origin==='https://appcore-2026.firebaseapp.com'||origin==='https://appcore-2026--gateway-poc-ill315eo.web.app'||(match[1]==='sona3'&&isSona3Preview(origin,env));
    const headers=allowed?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, OPTIONS','Access-Control-Allow-Headers':'Authorization','Vary':'Origin'}:{};
    if(origin&&!allowed)return new Response(null,{status:403});
    if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -55,6 +59,20 @@ export default {
   return Response.json({service:'appcore-poc',status:'ok',secretBinding:env.POC_TEST_SECRET==='synthetic-test-only-not-a-credential'},{headers:{'Cache-Control':'no-store'}});
  },
  async scheduled(controller,env){
+  if(controller.cron===PULSE_CRON){
+   const stub=pulseStub(env);
+   const tasks=[];
+   if(env.SONA3_KEEPALIVE_ARMED==='true')tasks.push(['tick','sona3_keepalive_scheduler_unavailable']);
+   if(env.SONA3_MONITOR_ENABLED==='true'&&new Date(controller.scheduledTime).getUTCHours()%6===0)
+    tasks.push(['monitor','sona3_uptime_scheduler_unavailable']);
+   await Promise.all(tasks.map(async ([route,code])=>{
+    try{
+     const result=await stub?.fetch('https://pulse.internal/'+route,{method:'POST'});
+     if(!result?.ok)console.warn(code);
+    }catch{console.warn(code);}
+   }));
+   return;
+  }
   try{const result=await scheduledOperations(controller,env);if(result)console.log(JSON.stringify({event:'operations-cycle',...result}));}catch{console.log(JSON.stringify({event:'operations-cycle',status:'unconfirmed'}));}
   for(const [project,platform] of [['exmore','android'],['altabloh','android'],['altabloh','web']]){
    try{

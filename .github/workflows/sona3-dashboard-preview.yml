@@ -1,0 +1,51 @@
+name: Sona3 dashboard preview
+# Approved central navigation, GA aggregates and alert display; preview channel only.
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+    paths: ['.github/workflows/sona3-dashboard-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-sona3-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate preview assets
+        run: |
+          node --test tests/sona3-metrics.test.mjs
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          grep -Fq 'حارس استمرارية الخدمات' dashboard/app.js
+          grep -Fq 'window.registerSona3Pilot' dashboard/auth.js
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Deploy preview only
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@15.22.1 hosting:channel:deploy sona3-pilot --expires 7d --project appcore-2026 --non-interactive --json > "$RUNNER_TEMP/preview.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const result=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/preview.json','utf8'));
+          const urls=JSON.stringify(result.result??{}).match(/https:\/\/appcore-2026--sona3-pilot-[a-z0-9]+\.web\.app/g)??[];
+          const url=urls[0];
+          if(result.status!=='success'||!url)throw Error('Preview URL unconfirmed');
+          const app=await fetch(url+'/app.js');
+          const module=await fetch(url+'/sona3-metrics.mjs');
+          if(!app.ok||!(await app.text()).includes('sona3GaDailyPanel')||!module.ok||!(await module.text()).includes('summarizePilotMetrics'))throw Error('Preview metrics assets unconfirmed');
+          console.log('Verified preview: '+url);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Verified preview: '+url+'\n');
+          JS

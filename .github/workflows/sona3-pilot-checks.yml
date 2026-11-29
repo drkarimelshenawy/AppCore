@@ -1,0 +1,34 @@
+name: Sona3 isolated integration checks
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test server/*.test.js tests/operations.test.mjs tests/final-operations.test.mjs
+      - run: node --input-type=module --check < dashboard/auth.js && node --check dashboard/app.js && node --check server/worker-poc.js
+      - name: Run isolated PostgreSQL fixture
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pulse-db" --no-save --ignore-scripts @electric-sql/pglite@0.6.1
+          export PGLITE_MODULE="$RUNNER_TEMP/pulse-db/node_modules/@electric-sql/pglite/dist/index.js"
+          node supabase/keepalive/check-isolated.mjs
+          node supabase/keepalive/check-gated-isolated.mjs
+      - name: Exercise an isolated SQLite Durable Object
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pulse-worker" --no-save miniflare@4.20260730.0
+          MINIFLARE_MODULE="$RUNNER_TEMP/pulse-worker/node_modules/miniflare/dist/src/index.js" node server/keepalive/check-worker-isolated.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify Sona3 pilot rules against the local emulator
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/sona3-pilot-rules.test.cjs tests/registry-rules.test.cjs'

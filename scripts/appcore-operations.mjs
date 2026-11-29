@@ -7,7 +7,7 @@ const project='appcore-2026';
 const root=`projects/${project}/databases/(default)/documents`;
 const fsBase=`https://firestore.googleapis.com/v1/${root}`;
 export const apps=Object.freeze({exmore:'exmore',altabloh:'3al-tabloh'});
-const analyticsApps=Object.freeze({...apps,'altabloh-web':'3al-tabloh-web'});
+const analyticsApps=Object.freeze({...apps,'altabloh-web':'3al-tabloh-web','sona3-android':'sona3','sona3-web':'sona3-web'});
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const s=stringValue=>({stringValue}), n=x=>({integerValue:String(x)}), ts=timestampValue=>({timestampValue});
 const text=(f,k)=>f?.[k]?.stringValue;
@@ -82,7 +82,9 @@ export function createOperations({token,fetchImpl=globalThis.fetch,clock=()=>Dat
    const [app,platform]=v.name.split('/');rows.push({app,key:platform+'-config',status:v.status??0,ok:v.ok,latencyMs:Math.max(0,v.latencyMs)});
   }
   for(const {app,key,status,ok} of rows){
-   if(!ok){
+   // Pilot-only Sona3 checks are displayed by the dashboard and monitored by the
+   // dedicated guardian; the legacy alert writer only owns these two app IDs.
+   if(!ok&&Object.hasOwn(apps,app)){
     const day=new Date(clock()).toISOString().slice(0,10),name=root+'/adminAlerts/'+apps[app]+'/items/health-'+key+'-'+day;
     try{await commit([{update:{name,fields:{title:s('Service health failure'),body:s(key+' HTTP '+status+' or invalid response'),source:s('appcore-operations'),createdAt:ts(new Date(clock()).toISOString()),acknowledged:{booleanValue:false}}},currentDocument:{exists:false}}]);}
     catch(e){if(e.status!==409)throw e;}
@@ -96,6 +98,7 @@ export function createOperations({token,fetchImpl=globalThis.fetch,clock=()=>Dat
 export function analyticsTargets(env){
  const targets=[['exmore',env.GA_EXMORE_PROPERTY,env.GA_EXMORE_STREAM],['altabloh',env.GA_ALTABLOH_PROPERTY,env.GA_ALTABLOH_STREAM]];
  if(env.GA_ALTABLOH_WEB_PROPERTY||env.GA_ALTABLOH_WEB_STREAM)targets.push(['altabloh-web',env.GA_ALTABLOH_WEB_PROPERTY,env.GA_ALTABLOH_WEB_STREAM]);
+ for(const [app,p,s] of [['sona3-android',env.GA_SONA3_ANDROID_PROPERTY,env.GA_SONA3_ANDROID_STREAM],['sona3-web',env.GA_SONA3_WEB_PROPERTY,env.GA_SONA3_WEB_STREAM]])if(p||s)targets.push([app,p,s]);
  if(targets.some(([,p,s])=>!/^\d{1,20}$/.test(p??'')||!/^\d{1,20}$/.test(s??''))||new Set(targets.map(([,p,s])=>p+':'+s)).size!==targets.length)throw Error('Configure distinct verified GA property/stream pairs');
  return targets;
 }

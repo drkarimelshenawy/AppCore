@@ -1,0 +1,39 @@
+name: Sona3 live acceptance
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+    paths: ['.github/workflows/sona3-live-acceptance.yml', '.appcore/sona3-acceptance-request.json']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-sona3-live-acceptance
+  cancel-in-progress: false
+jobs:
+  acceptance:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: node --test tests/final-operations.test.mjs
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/analytics.readonly
+      - name: Verify pilot devices and explicitly approved single-device jobs
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/sona3-live-acceptance.mjs
+      - name: Verify Sona3 provider readiness, import matched aggregates and save owner status
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          SONA3_GA_PROPERTY: ${{ vars.GA_EXMORE_PROPERTY || '565755286' }}
+        run: node scripts/sona3-provider-readiness.mjs

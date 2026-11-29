@@ -85,14 +85,15 @@ window.appcoreDrafts = async (id,kind,data,draftId) => {
  if(kind==="releases"){
  const version=String(data.version||"").trim(),code=Number(data.code),url=new URL(data.url);
  if(!version||version.length>50||!Number.isSafeInteger(code)||code<1||code>2100000000||url.protocol!=="https:"||url.username||url.password) throw new Error("Invalid release");
- payload={version,code,url:url.href,notes:String(data.notes||"").slice(0,4000),mandatory:data.mandatory===true};
+ if(id==='sona3'&&!/^[a-f0-9]{64}$/.test(data.sha256??''))throw Error("SHA-256 مطلوب");
+ payload={version,code,url:url.href,...(id==='sona3'?{sha256:data.sha256}:{}),notes:String(data.notes||"").slice(0,4000),mandatory:data.mandatory===true};
  }else{
  const title=String(data.title||"").trim(),body=String(data.body||"").trim();
  if(!title||title.length>100||!body||body.length>1000) throw new Error("Invalid notification");
  payload={title,body,audience:"test"};
  }
  if(!ready||auth.currentUser?.uid!==owner) throw new Error("Unauthorized");
- if(draftId){await runTransaction(db,async tx=>{const ref=doc(db,types[kind],draftId);const old=await tx.get(ref);if(!old.exists()||old.data().appId!==id||old.data().status!=="draft")throw new Error("Draft unavailable");tx.update(ref,{...payload,updatedAt:serverTimestamp()});});}else await setDoc(doc(collection(db,types[kind])),{...payload,appId:id,status:"draft",createdAt:serverTimestamp()});
+ if(draftId){await runTransaction(db,async tx=>{const ref=doc(db,types[kind],draftId);const old=await tx.get(ref);if(!old.exists()||old.data().appId!==id||old.data().status!=="draft")throw new Error("Draft unavailable");tx.update(ref,{...payload,updatedAt:serverTimestamp()});});}else {const ref=doc(collection(db,types[kind]));await setDoc(ref,{...payload,appId:id,status:"draft",createdAt:serverTimestamp()});return ref.id;}
 };
 
  // Explicit diagnostic: never marks an application connected merely because its document exists.
@@ -123,7 +124,7 @@ async function appcoreOperations(name,data){
  const modules=app.data().modules??defaults;
  if(name==='publishRelease'){
   if(data.confirm!==true||!/^[A-Za-z0-9]{20}$/.test(data.draftId)||!(app.data().modules??defaults).includes('releases'))throw Error('Invalid publication');
-  return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),mandatory:false,publishedAt:serverTimestamp()});
+  return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(id==='sona3'&&(!/^https:\/\/github\.com\/drkarimelshenawy\/Sona3\/releases\/download\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.apk$/.test(url.href)||!/^[a-f0-9]{64}$/.test(d.sha256??'')))throw Error('Invalid Sona3 signed release');if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),...(id==='sona3'?{sha256:d.sha256}:{}),mandatory:false,publishedAt:serverTimestamp()});
 tx.set(doc(collection(db,'controlAudit')),{
   appId:id,
   action:'release.publish',
@@ -148,7 +149,7 @@ return {published:true,code:d.code};});
 
 // Explicit owner publication; local functionality is never gated by this record.
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
- if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
+ if((id==='sona3'&&scope!=='pilot')||!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
  const {targetFor,publicConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform),ticket=generation;
@@ -182,7 +183,7 @@ window.appcoreDevices = async (id, action, input = {}) => {
 
   const projectId = canonicalProjectId(id);
 
-  if (!['exmore','altabloh'].includes(projectId))
+  if (!['exmore','altabloh','sona3'].includes(projectId))
     throw Error('Unsupported application');
 
   const col = collection(
@@ -266,10 +267,10 @@ window.appcoreBulletin = async (id, action, input={}) => {
   const ticket=generation;
 
   if(!ready || user?.uid!==owner ||
-     !['exmore','3al-tabloh'].includes(id))
+     !['exmore','3al-tabloh','sona3'].includes(id))
     throw Error('Unauthorized');
 
-  const scope=input.scope??'production';if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
+  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(id==='sona3'&&scope!=='pilot'))throw Error('Invalid scope');
   const ref=doc(db,scope==='pilot'?'pilotBulletins':'publicBulletins',id);
 
   return runTransaction(db,async tx=>{
@@ -379,7 +380,7 @@ window.appcorePairPilot=async(id,action,input={})=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const project=canonicalProjectId(id);
- if(!['exmore','altabloh'].includes(project))throw Error('Invalid app');
+ if(!['exmore','altabloh','sona3'].includes(project))throw Error('Invalid app');
  const col=collection(db,'pairedDevices',project,'items');
  if(action==='list'){
   const snap=await getDocs(query(col,orderBy('lastSeen','desc'),limit(100)));
@@ -473,6 +474,25 @@ window.appcoreWebPush=async(action,input={})=>{
  if(action!=='queue'||input.confirm!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(input.uid)||typeof input.title!=='string'||!input.title.trim()||input.title.length>100||typeof input.body!=='string'||!input.body.trim()||input.body.length>1000)throw Error('Invalid request');
  const id=crypto.randomUUID();await runTransaction(db,async tx=>{const app=await tx.get(doc(db,'apps','3al-tabloh')),sub=await tx.get(doc(db,'webPushSubscriptions',input.uid));if(ticket!==generation||auth.currentUser!==user||!app.exists()||!sub.exists()||!(app.data().modules??['notifications']).includes('notifications'))throw Error('Unavailable');tx.set(doc(db,'webPushJobs',id),{uid:input.uid,title:input.title.trim(),body:input.body.trim(),status:'queued',createdAt:serverTimestamp()})});return id;
 };
+window.appcoreSona3DailyAnalytics=async()=>{
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('Unauthorized');
+ const end=new Date(),last=new Date(end.getTime()-86400000).toISOString().slice(0,10),first=new Date(end.getTime()-7*86400000).toISOString().slice(0,10);
+ const result={};
+ for(const [platform,path] of [['android','sona3'],['web','sona3-web']]){
+  const snap=await getDocs(query(collection(db,'analyticsDaily',path,'days'),where(documentId(),'>=',first),where(documentId(),'<=',last),orderBy(documentId()),limit(7)));
+  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+  result[platform]=snap.docs.map(d=>{const v=d.data();return {day:d.id,activeUsers:v.activeUsers,sessions:v.sessions,eventCount:v.eventCount}}).filter(v=>[v.activeUsers,v.sessions,v.eventCount].every(n=>Number.isSafeInteger(n)&&n>=0));
+ }
+ return result;
+};
+window.appcoreSona3ProviderStatus=async()=>{
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('Unauthorized');
+ const snapshot=await getDocs(query(collection(db,'analyticsDaily','sona3-provider-status','days'),where(documentId(),'==','latest'),limit(1)));
+ if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+ return snapshot.empty?null:snapshot.docs[0].data();
+};
 window.appcoreDiagnosticSnapshot=async(id)=>{const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');const snap=await getDocs(query(collection(db,'diagnosticSnapshots'),where(documentId(),'==',project),limit(1)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.empty?null:snap.docs[0].data()};
 
 window.appcoreDispatchOperation=async(operation,notificationId='')=>{
@@ -506,7 +526,7 @@ window.appcoreExternalStatus=async()=>{
 
 window.appcorePilotReleaseFixture=async(id,active,confirmed)=>{
  const user=auth.currentUser,ticket=generation;
- if(!ready||user?.uid!==owner||confirmed!==true||!['exmore','3al-tabloh'].includes(id)||typeof active!=='boolean')throw Error('Unauthorized or invalid fixture');
+ if(!ready||user?.uid!==owner||confirmed!==true||!['exmore','3al-tabloh','sona3'].includes(id)||typeof active!=='boolean')throw Error('Unauthorized or invalid fixture');
  return runTransaction(db,async tx=>{
   const app=await tx.get(doc(db,'apps',id));
   if(!app.exists()||ticket!==generation||auth.currentUser!==user)throw Error('Session changed or app unavailable');
@@ -514,4 +534,43 @@ window.appcorePilotReleaseFixture=async(id,active,confirmed)=>{
   if(active)tx.set(ref,{appId:id,version:'PILOT-ONLY',code:2100000000,url:'https://appcore-2026.web.app/',notes:'Synthetic fixture; not an APK or real release',mandatory:false,publishedAt:serverTimestamp()});
   else tx.delete(ref);
  });
+};
+
+window.appcoreKeepAlive = async (control, health=false) => {
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('owner_required');
+ const token=await user.getIdToken();
+ if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
+ const response=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/keepalive/sona3'+(health?'/health':''),{
+  method:control?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',
+  headers:{Authorization:'Bearer '+token,...(control?{'Content-Type':'application/json'}:{})},
+  body:control?JSON.stringify(control):undefined,signal:AbortSignal.timeout(45000)
+ });
+ const result=await response.json();
+ if(!response.ok)throw Error(result.code||'operation_unavailable');
+ return result;
+};
+
+window.registerSona3Pilot = async () => {
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('owner_required');
+ return runTransaction(db,async tx=>{
+  const ref=doc(db,'apps','sona3');
+  const record=await tx.get(ref);
+  if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
+  if(record.exists())return {status:'already_registered'};
+  tx.set(ref,{...identityMetadata('sona3'),name:'صُنّاع الحياة',englishName:'Sona3',
+   versionName:'6.2.1-dev',versionCode:62001,channel:'development',state:'pilot',
+   website:'https://sona3.pages.dev',modules:['remote','notifications','releases'],createdAt:serverTimestamp()});
+  return {status:'registered'};
+ });
+};
+
+window.appcoreSonaPush=async(pairing,confirmed,notice=null)=>{
+ if(!ready||auth.currentUser?.uid!==owner||confirmed!==true||!/^[a-f0-9]{64}$/.test(pairing))throw Error('Invalid request');
+ const message=notice===null?{}:{title:notice.title?.trim(),body:notice.body?.trim()};
+ if(notice!==null&&(typeof message.title!=='string'||!message.title||message.title.length>80||typeof message.body!=='string'||!message.body||message.body.length>400))throw Error('عنوان أو رسالة غير صالحة');
+ const id=crypto.randomUUID();
+ await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',pairing,...message,status:'queued',createdAt:serverTimestamp()});
+ return id;
 };

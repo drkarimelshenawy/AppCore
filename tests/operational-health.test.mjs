@@ -9,7 +9,7 @@ test('same strict schema as ExMore',()=>{
 });
 test('oversized UTF-8 responses are rejected even with HTTP 200',async()=>{
  const results=await checkPublicHealth({clock:()=>now,fetchImpl:async()=>new Response('ض'.repeat(9000),{status:200})});
- assert.equal(results.length,3);assert.ok(results.every(r=>!r.ok&&r.status===200));
+ assert.equal(results.length,5);assert.ok(results.every(r=>!r.ok&&r.status===200));
 });
 test('HTTP status does not prove app configuration is usable',async()=>{
  const results=await checkPublicHealth({clock:()=>now,fetchImpl:async()=>new Response('{}',{status:200})});assert.ok(results.every(r=>!r.ok));

@@ -1,0 +1,54 @@
+name: Sona3 approved Firestore rules transition
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+    paths: ['.github/workflows/sona3-rules-transition.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-firestore-rules-transition
+  cancel-in-progress: false
+jobs:
+  rules:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot' && contains(github.event.head_commit.message, '[approved-sona3-notice-rules]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - name: Test candidate rules in isolated emulator
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/firestore.test.cjs tests/registry-rules.test.cjs tests/operations-rules.test.cjs tests/final-rules.test.cjs tests/sona3-pilot-rules.test.cjs'
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Capture current deployed rules and verify reviewed baseline
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rules-backup"
+          git show 530300ff24e7c4f62cf724556abee4921f3cf3c3:firestore.rules > "$RUNNER_TEMP/reviewed-baseline.rules"
+          node scripts/sona3-rules-transition.mjs prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firestore-rules-rollback
+          path: ${{ runner.temp }}/rules-backup/
+          retention-days: 7
+      - name: Publish only reviewed Firestore rules and verify
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/sona3-rules-transition.mjs publish

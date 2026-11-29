@@ -20,3 +20,54 @@ test('existing performance is imported independently when crash table absent; fi
  await assert.rejects(api.diagnostics('altabloh','appcore-2026.firebase_performance.com_exmore_app_ANDROID','US'));
 });
 test('permission failure distinct from missing table and never queries inaccessible data',async()=>{let writes;const api=createFinalOperations({token:'synthetic',fetchImpl:async(url,opts)=>{if(url.endsWith(':commit')){writes=JSON.parse(opts.body);return Response.json({})}assert.match(url,/\/tables\//);return Response.json({}, {status:403})}});const r=await api.diagnostics('exmore','appcore-2026.firebase_performance.com_exmore_app_ANDROID','US');assert.equal(r.crashStatus,'failed-metadata');assert.equal(r.performanceStatus,'failed-metadata');assert.equal(r.crashHttp,403);assert.equal(writes.writes[0].update.fields.crashStatus.stringValue,'failed-metadata')});
+
+test('Sona3 sends only fixed data to the exact paired device after the queue claim',async()=>{
+ const pair='a'.repeat(64),target='synthetic-push-token-for-pilot-only';
+ const name=root+'/webPushJobs/'+id;
+ let sent=0,claimed=false;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture-revision',fields:{
+   appId:s('sona3'),pairing:s(pair),createdAt:job.createdAt,status:s(claimed?'sending':'queued')
+  }});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{
+   modules:{arrayValue:{values:[s('notifications')]}}
+  }});
+  if(url.endsWith('/pairedDevices/sona3/items/'+pair))return Response.json({name:root+'/pairedDevices/sona3/items/'+pair,
+   fields:{platform:s('android'),pushToken:s(target)}});
+  if(url.endsWith(':commit')){
+   const write=JSON.parse(opts.body).writes[0];
+   assert.equal(write.update.name,name);
+   if(write.currentDocument.updateTime){
+    assert.equal(write.currentDocument.updateTime,'fixture-revision');
+    claimed=true;
+   }
+   return Response.json({});
+  }
+  assert.equal(url,'https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send');
+  assert.ok(claimed);
+  const body=JSON.parse(opts.body).message;
+  assert.equal(body.token,target);
+  assert.deepEqual(body.data,{type:'sona3_test'});
+  assert.ok(!Object.hasOwn(body,'notification'));
+  sent++;
+  return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ assert.equal((await api.sonanotify(id)).status,'accepted_by_fcm');
+ await assert.rejects(api.sonanotify(id),/Invalid Sona3 test request/);
+ assert.equal(sent,1);
+});
+
+test('Sona3 general notice routes through existing owner bridge and rejects old builds',async()=>{
+ const pair='b'.repeat(64),target='synthetic-push-token-for-notice-only',name=root+'/webPushJobs/'+id;
+ let version=62005,claimed=false,sent=0;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture-revision',fields:{appId:s('sona3'),pairing:s(pair),title:s('Maintenance'),body:s('Public service notice'),createdAt:job.createdAt,status:s(claimed?'sending':'queued')}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/pairedDevices/sona3/items/'+pair))return Response.json({name:root+'/pairedDevices/sona3/items/'+pair,fields:{platform:s('web'),pushToken:s(target),versionCode:{integerValue:String(version)}}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({})}
+  assert.ok(claimed);const payload=JSON.parse(opts.body).message;assert.equal(payload.token,target);assert.deepEqual(payload.data,{type:'sona3_notice',title:'Maintenance',body:'Public service notice'});sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/Device needs final/);assert.equal(sent,0);assert.equal(claimed,false);
+ version=62006;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+ await assert.rejects(api.webnotify(id),/Invalid Sona3 test request/);assert.equal(sent,1);
+});

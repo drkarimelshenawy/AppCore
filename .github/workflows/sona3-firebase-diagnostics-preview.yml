@@ -1,0 +1,44 @@
+name: Sona3 isolated Google Web diagnostics preview
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+    paths: ['.github/workflows/sona3-firebase-diagnostics-preview.yml', 'diagnostics/sona3-web/**', 'scripts/sona3-firebase-diagnostics-preview.mjs']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: sona3-firebase-diagnostics-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Validate and prepare diagnostic-only site
+        run: |
+          node --check diagnostics/sona3-web/diagnostics.mjs
+          node scripts/sona3-firebase-diagnostics-preview.mjs "$RUNNER_TEMP/sona3-diag"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Deploy separate preview origin only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sona3-diag"
+          npx --yes firebase-tools@15.22.1 hosting:channel:deploy sona3-firebase-diagnostics --expires 7d --project appcore-2026 --non-interactive --json > "$RUNNER_TEMP/diag-preview.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const value=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/diag-preview.json','utf8'));
+          const url=JSON.stringify(value.result??{}).match(/https:\/\/appcore-2026--sona3-firebase-diagnostics-[a-z0-9]+\.web\.app/)?.[0];
+          if(value.status!=='success'||!url)throw Error('Preview unconfirmed');
+          const [page,source,config]=await Promise.all(['/', '/diagnostics.mjs','/firebase-public.mjs'].map(p=>fetch(url+p,{redirect:'error'})));
+          if(!page.ok||!source.ok||!config.ok||!(await page.text()).includes('لا يتم تحميل مكتبات القياس قبل موافقتك')||!(await source.text()).includes('sona3_pilot_diagnostic')||!(await config.text()).includes('G-8J28H5S9ZS')||page.headers.get('referrer-policy')!=='no-referrer')throw Error('Isolated assets or headers unconfirmed');
+          console.log('Verified diagnostic-only preview: '+url);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Verified diagnostic-only preview: '+url+'\nNo events sent automatically.\n');
+          JS

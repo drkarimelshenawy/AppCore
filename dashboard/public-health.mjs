@@ -1,5 +1,5 @@
 const base='https://appcore-poc.dr-karimelshenawy.workers.dev';
-const checks=[['exmore/android','/api/v1/apps/exmore/android/config'],['altabloh/android','/api/v1/apps/altabloh/android/config'],['altabloh/web','/api/v1/apps/altabloh/web/config']];
+const checks=[['exmore/android','/api/v1/apps/exmore/android/config'],['altabloh/android','/api/v1/apps/altabloh/android/config'],['altabloh/web','/api/v1/apps/altabloh/web/config'],['sona3/android','/api/v1/pilot/apps/sona3/android/config'],['sona3/web','/api/v1/pilot/apps/sona3/web/config']];
 const keys=['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'];
 export function validPublicConfig(value,name,now){
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||!keys.every(k=>Object.hasOwn(value,k)))return false;

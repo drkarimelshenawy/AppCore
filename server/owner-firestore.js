@@ -3,7 +3,7 @@ export function createOwnerFirestore({projectId,fetchImpl=(url,options)=>globalT
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId))throw new Error('Invalid project');
  const base='https://firestore.googleapis.com/v1/projects/'+projectId+'/databases/(default)/documents/apps/';
  return async function readApp(request,appId){
-  if(!['exmore','altabloh'].includes(appId))return new Response(null,{status:404});
+  if(!['exmore','altabloh','sona3'].includes(appId))return new Response(null,{status:404});
   const auth=request.headers.get('Authorization')||'';
   if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)||auth.length>8192)return new Response(null,{status:401});
   try{

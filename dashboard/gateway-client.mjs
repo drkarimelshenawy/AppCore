@@ -3,7 +3,7 @@ export function createGatewayClient({baseUrl,getToken,fetchImpl=(...args)=>globa
  const base=new URL(baseUrl);
  if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('Invalid gateway');
  return {async readApp(id){
- const target=['exmore','3al-tabloh','altabloh'].includes(id)?(id==='exmore'?id:'altabloh'):null;
+ const target=id==='3al-tabloh'?'altabloh':['exmore','altabloh','sona3'].includes(id)?id:null;
  if(!target)throw Error('Unsupported application');
  const token=await getToken();
  if(typeof token!=='string'||!token)throw Error('Unauthorized');
