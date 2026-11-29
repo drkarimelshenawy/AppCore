@@ -23,6 +23,7 @@ jobs:
           node-version: '22'
       - name: Validate preview assets
         run: |
+          node --test tests/sona3-metrics.test.mjs
           node --check dashboard/app.js
           node --input-type=module --check < dashboard/auth.js
           grep -Fq 'حارس استمرارية الخدمات' dashboard/app.js
@@ -43,7 +44,8 @@ jobs:
           const url=urls[0];
           if(result.status!=='success'||!url)throw Error('Preview URL unconfirmed');
           const app=await fetch(url+'/app.js');
-          if(!app.ok||!(await app.text()).includes('حارس استمرارية الخدمات'))throw Error('Preview assets unconfirmed');
+          const module=await fetch(url+'/sona3-metrics.mjs');
+          if(!app.ok||!(await app.text()).includes('sona3MetricsPanel')||!module.ok||!(await module.text()).includes('summarizePilotMetrics'))throw Error('Preview metrics assets unconfirmed');
           console.log('Verified preview: '+url);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Verified preview: '+url+'\n');
           JS

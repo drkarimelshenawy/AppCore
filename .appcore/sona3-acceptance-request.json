@@ -1,5 +1,6 @@
 {
   "confirm": true,
   "mode": "inspect",
-  "jobIds": []
+  "jobIds": [],
+  "reason": "owner metrics acceptance 2026-11-29"
 }

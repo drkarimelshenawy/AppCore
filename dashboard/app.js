@@ -50,7 +50,7 @@ function appSection(a,k){
    case 'remote':return [configDraftPanel(a)];
    case 'notifications':return [pilotPairPanel(a)];
    case 'devices':return [pilotPairPanel(a),deviceRegistryPanel(a)];
-   case 'analytics':return [pilotPairPanel(a,true)];
+   case 'analytics':return [sona3MetricsPanel(a)];
    case 'content':return [bulletinPanel(a)];
    case 'operations':return [keepAlivePanel()];
    case 'audit':return [controlAuditPanel(a)];
@@ -385,6 +385,35 @@ function healthHistoryPanel(){
  load.onclick=()=>act(async()=>{});
  const pilot=el('button','حالة الأجهزة المرتبطة');const summary=el('p','');pilot.onclick=async()=>{pilot.disabled=true;try{summary.textContent=(await window.appcoreTitanSummary()).map(v=>v.id+': '+v.active+' active / '+v.sampled+' sampled / '+v.pending+' pending').join(' | ')}catch(e){summary.textContent=e.message}finally{pilot.disabled=false}};
  panel.append(file,save,load,out,pilot,summary);return panel;
+}
+
+function sona3MetricsPanel(a){
+ const p=card('قياسات صُنّاع الحياة','آخر عينة محفوظة لكل جهاز وافق على المشاركة؛ ليست سجل أحداث تراكميًا أو GA4.'),out=el('div'),status=el('p',''),load=el('button','تحديث القياسات');
+ status.setAttribute('role','status');
+ const render=async()=>{
+  load.disabled=true;status.textContent='جارٍ قراءة القياسات…';
+  try{
+   const {summarizePilotMetrics}=await import('./sona3-metrics.mjs');
+   const rows=await window.appcorePairPilot(a.id,'list');const summary=summarizePilotMetrics(rows);
+   out.replaceChildren();
+   for(const v of summary){
+    const panel=card(v.platform==='android'?'Android':'Web','أحدث عينات خلال 24 ساعة');
+    panel.append(el('p','أجهزة مرتبطة: '+v.paired+' · أرسلت قياسات: '+v.reporting+' · عينات حديثة: '+v.fresh));
+    if(v.fresh){
+     const grid=el('div',undefined,'inline-metrics');
+     for(const [label,value] of [['التشغيلات في العينات',v.launches],['الأخطاء في العينات',v.errors],...(v.platform==='android'?[['عداد الأعطال الأصلية',v.nativeCrashes]]:[])]){
+      const cell=el('div');cell.append(el('strong',String(value)),el('small',label));grid.append(cell);
+     }
+     panel.append(grid,el('p','فئات زمن بدء التشغيل (عدد العينات):'));
+     ['غير مقاس','أقل من 0.5 ثانية','0.5 إلى أقل من 1.5 ثانية','1.5 إلى أقل من 5 ثوانٍ','5 ثوانٍ فأكثر'].forEach((label,i)=>panel.append(el('p',label+' — '+v.buckets[i])));
+    }else panel.append(empty('لا توجد قياسات حديثة مؤكدة؛ لا يعني ذلك عدم وجود أخطاء أو أعطال.'));
+    if(v.lastReport!==null)panel.append(el('small','آخر عينة: '+new Date(v.lastReport).toLocaleString()));
+    out.append(panel);
+   }
+   status.textContent='تمت القراءة — '+new Date().toLocaleTimeString()+(rows.length===100?' | العينة محدودة إلى أحدث 100 سجل':'');
+  }catch{status.textContent='تعذر قراءة القياسات المصرح بها';}finally{load.disabled=false;}
+ };
+ load.onclick=render;p.append(load,status,out,el('p','القياسات الحالية لا تشمل تقارير Crashlytics أو GA4 التفصيلية. لا ترسل بيانات الحالات أو رسائل الأخطاء أو معلومات الهوية.'));render();return p;
 }
 
 function pilotPairPanel(a,readOnly=false){

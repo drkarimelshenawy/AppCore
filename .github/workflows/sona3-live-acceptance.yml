@@ -27,8 +27,12 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
           token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/analytics.readonly
       - name: Verify pilot devices and explicitly approved single-device jobs
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: node scripts/sona3-live-acceptance.mjs
+      - name: Read-only Sona3 provider readiness (no user data)
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/sona3-provider-readiness.mjs
