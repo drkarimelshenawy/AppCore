@@ -1,6 +1,6 @@
 {
-  "operation": "cycle",
-  "notificationId": "",
+  "operation": "webnotify",
+  "notificationId": "be45b0b6-823d-4e91-8989-f8363446c581",
   "confirm": true,
-  "invocation": "cycle-20786"
+  "invocation": "3afabdca-09ff-4115-b941-479a15adf71e"
 }
