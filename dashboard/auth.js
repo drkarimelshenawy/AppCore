@@ -516,12 +516,12 @@ window.appcorePilotReleaseFixture=async(id,active,confirmed)=>{
  });
 };
 
-window.appcoreKeepAlive = async (control) => {
+window.appcoreKeepAlive = async (control, health=false) => {
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('owner_required');
  const token=await user.getIdToken();
  if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
- const response=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/keepalive/sona3',{
+ const response=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/keepalive/sona3'+(health?'/health':''),{
   method:control?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',
   headers:{Authorization:'Bearer '+token,...(control?{'Content-Type':'application/json'}:{})},
   body:control?JSON.stringify(control):undefined,signal:AbortSignal.timeout(45000)

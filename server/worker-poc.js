@@ -30,7 +30,7 @@ async function run(){return Promise.all(endpoints.map(probe));}
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
-  if(path==='/api/admin/keepalive/sona3')return keepAliveAdmin(request,env,readApp);
+  if(path==='/api/admin/keepalive/sona3'||path==='/api/admin/keepalive/sona3/health')return keepAliveAdmin(request,env,readApp);
   if(path==='/api/admin/operations')return ownerDispatch(request,env,readApp);
   if(path==='/api/admin/operation-status')return ownerOperationStatus(request,env,readApp);
   if(path==='/api/admin/integrations')return ownerIntegrationStatus(request,env,readApp);

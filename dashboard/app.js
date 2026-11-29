@@ -521,7 +521,17 @@ function keepAlivePanel(){
   catch{summary.textContent='تعذر تسجيل المشروع';}
   finally{register.disabled=false;}
  });
- panel.append(summary,options,schedule,controls,register,history);
+ const services=el('ul');
+ const probe=action('فحص خدمات Sona3',async()=>{
+  probe.disabled=true;
+  try{
+   const data=await window.appcoreKeepAlive(null,true);
+   services.replaceChildren(...data.services.map(item=>el('li',item.service+' · '+item.status+
+    (item.httpStatus?' · HTTP '+item.httpStatus:'')+(item.latencyMs!=null?' · '+item.latencyMs+' ms':''))));
+  }catch(error){services.replaceChildren(el('li','تعذر الفحص · '+error.message));}
+  finally{probe.disabled=false;}
+ });
+ panel.append(summary,options,schedule,controls,register,history,probe,services);
  send(null);
  return panel;
 }

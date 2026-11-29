@@ -68,3 +68,16 @@ test('keep-alive owner gateway denies untrusted origin and unauthenticated calle
  assert.equal((await keepAliveAdmin(new Request(endpoint,{headers:{Origin:'https://example.com'}}),{},authorize)).status,403);
  assert.equal((await keepAliveAdmin(new Request(endpoint,{headers:{Origin:'https://appcore-2026.web.app'}}),{},authorize)).status,401);
 });
+
+test('service probe distinguishes reachability from a functional check and makes no database calls',async()=>{
+ const {sona3Health}=await import('./keepalive/health.js');
+ const endpoints=[];
+ const reports=await sona3Health({},async url=>{
+  endpoints.push(String(url));
+  return new Response(null,{status:String(url).includes('images-worker-test')?404:200});
+ });
+ assert.equal(reports.find(v=>v.service==='image-worker-root').status,'reachable');
+ assert.equal(reports.find(v=>v.service==='supabase-auth').status,'unknown');
+ assert.equal(reports.find(v=>v.service==='pilot-config-web').status,'failed');
+ assert.ok(endpoints.every(url=>!url.includes('/rest/v1/')));
+});

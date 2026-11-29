@@ -1,3 +1,4 @@
+import {sona3Health} from './health.js';
 const origins=new Set(['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com',
  'https://appcore-2026--gateway-poc-ill315eo.web.app']);
 export function pulseStub(env){
@@ -15,6 +16,10 @@ export async function keepAliveAdmin(request,env,authorize){
  const auth=await authorize(request,'exmore');
  await auth.body?.cancel();
  if(!auth.ok)return reply({code:'owner_required'},auth.status===401?401:403);
+ if(new URL(request.url).pathname.endsWith('/health')){
+  if(request.method!=='GET')return reply({code:'method_not_allowed'},405);
+  return reply({services:await sona3Health(env)},200);
+ }
  const stub=pulseStub(env);
  if(!stub)return reply({code:'binding_missing'},503);
  try{
