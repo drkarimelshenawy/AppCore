@@ -12,7 +12,7 @@ export function maintenanceOperations({db,doc,getDoc,getDocs,query,collection,or
    const ref=refFor(id),s=await tx.get(ref);check();
    if(!s.exists()||!from.includes(s.data().phase))return false;
    tx.update(ref,{...patch,updatedAt:serverTimestamp()});return true;
-  });
+  }).catch(async error=>{const current=await getDoc(refFor(id));check();if(current.exists()&&!from.includes(current.data().phase))return false;throw error;});
  }
  async function run(id){
   const check=assertOwner();

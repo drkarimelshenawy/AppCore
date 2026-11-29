@@ -1002,7 +1002,7 @@ function simpleMaintenancePanel(){
    for(const row of rows){
     const item=el('div',undefined,'service-row');
     item.append(el('span',names[row.operation]+' · '+labels[row.phase]+(row.conclusion?' · '+(row.conclusion==='success'?t('نجح التشغيل','Workflow succeeded'):t('لم ينجح التشغيل','Workflow did not succeed')):'')));
-    const button=(label,fn)=>action(label,async e=>{e.currentTarget.disabled=true;try{await fn();await reload()}catch(error){out.textContent=friendlyError(error)}finally{e.currentTarget.disabled=false}});
+    const button=(label,fn)=>action(label,async e=>{const control=e.currentTarget;control.disabled=true;try{await fn();await reload()}catch(error){out.textContent=friendlyError(error)}finally{control.disabled=false}});
     if(row.phase==='queued'){
      item.append(button(t('استئناف','Resume'),()=>api().run(row.id)),button(t('إلغاء','Cancel'),()=>api().cancel(row.id)));
     }
