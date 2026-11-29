@@ -1,3 +1,6 @@
+import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
+import {keepAliveAdmin,pulseStub} from './keepalive/gateway.js';
+export {KeepAlive};
 import {readPublicConfig} from './public-config.js';
 import {ownerDispatch,scheduledOperations,ownerOperationStatus} from './operation-dispatch.js';
 import {ownerIntegrationStatus} from './integration-status.js';
@@ -27,6 +30,7 @@ async function run(){return Promise.all(endpoints.map(probe));}
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
+  if(path==='/api/admin/keepalive/sona3')return keepAliveAdmin(request,env,readApp);
   if(path==='/api/admin/operations')return ownerDispatch(request,env,readApp);
   if(path==='/api/admin/operation-status')return ownerOperationStatus(request,env,readApp);
   if(path==='/api/admin/integrations')return ownerIntegrationStatus(request,env,readApp);
@@ -55,6 +59,14 @@ export default {
   return Response.json({service:'appcore-poc',status:'ok',secretBinding:env.POC_TEST_SECRET==='synthetic-test-only-not-a-credential'},{headers:{'Cache-Control':'no-store'}});
  },
  async scheduled(controller,env){
+  if(controller.cron===PULSE_CRON){
+   if(env.SONA3_KEEPALIVE_ARMED!=='true')return;
+   try{
+    const result=await pulseStub(env)?.fetch('https://pulse.internal/tick',{method:'POST'});
+    if(!result?.ok)console.warn('sona3_keepalive_scheduler_unavailable');
+   }catch{console.warn('sona3_keepalive_scheduler_unavailable');}
+   return;
+  }
   try{const result=await scheduledOperations(controller,env);if(result)console.log(JSON.stringify({event:'operations-cycle',...result}));}catch{console.log(JSON.stringify({event:'operations-cycle',status:'unconfirmed'}));}
   for(const [project,platform] of [['exmore','android'],['altabloh','android'],['altabloh','web']]){
    try{

@@ -148,7 +148,7 @@ return {published:true,code:d.code};});
 
 // Explicit owner publication; local functionality is never gated by this record.
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
- if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
+ if((id==='sona3'&&scope!=='pilot')||!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
  const {targetFor,publicConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform),ticket=generation;
@@ -182,7 +182,7 @@ window.appcoreDevices = async (id, action, input = {}) => {
 
   const projectId = canonicalProjectId(id);
 
-  if (!['exmore','altabloh'].includes(projectId))
+  if (!['exmore','altabloh','sona3'].includes(projectId))
     throw Error('Unsupported application');
 
   const col = collection(
@@ -513,5 +513,35 @@ window.appcorePilotReleaseFixture=async(id,active,confirmed)=>{
   const ref=doc(db,'pilotReleases',id);
   if(active)tx.set(ref,{appId:id,version:'PILOT-ONLY',code:2100000000,url:'https://appcore-2026.web.app/',notes:'Synthetic fixture; not an APK or real release',mandatory:false,publishedAt:serverTimestamp()});
   else tx.delete(ref);
+ });
+};
+
+window.appcoreKeepAlive = async (control) => {
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('owner_required');
+ const token=await user.getIdToken();
+ if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
+ const response=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/keepalive/sona3',{
+  method:control?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',
+  headers:{Authorization:'Bearer '+token,...(control?{'Content-Type':'application/json'}:{})},
+  body:control?JSON.stringify(control):undefined,signal:AbortSignal.timeout(45000)
+ });
+ const result=await response.json();
+ if(!response.ok)throw Error(result.code||'operation_unavailable');
+ return result;
+};
+
+window.registerSona3Pilot = async () => {
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('owner_required');
+ return runTransaction(db,async tx=>{
+  const ref=doc(db,'apps','sona3');
+  const record=await tx.get(ref);
+  if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
+  if(record.exists())return {status:'already_registered'};
+  tx.set(ref,{...identityMetadata('sona3'),name:'صُنّاع الحياة',englishName:'Sona3',
+   versionName:'6.2.1-dev',versionCode:62001,channel:'development',state:'pilot',
+   website:'https://sona3.pages.dev',modules:['remote'],createdAt:serverTimestamp()});
+  return {status:'registered'};
  });
 };

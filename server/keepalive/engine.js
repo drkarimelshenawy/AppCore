@@ -1,0 +1,171 @@
+import {activity,supabaseAdapter,PulseError} from './supabase.js';
+import {defaults,nextSlot,normalizeSchedule,MINUTE,HOUR} from './schedule.js';
+export const PULSE_CRON='*/5 * * * *';
+const DAY=24*HOUR;
+const MAX_REQUESTS=150;
+const slotKey='state';
+const fresh=()=>({enabled:false,paused:false,revision:0,schedule:{...defaults},history:[],audit:[],budget:{},failures:0});
+const utcDay=now=>new Date(now).toISOString().slice(0,10);
+function dayBudget(state,now){
+ const key=utcDay(now);
+ for(const day of Object.keys(state.budget))if(Date.parse(day)+32*DAY<now)delete state.budget[day];
+ return state.budget[key]??=( {requests:0,manual:0} );
+}
+function report(state,now){
+ const since=state.lastSuccess??state.enabledAt;
+ const risk=since&&state.enabled?now-since:null;
+ const status=!state.enabled?'disabled':state.paused?'paused':state.blocked?'blocked':
+  state.run?(state.run.leaseUntil>now?'running':'retrying'):state.failures?'degraded':'scheduled';
+ return {...state,status,warning:risk===null?null:risk>=2*DAY?'critical':risk>=DAY?'warning':null,
+  dailyRequests:state.budget[utcDay(now)]?.requests??0,
+  monthlyRequests:Object.entries(state.budget).filter(([day])=>day.startsWith(utcDay(now).slice(0,7)))
+   .reduce((total,[,entry])=>total+entry.requests,0)};
+}
+export class KeepAlive {
+ constructor(ctx,env){this.storage=ctx.storage;this.env=env;}
+ async stateChange(edit){
+  return this.storage.transaction(async txn=>{
+   const state=await txn.get(slotKey)??fresh();
+   const result=edit(state);
+   if(result?.changed)await txn.put(slotKey,state);
+   return result?.value;
+  });
+ }
+ async fetch(request){
+  const path=new URL(request.url).pathname;
+  if(path==='/state'&&request.method==='GET')return Response.json(report(await this.storage.get(slotKey)??fresh(),Date.now()));
+  if(request.method!=='POST')return new Response(null,{status:405});
+  try{
+   if(path==='/tick'){const result=await this.tick();return Response.json({result});}
+   if(path!=='/control')return new Response(null,{status:404});
+   const {action,schedule,revision,actor}=await request.json();
+   if(action==='test'||action==='verify')return await this.inspect(action,revision,actor);
+   const now=Date.now();
+   await this.stateChange(s=>{
+    if(revision!==s.revision)throw Error('revision_conflict');
+    if(action==='run'){
+     if(!s.enabled||s.paused||s.blocked||s.run||s.manualRequestedAt||s.nextAt<=now||
+        (s.lastSequence&&now-s.lastSequence<10*MINUTE))throw Error('unavailable');
+     const budget=dayBudget(s,now);
+     if(budget.manual>=3||budget.requests+3>MAX_REQUESTS)throw Error('budget');
+     s.manualRequestedAt=now;budget.manual++;
+    }else{
+     if(s.run&&['enable','resume','reset','schedule'].includes(action))throw Error('in_flight');
+     if(action==='enable'){s.enabled=true;s.paused=false;s.enabledAt??=now;}
+     else if(action==='disable'){s.enabled=false;delete s.manualRequestedAt;}
+     else if(action==='pause'){s.paused=true;delete s.manualRequestedAt;}
+     else if(action==='resume')s.paused=false;
+     else if(action==='reset'){s.blocked=null;s.failures=0;}
+     else if(action==='schedule')s.schedule=normalizeSchedule(schedule);
+     else throw Error('invalid_action');
+     if(s.enabled&&!s.paused)s.nextAt=nextSlot(s.schedule,now,s.lastSequence);
+    }
+    s.revision++;
+    s.audit=[{actor,action,at:now},...s.audit].slice(0,100);
+    return {changed:true};
+   });
+   if(action==='run')await this.tick();
+   return Response.json(report(await this.storage.get(slotKey)??fresh(),Date.now()));
+  }catch(error){
+   const allowed=['invalid_schedule','revision_conflict','in_flight','unavailable','budget','invalid_action'];
+   const code=allowed.includes(error.message)?error.message:'operation_failed';
+   return Response.json({code},{status:code==='operation_failed'?503:code==='revision_conflict'?409:400});
+  }
+ }
+ async inspect(action,revision,actor){
+  const now=Date.now();
+  if(this.env.SONA3_KEEPALIVE_ARMED!=='true')return Response.json({code:'not_armed'},{status:503});
+  const reference=await this.stateChange(s=>{
+   if(revision!==s.revision)throw Error('revision_conflict');
+   if(s.run || (s.lastInspection && now-s.lastInspection<5*MINUTE))throw Error('unavailable');
+   const latest=s.history.find(run=>run.status==='successful');
+   if(action==='verify'&&!latest)throw Error('unavailable');
+   const budget=dayBudget(s,now);
+   if(budget.requests>=MAX_REQUESTS)throw Error('budget');
+   budget.requests++;s.lastInspection=now;s.revision++;
+   s.audit=[{actor,action,at:now},...s.audit].slice(0,100);
+   return {changed:true,value:latest};
+  });
+  let inspection;
+  try{
+   const row=await supabaseAdapter(this.env).read();
+   const verified=action==='test'||(row.last_run_id===reference.id &&
+      row.last_run_sequence===reference.sequence&&row.last_activity_at===reference.verifiedAt);
+   inspection={action,at:now,result:verified?'verified':'not_matched'};
+  }catch(error){
+   inspection={action,at:now,result:error instanceof PulseError?error.message:'operation_failed'};
+  }
+  const state=await this.stateChange(s=>{
+   if(s.lastInspection===now)s.inspection=inspection;
+   return {changed:true,value:s};
+  });
+  return Response.json(report(state,Date.now()));
+ }
+ async tick(now=Date.now(),makeAdapter=supabaseAdapter){
+  if(this.env.SONA3_KEEPALIVE_ARMED!=='true')return 'not_armed';
+  const claim=crypto.randomUUID();
+  const id=crypto.randomUUID();
+  const run=await this.stateChange(s=>{
+   if(!s.enabled||s.paused||s.blocked)return;
+   if(s.lastInspection&&now-s.lastInspection<15000)return;
+   if(s.run&&(s.run.leaseUntil>now||s.run.retryAt>now))return;
+   if(s.run?.attempts>=3){
+    this.finish(s,now,'failed','attempts_exhausted');
+    return {changed:true};
+   }
+   if(!s.run&&!s.manualRequestedAt&&!(s.nextAt<=now))return;
+   const budget=dayBudget(s,now);
+   if(budget.requests+3>MAX_REQUESTS)return {changed:true};
+   if(!s.run){
+    const sequence=Math.max(now,(s.lastSequence??0)+1);
+    s.run={id,sequence,scheduledAt:s.manualRequestedAt??s.nextAt,startedAt:now,
+     trigger:s.manualRequestedAt?'manual':'scheduled',attempts:0,reservedRequests:0,retryAt:now};
+    s.lastSequence=sequence;delete s.manualRequestedAt;
+   }
+   budget.requests+=3;
+   s.run.attempts++;s.run.reservedRequests+=3;
+   s.run.claim=claim;s.run.leaseUntil=now+MINUTE;
+   return {changed:true,value:{...s.run}};
+  });
+  if(!run)return 'idle';
+  let actualRequests=0;
+  const adapter=makeAdapter(this.env);
+  const tracked={
+   read(){actualRequests++;return adapter.read();},
+   write(...args){actualRequests++;return adapter.write(...args);}
+  };
+  const stillOwned=s=>s.run?.id===run.id&&s.run.claim===claim&&s.run.leaseUntil>Date.now();
+  let verified,error;
+  try{
+   verified=await activity(tracked,run,baseline=>this.stateChange(s=>{
+    if(!stillOwned(s))throw new PulseError('lease_expired',true);
+    s.run.baseline=baseline;
+    return {changed:true};
+   }));
+  }catch(failure){error=failure instanceof PulseError?failure:new PulseError('operation_failed');}
+  return this.stateChange(s=>{
+   if(!stillOwned(s))return {value:'lease_expired'};
+   const budget=s.budget[utcDay(now)];
+   budget.requests-=3-actualRequests;
+   s.run.requests=(s.run.requests??0)+actualRequests;
+   const at=Date.now();
+   if(!error){this.finish(s,at,'successful',null,verified);return {changed:true,value:'successful'};}
+   const delay=Math.max(s.run.attempts===1?5*MINUTE:30*MINUTE,error.delay||0);
+   if(error.retry&&s.run.attempts<3&&delay<=HOUR){
+    s.run.retryAt=at+delay;s.run.leaseUntil=0;s.run.error=error.message;
+    return {changed:true,value:'retrying'};
+   }
+   this.finish(s,at,'failed',error.message);
+   if(!error.retry||s.failures>=3)s.blocked=error.message;
+   return {changed:true,value:'failed'};
+  });
+ }
+ finish(s,now,status,code,verified=null){
+  const {id,sequence,scheduledAt,startedAt,trigger,attempts,requests,reservedRequests}=s.run;
+  s.history=[{id,sequence,scheduledAt,startedAt,completedAt:now,durationMs:now-startedAt,
+   trigger,attempts,requests:requests??reservedRequests,status,code,verifiedAt:verified},...s.history].slice(0,100);
+  delete s.run;
+  s.nextAt=nextSlot(s.schedule,now,s.lastSequence);
+  if(status==='successful'){s.lastSuccess=now;s.failures=0;}else{s.lastFailure=now;s.failures++;}
+ }
+}

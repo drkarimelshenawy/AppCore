@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {KeepAlive} from './keepalive/engine.js';
+import {defaults,nextSlot,normalizeSchedule,HOUR} from './keepalive/schedule.js';
+import {activity,supabaseAdapter,PulseError} from './keepalive/supabase.js';
+import {keepAliveAdmin} from './keepalive/gateway.js';
+
+test('Cairo daily times survive DST and minimum spacing is enforced',()=>{
+ const winter=Date.parse('2026-01-10T07:00:00Z');
+ const summer=Date.parse('2026-07-10T06:00:00Z');
+ assert.equal(nextSlot(defaults,winter),winter+7*HOUR);
+ assert.equal(nextSlot(defaults,summer),summer+7*HOUR);
+ assert.equal(nextSlot({mode:'frequency',frequency:3},winter),winter+7*HOUR);
+ assert.throws(()=>normalizeSchedule({mode:'custom',times:['23:00','00:00']}));
+ assert.throws(()=>normalizeSchedule({mode:'frequency',frequency:13}));
+ const last=Date.parse('2026-04-23T21:00:00Z');
+ assert.ok(nextSlot({mode:'interval',hours:2},last,last)>=last+2*HOUR);
+});
+
+test('uncertain write is resumed without incrementing again',async()=>{
+ let state={activity_count:0,last_run_sequence:0,last_activity_at:null};
+ let writes=0;
+ const run={id:crypto.randomUUID(),sequence:42};
+ const adapter={read:async()=>({...state}),write:async r=>{
+  writes++;state={activity_count:1,last_run_sequence:r.sequence,last_run_id:r.id,last_activity_at:new Date().toISOString()};
+  throw new PulseError('transport',true);
+ }};
+ await assert.rejects(activity(adapter,run,b=>{run.baseline=b;}),/transport/);
+ await activity(adapter,run,()=>assert.fail('baseline must already be durable'));
+ assert.equal(writes,1);
+ await assert.rejects(activity(adapter,{id:crypto.randomUUID(),sequence:41},()=>{}),/stale_sequence/);
+});
+
+test('lease prevents concurrent attempts and account budget blocks before requests',async()=>{
+ const now=Date.now();
+ const db=new Map([['state',{enabled:true,paused:false,nextAt:now-1,revision:1,schedule:defaults,history:[],audit:[],budget:{},failures:0}]]);
+ const storage={get:async key=>structuredClone(db.get(key)),put:async(key,value)=>db.set(key,structuredClone(value))};
+ let previous=Promise.resolve();
+ storage.transaction=fn=>{const task=previous.then(()=>fn(storage));previous=task.catch(()=>{});return task;};
+ const engine=new KeepAlive({storage},{SONA3_KEEPALIVE_ARMED:'true'});
+ let record={activity_count:0,last_run_sequence:0,last_activity_at:null},writes=0;
+ const provider=()=>({read:async()=>({...record}),write:async run=>{
+  writes++;record={activity_count:1,last_run_sequence:run.sequence,last_run_id:run.id,last_activity_at:new Date().toISOString()};
+ }});
+ assert.deepEqual((await Promise.all([engine.tick(now,provider),engine.tick(now,provider)])).sort(),['idle','successful']);
+ assert.equal(writes,1);
+ const state=db.get('state');
+ assert.equal(state.history[0].requests,3);
+ state.nextAt=now-1;
+ state.budget[new Date(now).toISOString().slice(0,10)].requests=150;
+ assert.equal(await engine.tick(now,()=>assert.fail('budget must block provider')), 'idle');
+});
+
+test('provider uses fixed Sona3 RPC, rejects credentials errors and parses Retry-After',async()=>{
+ const env={SONA3_PULSE_TOKEN:'fake',SONA3_PULSE_PUBLIC_KEY:'fake'};
+ const adapter=supabaseAdapter(env,async(url,options)=>{
+  assert.equal(url,'https://rnliavliecgcfpocriya.supabase.co/rest/v1/rpc/appcore_sona3_pulse_read');
+  assert.equal(options.redirect,'error');
+  return new Response('{}',{status:429,headers:{'Retry-After':'120'}});
+ });
+ await assert.rejects(adapter.read(),error=>error.retry&&error.delay===120000);
+ await assert.rejects(supabaseAdapter(env,async()=>new Response('{}',{status:403})).read(),error=>!error.retry);
+});
+
+test('keep-alive owner gateway denies untrusted origin and unauthenticated callers',async()=>{
+ const endpoint='https://example.com/api/admin/keepalive/sona3';
+ const authorize=async()=>new Response(null,{status:401});
+ assert.equal((await keepAliveAdmin(new Request(endpoint,{headers:{Origin:'https://example.com'}}),{},authorize)).status,403);
+ assert.equal((await keepAliveAdmin(new Request(endpoint,{headers:{Origin:'https://appcore-2026.web.app'}}),{},authorize)).status,401);
+});

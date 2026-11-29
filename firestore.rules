@@ -112,10 +112,10 @@ service cloud.firestore {
   // APPCORE_DEVICE_REGISTRY_V1
   match /deviceRegistry/{appId}/devices/{deviceId} {
     allow read, delete: if owner()
-      && appId in ['exmore','altabloh'];
+      && appId in ['exmore','altabloh','sona3'];
 
     allow create, update: if owner()
-      && appId in ['exmore','altabloh']
+      && appId in ['exmore','altabloh','sona3']
       && deviceId.matches(
         '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
       )
@@ -153,9 +153,8 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly([
         'appId','action','createdAt'
       ])
-      && request.resource.data.appId in [
-        'exmore','3al-tabloh'
-      ]
+      && ((request.resource.data.appId == 'sona3' && request.resource.data.action == 'pilot.config.publish')
+      || (request.resource.data.appId in ['exmore','3al-tabloh']
       && request.resource.data.action in [
         'release.publish',
         'config.publish',
@@ -164,7 +163,7 @@ service cloud.firestore {
         'pilot.config.publish',
         'pilot.bulletin.publish',
         'pilot.bulletin.revoke'
-      ]
+      ]))
       && request.resource.data.createdAt == request.time;
 
     allow update, delete: if false;

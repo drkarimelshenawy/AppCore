@@ -1,0 +1,20 @@
+name: Sona3 isolated integration checks
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test server/*.test.js tests/operations.test.mjs tests/final-operations.test.mjs
+      - run: node --input-type=module --check < dashboard/auth.js && node --check dashboard/app.js && node --check server/worker-poc.js
+      - name: Run isolated PostgreSQL fixture
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pulse-db" --no-save --ignore-scripts @electric-sql/pglite@0.6.1
+          PGLITE_MODULE="$RUNNER_TEMP/pulse-db/node_modules/@electric-sql/pglite/dist/index.js" node supabase/keepalive/check-isolated.mjs
