@@ -1,0 +1,49 @@
+name: AppCore SIMPLE preview
+on:
+  push:
+    branches: [feat/appcore-simple]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-simple-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-simple'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Focused code and contract checks
+        run: |
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --test tests/final-operations.test.mjs tests/sona3-metrics.test.mjs
+      - name: Responsive interface and safe notification fixture
+        run: |
+          npm install --no-save --no-package-lock playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node tests/dashboard-browser.mjs
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Deploy expiring preview only
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@15.22.1 hosting:channel:deploy appcore-simple --expires 7d --project appcore-2026 --non-interactive --json > "$RUNNER_TEMP/simple-preview.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const v=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/simple-preview.json','utf8'));
+          const url=(JSON.stringify(v.result??{}).match(/https:\/\/appcore-2026--appcore-simple-[a-z0-9]+\.web\.app/g)??[])[0];
+          if(v.status!=='success'||!url)throw Error('Preview URL unconfirmed');
+          const response=await fetch(url+'/app.js');
+          if(!response.ok||!(await response.text()).includes('simpleNotifications'))throw Error('Preview assets unverified');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Verified preview: '+url+'\n');
+          JS

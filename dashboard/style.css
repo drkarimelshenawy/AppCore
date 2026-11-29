@@ -23,3 +23,5 @@ label{display:grid;gap:6px;margin:12px 0;color:var(--muted);font-size:13px}input
 .pilot-device-row{border-top:1px solid var(--border);padding:12px 0}
 .tabs{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
 @media(max-width:850px){.workspace{width:100%;max-width:100vw}.grid,.card-grid{grid-template-columns:minmax(0,1fr)}.page-heading>*{min-width:0;max-width:100%}.page-heading .eyebrow{white-space:normal}.card select,.card input,.card textarea{max-width:100%}.topbar{max-width:100vw}.top-actions{min-width:0;flex-wrap:wrap}.pairing-secret button{white-space:normal}}
+/* SIMPLE daily controls share the existing card system. */
+.simple-preview{border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0;background:var(--card-deep);overflow-wrap:anywhere}.simple-preview:empty{display:none}.simple-status{margin-block:12px}.card .simple-preview strong{display:block}.sidebar .nav-item:last-child{margin-block-start:12px;border-top:1px solid var(--border);border-radius:0}
