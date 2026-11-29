@@ -1,3 +1,4 @@
+import {notificationBrand} from "./notification-branding.mjs";
 export function createGoogleRest({projectId, credentials, fetchImpl=(...args)=>globalThis.fetch(...args)}) {
   if (!/^[a-z][a-z0-9-]{4,29}$/.test(projectId)) throw new Error("Invalid project ID");
   async function request(url, method, body) {
@@ -14,7 +15,7 @@ export function createGoogleRest({projectId, credentials, fetchImpl=(...args)=>g
     },
     validateTestNotification(appId,title,body) {
       if(!["exmore","altabloh"].includes(appId)||typeof title!=="string"||!title.trim()||title.length>100||typeof body!=="string"||!body.trim()||body.length>1000) throw new Error("Invalid test notification");
-      return request("https://fcm.googleapis.com/v1/projects/"+projectId+"/messages:send","POST",{validate_only:true,message:{topic:appId+"_test",notification:{title,body}}});
+      return request("https://fcm.googleapis.com/v1/projects/"+projectId+"/messages:send","POST",{validate_only:true,message:{topic:appId+"_test",notification:{title,body},...notificationBrand(appId)}});
     }
   };
 }

@@ -1,3 +1,4 @@
+import {notificationBrand} from "../server/notification-branding.mjs";
 // Explicitly owner-controlled operations; no automatic or bulk sends.
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
@@ -54,7 +55,7 @@ export function createOperations({token,fetchImpl=globalThis.fetch,clock=()=>Dat
   await commit([update(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime})]);
   let receipt;
   try{
-   receipt=await request(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`,{method:'POST',body:{message:{topic:app+'_test',notification:{title,body}}}});
+   receipt=await request(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`,{method:'POST',body:{message:{topic:app+'_test',notification:{title,body},...notificationBrand(app)}}});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith(`projects/${project}/messages/`))throw Error('Missing FCM receipt');
   }catch{
    await commit([update(name,{status:s('unknown_or_failed'),finishedAt:ts(new Date(clock()).toISOString())},{exists:true})]).catch(()=>{});

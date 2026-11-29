@@ -17,7 +17,7 @@ test("Firestore uses fixed Google endpoint and bearer authorization",async()=>{
 test("FCM validation cannot send a real notification",async()=>{
  const {api,calls}=fixture();
  await api.validateTestNotification("exmore","Test","Test body");
- assert.deepEqual(JSON.parse(calls[0].options.body),{validate_only:true,message:{topic:"exmore_test",notification:{title:"Test",body:"Test body"}}});
+ assert.deepEqual(JSON.parse(calls[0].options.body),{validate_only:true,message:{topic:"exmore_test",notification:{title:"Test",body:"Test body"},android:{notification:{icon:"exmore_notification_small",color:"#D7A744",channel_id:"exmore-alerts-v1"}},data:{appId:"exmore",category:"alerts",brandingVersion:"1"}}});
  assert.throws(()=>api.validateTestNotification("unknown","Test","Body"));
 });
 test("Google errors fail closed",async()=>{
