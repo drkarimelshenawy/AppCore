@@ -48,6 +48,15 @@ if(request.mode==='inspect'){
 }else{
  const api=createFinalOperations({token});
  for(const id of request.jobIds){
+  if(request.expectedPlatform){
+   if(!['web','android'].includes(request.expectedPlatform))throw Error('Invalid target platform');
+   const job=await read(root+'/webPushJobs/'+id);
+   const pairing=job.fields?.pairing?.stringValue;
+   if(job.fields?.appId?.stringValue!=='sona3'||!/^[a-f0-9]{64}$/.test(pairing??''))throw Error('Invalid Sona3 job');
+   const device=await read(root+'/pairedDevices/sona3/items/'+pairing);
+   if(device.fields?.platform?.stringValue!==request.expectedPlatform)throw Error('Target platform mismatch; no message sent');
+   console.log('Verified target platform:',request.expectedPlatform);
+  }
   const result=await api.sonanotify(id);
   console.log('Explicit Sona3 job '+id+': '+result.status);
  }
