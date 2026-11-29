@@ -489,6 +489,13 @@ window.appcoreDispatchOperation=async(operation,notificationId='')=>{
  sessionStorage.removeItem(key);return v.commit;
 };
 
+window.appcoreOperationStatus=async(commit)=>{
+ const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner||!/^[a-f0-9]{40}$/.test(commit??''))throw Error('Unauthorized or invalid receipt');
+ const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+ const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operation-status?commit='+encodeURIComponent(commit),{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store'});
+ if(!r.ok)throw Error('Gateway HTTP '+r.status);
+ const v=await r.json();if(ticket!==generation||auth.currentUser!==user||v.commit!==commit)throw Error('Session changed or invalid receipt');return v;
+};
 window.appcoreExternalStatus=async()=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');

@@ -392,7 +392,16 @@ function omegaRenewPanel(a){
 }
 
 function approvedOperationButton(operation,id,out){
- const b=el('button','اعتماد التشغيل من AppCore');b.type='button';b.onclick=async()=>{if(!confirm('اعتماد الطلب؟ النجاح يعني طلب التشغيل فقط، وليس التسليم.'))return;b.disabled=true;try{const sha=await window.appcoreDispatchOperation(operation,id);out.textContent='طُلب التشغيل: '+sha.slice(0,8)+' — راجع الحالة لاحقًا'}catch(e){out.textContent=e.message}finally{b.disabled=false}};return b;
+ const b=el('button','اعتماد التشغيل من AppCore');b.type='button';
+ b.onclick=async()=>{if(!confirm('اعتماد الطلب؟ النجاح يعني طلب التشغيل فقط، وليس التسليم.'))return;b.disabled=true;try{
+  const sha=await window.appcoreDispatchOperation(operation,id),message=el('span','طُلب التشغيل: '+sha.slice(0,8)),check=el('button','تحقق من نتيجة التشغيل');check.type='button';
+  check.onclick=async()=>{check.disabled=true;try{const v=await window.appcoreOperationStatus(sha);
+   const labels={'not-observed':'لم يظهر التشغيل بعد',queued:'في الانتظار',requested:'تم الطلب',waiting:'في الانتظار',pending:'معلق',in_progress:'قيد التنفيذ',completed:v.conclusion==='success'?'اكتملت العملية بنجاح':v.conclusion==='cancelled'?'أُلغيت العملية':v.conclusion?'انتهت العملية: '+v.conclusion:'اكتملت دون نتيجة مؤكدة'};
+   message.textContent=sha.slice(0,8)+' — '+(labels[v.status]||'حالة غير مؤكدة');const previous=out.querySelector('a[data-receipt]');previous?.remove();
+   if(typeof v.url==='string'&&/^https:\/\/github\.com\/drkarimelshenawy\/AppCore\/actions\/runs\/[0-9]+$/.test(v.url)){const link=el('a','سجل التشغيل');link.href=v.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.receipt='1';out.append(link)}
+  }catch{message.textContent=sha.slice(0,8)+' — تعذر التحقق من الحالة، لم يُعاد إرسال الطلب'}finally{check.disabled=false}};
+  out.replaceChildren(message,document.createTextNode(' '),check);
+ }catch(e){out.textContent=e.message}finally{b.disabled=false}};return b;
 }
 function operationsNotificationPanel(a){
  const p=card('إشعارات FCM — اختبار حقيقي','إنشاء طلب لا يرسل شيئاً. الإرسال إلى موضوع الاختبار فقط بعد اعتماد طلب التشغيل من AppCore؛ يتطلب تفعيل جسر العمليات. لا تستخدم بيانات خاصة.');
