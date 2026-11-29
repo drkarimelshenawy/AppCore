@@ -142,3 +142,17 @@ test('stalled scheduler sends one sanitized owner alert and never repeats an unc
  assert.ok(alarmTime>now);
  assert.equal(state.alerts[0].severity,'scheduler_recovered');
 });
+
+test('uptime has its own opt-in, durable de-duplication and bounded history',async()=>{
+ const db=new Map();
+ const storage={get:async key=>structuredClone(db.get(key)),put:async(key,value)=>db.set(key,structuredClone(value))};
+ let previous=Promise.resolve();
+ storage.transaction=fn=>{const task=previous.then(()=>fn(storage));previous=task.catch(()=>{});return task;};
+ const engine=new KeepAlive({storage},{SONA3_MONITOR_ENABLED:'true'});
+ const now=Date.now(),sample=async()=>[{service:'fixture',status:'healthy'}];
+ assert.deepEqual((await Promise.all([engine.monitor(now,sample),engine.monitor(now,sample)])).sort(),['idle','recorded']);
+ assert.equal(await new KeepAlive({storage},{}).monitor(now+6*HOUR,()=>assert.fail('disabled monitor')),'disabled');
+ for(let index=1;index<31;index++)await engine.monitor(now+6*HOUR*index,sample);
+ assert.equal(db.get('monitor').history.length,28);
+ assert.equal(db.has('state'),false);
+});

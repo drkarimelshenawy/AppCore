@@ -41,8 +41,23 @@ function quickActions(){const p=card('إجراءات سريعة','انتقل إ�
 function overview(){const h=el('section',undefined,'hero'),t=el('div'),img=el('img');img.src='./brand.svg';img.alt='';t.append(el('p','CONTROL CENTER / OVERVIEW','eyebrow'),el('h1','مركز القيادة الموحد'),el('p','إدارة التطبيقات والعمليات وصحة الخدمات من مكان واحد.'));h.append(t,img);main.append(h,grid([metric('التطبيقات المدارة',connected?apps.length:'—','layers','سجلات Firestore'),metric('الوحدات المخصصة',connected?apps.reduce((n,a)=>n+selected(a).length,0):'—','code','ليست عدد الخدمات العاملة'),metric('الربط المسجل',connected?apps.filter(a=>a.connected===true).length:'—','device','حالة التسجيل فقط'),metric('اتصال الإدارة',connected?'OK':'—','shield','تم التحقق من Firestore')],'grid'),grid([healthSummary(),quickActions()]));sectionHeading('التطبيقات');main.append(apps.length?grid(apps.map(applicationCard)):empty('سجل الدخول بحساب الإدارة لعرض التطبيقات.'))}
 function applications(){heading('إدارة التطبيقات','عرض التطبيقات وهويتها وإعدادات خدماتها.','Applications');const search=el('input');search.type='search';search.placeholder='بحث بالاسم أو المعرف...';search.setAttribute('aria-label','بحث التطبيقات');const toolbar=el('div',undefined,'app-filter'),list=el('div',undefined,'card-grid');toolbar.append(search);main.append(toolbar,list);function draw(){const q=search.value.toLocaleLowerCase().trim();const matches=apps.filter(a=>[a.name,a.id,a.projectId,a.applicationId].some(v=>String(v||'').toLocaleLowerCase().includes(q)));list.replaceChildren(...matches.map(applicationCard));if(!matches.length)list.append(empty('لا توجد تطبيقات مطابقة.'))}search.oninput=draw;draw();if(connected)main.append(createAppPanel())}
 const tabs=[['summary','نظرة عامة'],['releases','الإصدارات'],['remote','التحكم عن بُعد'],['notifications','الإشعارات'],['devices','الأجهزة'],['analytics','التحليلات'],['content','المحتوى'],['operations','العمليات'],['audit','السجل']];
-function appTabs(a){return tabs.filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&(supported(a)||a.id==='sona3'))||(k==='operations'&&supported(a))||(k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(k==='content'&&(permitted(a,'content')||permitted(a,'database')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
-function appSection(a,k){const s=supported(a);switch(k){case 'summary':return [applicationCard(a),s?gatewayPanel(a):null,modulePanel(a)];case 'releases':if(a.id==='sona3')return [pilotReleasePanel(a),sonaReleasePanel(a)];return [permitted(a,'releases')?draftPanel(a,'releases'):null,(s||a.id==='sona3')?pilotReleasePanel(a):null];case 'remote':return [permitted(a,'remote')?configDraftPanel(a):null,s?omegaRenewPanel(a):null,s?bulletinPanel(a):null];case 'notifications':if(a.id==='sona3')return [bulletinPanel(a),pilotPairPanel(a)];return [permitted(a,'notifications')?draftPanel(a,'notifications'):null,s&&permitted(a,'notifications')?operationsNotificationPanel(a):null,s&&a.id==='3al-tabloh'&&permitted(a,'notifications')?webPushPanel():null,s?bulletinPanel(a):null];case 'devices':return a.id==='sona3'?[pilotPairPanel(a),deviceRegistryPanel(a)]:s?[registeredDevicePanel(a),pilotPairPanel(a),deviceRegistryPanel(a)]:[];case 'analytics':return [permitted(a,'analytics')?servicePanel(a,'analytics'):null,permitted(a,'crashes')?servicePanel(a,'crashes'):null,s&&(permitted(a,'crashes')||permitted(a,'analytics'))?diagnosticSnapshotPanel(a):null];case 'content':return [permitted(a,'content')?servicePanel(a,'content'):null,permitted(a,'database')?servicePanel(a,'database'):null,a.id==='3al-tabloh'?catalogPublishPanel():null];case 'operations':return [s?operationsDiagnosticsPanel(a):null,s?externalStatusPanel():null,s?healthHistoryPanel():null,permitted(a,'web')?servicePanel(a,'web'):null];case 'audit':return [s?controlAuditPanel(a):null,servicePanel(a,'audit'),permitted(a,'alerts')?servicePanel(a,'alerts'):null];default:return []}}
+function appTabs(a){if(a.id==='sona3')return tabs.filter(([key])=>!['releases','remote','notifications'].includes(key)||permitted(a,key));return tabs.filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&(supported(a)||a.id==='sona3'))||(k==='operations'&&supported(a))||(k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(k==='content'&&(permitted(a,'content')||permitted(a,'database')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
+function appSection(a,k){
+ if(a.id==='sona3'){
+  switch(k){
+   case 'summary':return [applicationCard(a),gatewayPanel(a),modulePanel(a)];
+   case 'releases':return [pilotReleasePanel(a),sonaReleasePanel(a)];
+   case 'remote':return [configDraftPanel(a)];
+   case 'notifications':return [pilotPairPanel(a)];
+   case 'devices':return [pilotPairPanel(a),deviceRegistryPanel(a)];
+   case 'analytics':return [pilotPairPanel(a,true)];
+   case 'content':return [bulletinPanel(a)];
+   case 'operations':return [keepAlivePanel()];
+   case 'audit':return [controlAuditPanel(a)];
+   default:return [];
+  }
+ }
+ const s=supported(a);switch(k){case 'summary':return [applicationCard(a),s?gatewayPanel(a):null,modulePanel(a)];case 'releases':return [permitted(a,'releases')?draftPanel(a,'releases'):null,s?pilotReleasePanel(a):null];case 'remote':return [permitted(a,'remote')?configDraftPanel(a):null,s?omegaRenewPanel(a):null,s?bulletinPanel(a):null];case 'notifications':return [permitted(a,'notifications')?draftPanel(a,'notifications'):null,s&&permitted(a,'notifications')?operationsNotificationPanel(a):null,s&&a.id==='3al-tabloh'&&permitted(a,'notifications')?webPushPanel():null,s?bulletinPanel(a):null];case 'devices':return s?[registeredDevicePanel(a),pilotPairPanel(a),deviceRegistryPanel(a)]:[];case 'analytics':return [permitted(a,'analytics')?servicePanel(a,'analytics'):null,permitted(a,'crashes')?servicePanel(a,'crashes'):null,s&&(permitted(a,'crashes')||permitted(a,'analytics'))?diagnosticSnapshotPanel(a):null];case 'content':return [permitted(a,'content')?servicePanel(a,'content'):null,permitted(a,'database')?servicePanel(a,'database'):null,a.id==='3al-tabloh'?catalogPublishPanel():null];case 'operations':return [s?operationsDiagnosticsPanel(a):null,s?externalStatusPanel():null,s?healthHistoryPanel():null,permitted(a,'web')?servicePanel(a,'web'):null];case 'audit':return [s?controlAuditPanel(a):null,servicePanel(a,'audit'),permitted(a,'alerts')?servicePanel(a,'alerts'):null];default:return []}}
 function appWorkspace(a){scopeApp=a.id;const h=heading(a.name||a.id,'مساحة إدارة التطبيق • '+(a.projectId||a.id),'Application');h.prepend(appAvatar(a));const back=action('كل التطبيقات',()=>navigate('apps'));back.prepend(icon('arrow'));h.append(back);const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';const t=el('div',undefined,'tabs');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');for(const [key,label] of available){const b=action(label,()=>navigate(a.id,key));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));t.append(b)}main.append(t,grid(appSection(a,appTab)))}
 function settingsPanel(){const p=card('بيئة العمل والتكاملات','إعدادات العرض فقط؛ لا تتغير صلاحيات الخدمات أو مفاتيحها من هذا القسم.'),r=el('div',undefined,'service-row');r.append(el('strong','المظهر'),action('تبديل فاتح / داكن',()=>toggleTheme()));p.append(r);for(const [name,url] of [['Firebase','https://console.firebase.google.com/project/appcore-2026/overview'],['Cloudflare','https://dash.cloudflare.com/'],['GitHub','https://github.com/drkarimelshenawy/AppCore/actions'],['Google Cloud','https://console.cloud.google.com/'],['Sentry','https://sentry.io/']]){const row=el('div',undefined,'service-row'),a=el('a','فتح '+name);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(el('strong',name),a);p.append(row)}return p}
 function closeNav(){document.querySelector('.sidebar').classList.remove('open');document.querySelector('#menu').setAttribute('aria-expanded','false')}
@@ -372,17 +387,17 @@ function healthHistoryPanel(){
  panel.append(file,save,load,out,pilot,summary);return panel;
 }
 
-function pilotPairPanel(a){
- const p=card('ربط أجهزة الاختبار','رمز خاص لكل جهاز؛ لا تشاركه علنًا');
+function pilotPairPanel(a,readOnly=false){
+ const p=readOnly?card('قياسات أجهزة الاختبار','العدادات ومقياس بدء التشغيل من الأجهزة التي سمحت بالمشاركة'):card('ربط أجهزة الاختبار','رمز خاص لكل جهاز؛ لا تشاركه علنًا');
  const platform=el('select');for(const v of (a.id==='exmore'?['android']:['android','web'])){const o=el('option',v);o.value=v;platform.append(o)}
  const create=el('button','إنشاء رمز ربط');const load=el('button','عرض الأجهزة');const out=el('div');
  async function act(fn){create.disabled=load.disabled=true;try{await fn()}catch(e){out.textContent=e.message}finally{create.disabled=load.disabled=false}}
  create.onclick=()=>act(async()=>{if(!confirm('إنشاء رمز خاص؟'))return;const token=await window.appcorePairPilot(a.id,'create',{platform:platform.value,confirm:true});out.textContent=token});
- load.onclick=()=>act(async()=>{const rows=await window.appcorePairPilot(a.id,'list');out.replaceChildren();for(const r of rows){const line=el('div');line.append(el('p',r.token.slice(0,8)+' — '+r.platform+' — '+r.versionCode+' — '+r.lastSeen?.toDate?.().toLocaleString()));const b=el('button','إلغاء الربط');b.onclick=()=>act(async()=>{if(confirm('إلغاء الربط؟')){await window.appcorePairPilot(a.id,'revoke',{token:r.token,confirm:true});out.textContent='تم الإلغاء'}});line.append(b);
+ load.onclick=()=>act(async()=>{const rows=await window.appcorePairPilot(a.id,'list');out.replaceChildren();for(const r of rows){const line=el('div');line.append(el('p',r.token.slice(0,8)+' — '+r.platform+' — '+r.versionCode+' — '+r.lastSeen?.toDate?.().toLocaleString()));const b=el('button','إلغاء الربط');b.onclick=()=>act(async()=>{if(confirm('إلغاء الربط؟')){await window.appcorePairPilot(a.id,'revoke',{token:r.token,confirm:true});out.textContent='تم الإلغاء'}});if(!readOnly)line.append(b);
  if(a.id==='sona3'){
   const m=r.metrics;
   line.append(el('p',m?'تشغيلات '+m.launches+' · أخطاء '+m.errors+' · أعطال Android '+(m.nativeCrashes??0)+' · فئة بدء التشغيل '+m.startupBucket:'لا قياسات'));
-  if(r.pushToken){
+  if(!readOnly&&r.pushToken){
    const send=el('button','إشعار اختباري للجهاز');
    send.onclick=()=>act(async()=>{if(confirm('إرسال إشعار اختبار إلى هذا الجهاز فقط؟')){
     const id=await window.appcoreSonaPush(r.token,true);
@@ -392,7 +407,8 @@ function pilotPairPanel(a){
   }
  }
  out.append(line)}});
- p.append(platform,create,load,out);return p;
+ if(!readOnly)p.append(platform,create);
+ p.append(load,out);return p;
 }
 
 function catalogPublishPanel(){
@@ -481,6 +497,7 @@ function renderServiceResult(kind,result){
 function keepAlivePanel(){
  const panel=card('صُنّاع الحياة · Supabase','آخر دورة موثقة وموعد التشغيل بتوقيت القاهرة');
  const summary=el('div');
+ const countdown=el('p');
  const controls=el('div');
  const history=el('ol');
  const alerts=el('ol');
@@ -499,6 +516,11 @@ function keepAlivePanel(){
  schedule.value='8';
  let state=null,busy=false;
  const fmt=value=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'medium'}).format(new Date(value)):'غير متاح';
+ const timer=setInterval(()=>{
+  if(!panel.isConnected){clearInterval(timer);return;}
+  const remaining=state?.enabled&&!state.paused&&state.nextAt?Math.max(0,Math.ceil((state.nextAt-Date.now())/60000)):null;
+  countdown.textContent=remaining===null?'':remaining===0?'حان موعد الدورة':'الدورة التالية بعد '+remaining+' دقيقة';
+ },1000);
  function render(){
   summary.replaceChildren(
    el('p','الحالة · '+state.status+(state.schedulerStale?' · الجدولة متوقفة':'')+(state.warning?' · '+state.warning:'')),
@@ -546,13 +568,17 @@ function keepAlivePanel(){
   probe.disabled=true;
   try{
    const data=await window.appcoreKeepAlive(null,true);
-   services.replaceChildren(...data.services.map(item=>el('li',item.service+' · '+item.status+
-    (item.httpStatus?' · HTTP '+item.httpStatus:'')+(item.latencyMs!=null?' · '+item.latencyMs+' ms':''))));
+   const history=Array.isArray(data.history)?data.history:[];
+   services.replaceChildren(...data.services.map(item=>{
+    const lastHealthy=history.find(sample=>sample.services.some(service=>service.service===item.service&&service.status==='healthy'));
+    return el('li',item.service+' · '+item.status+(item.httpStatus?' · HTTP '+item.httpStatus:'')+
+     (item.latencyMs!=null?' · '+item.latencyMs+' ms':'')+(lastHealthy?' · آخر نجاح محفوظ '+fmt(lastHealthy.at):''));
+   }),el('li',history.length?'فحوصات دورية محفوظة · '+history.length+' | آخر فحص '+fmt(history[0].at):'لا توجد فحوصات دورية محفوظة'));
   }catch(error){services.replaceChildren(el('li','تعذر الفحص · '+error.message));}
   finally{probe.disabled=false;}
  });
  const budgetInput=el('input');budgetInput.type='number';budgetInput.min='9';budgetInput.max='150';budgetInput.value='150';budgetInput.setAttribute('aria-label','حد الطلبات اليومي');
- panel.append(summary,options,schedule,budgetInput,controls,register,el('h3','سجل الدورات'),history,el('h3','التنبيهات الوقائية'),alerts,probe,services);
+ panel.append(summary,countdown,options,schedule,budgetInput,controls,register,el('h3','سجل الدورات'),history,el('h3','التنبيهات الوقائية'),alerts,probe,services);
  send(null);
  return panel;
 }

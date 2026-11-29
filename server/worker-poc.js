@@ -60,11 +60,17 @@ export default {
  },
  async scheduled(controller,env){
   if(controller.cron===PULSE_CRON){
-   if(env.SONA3_KEEPALIVE_ARMED!=='true')return;
-   try{
-    const result=await pulseStub(env)?.fetch('https://pulse.internal/tick',{method:'POST'});
-    if(!result?.ok)console.warn('sona3_keepalive_scheduler_unavailable');
-   }catch{console.warn('sona3_keepalive_scheduler_unavailable');}
+   const stub=pulseStub(env);
+   const tasks=[];
+   if(env.SONA3_KEEPALIVE_ARMED==='true')tasks.push(['tick','sona3_keepalive_scheduler_unavailable']);
+   if(env.SONA3_MONITOR_ENABLED==='true'&&new Date(controller.scheduledTime).getUTCHours()%6===0)
+    tasks.push(['monitor','sona3_uptime_scheduler_unavailable']);
+   await Promise.all(tasks.map(async ([route,code])=>{
+    try{
+     const result=await stub?.fetch('https://pulse.internal/'+route,{method:'POST'});
+     if(!result?.ok)console.warn(code);
+    }catch{console.warn(code);}
+   }));
    return;
   }
   try{const result=await scheduledOperations(controller,env);if(result)console.log(JSON.stringify({event:'operations-cycle',...result}));}catch{console.log(JSON.stringify({event:'operations-cycle',status:'unconfirmed'}));}

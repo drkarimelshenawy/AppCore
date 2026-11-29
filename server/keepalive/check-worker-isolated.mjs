@@ -25,7 +25,10 @@ export default {fetch(request,env){return env.PULSE.get(env.PULSE.idFromName('so
 `;
 const mf=new Miniflare({
  modules:[{type:'ESModule',path:root+'fixture.js',contents:fixture},
-  ...['engine','schedule','supabase','providers','owner-delivery'].map(name=>({type:'ESModule',path:root+name+'.js'}))],
+  ...['engine','schedule','supabase','providers','owner-delivery','health'].map(name=>({type:'ESModule',path:root+name+'.js'})),
+  {type:'ESModule',path:root+'../public-config.js'},
+  ...['integration-v1','identity'].map(name=>({type:'ESModule',path:root+'../../dashboard/'+name+'.mjs'}))],
+ modulesRoot:root+'../..',
  compatibilityDate:'2026-06-01',bindings:{SONA3_KEEPALIVE_ARMED:'true'},
  durableObjects:{PULSE:{className:'KeepAlive',useSQLite:true}}
 });

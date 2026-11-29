@@ -22,7 +22,12 @@ export async function keepAliveAdmin(request,env,authorize){
  if(!auth.ok)return reply({code:'owner_required'},auth.status===401?401:403);
  if(new URL(request.url).pathname.endsWith('/health')){
   if(request.method!=='GET')return reply({code:'method_not_allowed'},405);
-  return reply({services:await sona3Health(env)},200);
+  let history=[];
+  try {
+   const snapshot=await pulseStub(env)?.fetch('https://pulse.internal/monitor');
+   if(snapshot?.ok)history=(await snapshot.json()).history;
+  }catch{/* On-demand probe remains available. */}
+  return reply({services:await sona3Health(env),history},200);
  }
  const stub=pulseStub(env);
  if(!stub)return reply({code:'binding_missing'},503);

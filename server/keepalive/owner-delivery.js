@@ -4,6 +4,7 @@ const subjects={
  critical:'No verified Sona3 cycle in 48 hours',
  blocked:'Sona3 provider requires attention',
  recovered:'Sona3 activity verified again',
+ budget_warning:'Sona3 is near its daily request limit',
  scheduler_stalled:'Sona3 scheduler has stopped checking in',
  scheduler_recovered:'Sona3 scheduler checks resumed'
 };

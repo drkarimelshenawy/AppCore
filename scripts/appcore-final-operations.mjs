@@ -16,7 +16,7 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   const path='/webPushJobs/'+id,name=root+path,job=await req(base+path);
   const f=job.fields,pair=f?.pairing?.stringValue,created=Date.parse(f?.createdAt?.timestampValue);
   if(job.name!==name||!job.updateTime||f?.appId?.stringValue!=='sona3'||f.status?.stringValue!=='queued'||
-   !/^[a-f0-9]{64}$/.test(pair??'')||!Number.isFinite(created)||created>clock()||clock()-created>300000)throw Error('Invalid Sona3 test request');
+   !/^[a-f0-9]{64}$/.test(pair??'')||!Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error('Invalid Sona3 test request');
   const app=await req(base+'/apps/sona3');
   if(app.name!==root+'/apps/sona3'||!app.fields?.modules?.arrayValue?.values?.some(v=>v.stringValue==='notifications'))throw Error('Notifications disabled');
   const devicePath='/pairedDevices/sona3/items/'+pair;

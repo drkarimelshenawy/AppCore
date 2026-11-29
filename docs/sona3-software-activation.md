@@ -57,6 +57,8 @@ push. Record the exact commits in the activation ticket.
    [the additive configuration](../deployment/keepalive-worker-additions.json).
    Preserve existing schedules/bindings. Keep `SONA3_KEEPALIVE_ARMED=false`
    until authorization, the isolated table and access checks are verified. For
+   scheduled uptime samples use the separate `SONA3_MONITOR_ENABLED` switch.
+   It records up to 28 six-hour snapshots of approved service probes. For
    external alerts use optional verified-recipient `SONA3_OWNER_ALERTS` and
    `SONA3_ALERT_FROM` / `SONA3_ALERT_TO`; verify provider eligibility first.
 7. When activation is approved, enable the engine once. Confirm request budget

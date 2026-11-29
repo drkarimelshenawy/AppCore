@@ -7,6 +7,6 @@
   "sqliteMigration": {"new_sqlite_classes":["KeepAlive"],"new_tag":"sona3-keepalive-v1"},
   "retainObservedSchedules": ["*/30 * * * *"],
   "addSchedule": "*/5 * * * *",
-  "vars": {"SONA3_KEEPALIVE_ARMED":"false"},
+  "vars": {"SONA3_KEEPALIVE_ARMED":"false","SONA3_MONITOR_ENABLED":"false"},
   "preserveExistingBindingsAndCompatibility": true
 }

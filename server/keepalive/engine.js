@@ -1,10 +1,12 @@
 import {providerFor} from './providers.js';
 import {makeOwnerDelivery} from './owner-delivery.js';
+import {sona3Health} from './health.js';
 import {activity,PulseError} from './supabase.js';
 import {defaults,nextSlot,normalizeSchedule,MINUTE,HOUR} from './schedule.js';
 export const PULSE_CRON='*/5 * * * *';
 const DAY=24*HOUR;
 const MAX_REQUESTS=150;
+const MONITOR_INTERVAL=6*HOUR;
 const SCHEDULER_GAP=20*MINUTE;
 const provider=providerFor('sona3/supabase');
 const limit=state=>state.requestLimit??MAX_REQUESTS;
@@ -15,6 +17,12 @@ function dayBudget(state,now){
  const key=utcDay(now);
  for(const day of Object.keys(state.budget))if(Date.parse(day)+32*DAY<now)delete state.budget[day];
  return state.budget[key]??=( {requests:0,manual:0} );
+}
+function recordBudgetAlert(state,now,budget){
+ const day=utcDay(now);
+ if(budget.requests<Math.ceil(limit(state)*0.8)||state.budgetAlertDay===day)return;
+ state.budgetAlertDay=day;
+ state.alerts=[{severity:'budget_warning',reason:'daily_budget_near_limit',at:now,delivery:'pending'},...state.alerts].slice(0,100);
 }
 function recordAlert(state,now){
  const since=state.lastSuccess??state.enabledAt;
@@ -52,6 +60,11 @@ export class KeepAlive {
  async fetch(request){
   const path=new URL(request.url).pathname;
   if(path==='/state'&&request.method==='GET')return Response.json(report(await this.storage.get(slotKey)??fresh(),Date.now()));
+  if(path==='/monitor'&&request.method==='POST')return Response.json({result:await this.monitor()});
+  if(path==='/monitor'&&request.method==='GET'){
+   const state=await this.storage.get('monitor');
+   return Response.json({history:state?.history??[]});
+  }
   if(request.method!=='POST')return new Response(null,{status:405});
   try{
    if(path==='/tick'){const result=await this.scheduledTick();return Response.json({result});}
@@ -65,7 +78,7 @@ export class KeepAlive {
      if(!s.enabled||s.paused||s.blocked||s.run||s.manualRequestedAt||s.nextAt<=now||
         (s.lastSequence&&now-s.lastSequence<10*MINUTE))throw Error('unavailable');
      const budget=dayBudget(s,now);
-     if(budget.manual>=3||budget.requests+3>limit(s))throw Error('budget');
+     if(budget.manual>=3||budget.requests>=Math.ceil(limit(s)*0.8)||budget.requests+3>limit(s))throw Error('budget');
      s.manualRequestedAt=now;budget.manual++;
     }else{
      if(s.run&&['enable','resume','reset','schedule'].includes(action))throw Error('in_flight');
@@ -93,6 +106,24 @@ export class KeepAlive {
    const code=allowed.includes(error.message)?error.message:'operation_failed';
    return Response.json({code},{status:code==='operation_failed'?503:code==='revision_conflict'?409:400});
   }
+ }
+ async monitor(now=Date.now(),probe=sona3Health){
+  if(this.env.SONA3_MONITOR_ENABLED!=='true')return 'disabled';
+  const slot=Math.floor(now/MONITOR_INTERVAL);
+  const claim=await this.storage.transaction(async txn=>{
+   const current=await txn.get('monitor')??{slot:-1,history:[]};
+   if(slot<=current.slot)return false;
+   await txn.put('monitor',{...current,slot});
+   return true;
+  });
+  if(!claim)return 'idle';
+  const services=await probe(this.env);
+  return this.storage.transaction(async txn=>{
+   const current=await txn.get('monitor');
+   if(current.slot!==slot)return 'superseded';
+   await txn.put('monitor',{...current,history:[{at:now,services},...current.history].slice(0,28)});
+   return 'recorded';
+  });
  }
  async scheduledTick(now=Date.now()){
   if(this.env.SONA3_KEEPALIVE_ARMED!=='true')return 'not_armed';
@@ -154,7 +185,7 @@ export class KeepAlive {
    if(action==='verify'&&!latest)throw Error('unavailable');
    const budget=dayBudget(s,now);
    if(budget.requests>=limit(s))throw Error('budget');
-   budget.requests++;s.lastInspection=now;s.revision++;
+   budget.requests++;recordBudgetAlert(s,now,budget);s.lastInspection=now;s.revision++;
    s.audit=[{actor,action,at:now},...s.audit].slice(0,100);
    return {changed:true,value:latest};
   });
@@ -221,6 +252,7 @@ export class KeepAlive {
    if(!stillOwned(s))return {value:'lease_expired'};
    const budget=s.budget[utcDay(now)];
    budget.requests-=3-actualRequests;
+   recordBudgetAlert(s,now,budget);
    s.run.requests=(s.run.requests??0)+actualRequests;
    const at=Date.now();
    if(!error){this.finish(s,at,'successful',null,verified);recordAlert(s,at);return {changed:true,value:'successful'};}
