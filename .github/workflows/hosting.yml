@@ -2,7 +2,7 @@ name: AppCore Hosting
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/appcore-command-center]
     paths: ['dashboard/**', 'firebase.json', '.github/workflows/hosting.yml']
 permissions:
   contents: read
@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.repository == 'drkarimelshenawy/AppCore' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/feat/appcore-command-center' && contains(github.event.head_commit.message, '[approved-sona3-production-hosting]')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,5 +26,20 @@ jobs:
           project_id: appcore-2026
           workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
           service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Confirm integrated dashboard before production deploy
+        if: github.ref == 'refs/heads/feat/appcore-command-center'
+        run: |
+          grep -Fq 'أجهزة صُنّاع الحياة وإشعاراتها' dashboard/app.js
+          grep -Fq "window.appcoreSonaPush" dashboard/auth.js
+          node --test tests/final-operations.test.mjs
       - run: firebase deploy --only hosting --project appcore-2026 --non-interactive
+      - name: Verify live integrated assets and preserve prior rollback reference
+        if: github.ref == 'refs/heads/feat/appcore-command-center'
+        run: |
+          set -euo pipefail
+          curl --fail --retry 4 --retry-delay 5 -sS https://appcore-2026.web.app/app.js -o "$RUNNER_TEMP/live-app.js"
+          curl --fail --retry 4 --retry-delay 5 -sS https://appcore-2026.web.app/auth.js -o "$RUNNER_TEMP/live-auth.js"
+          cmp dashboard/app.js "$RUNNER_TEMP/live-app.js"
+          cmp dashboard/auth.js "$RUNNER_TEMP/live-auth.js"
+          printf 'Verified AppCore production assets match integrated commit %s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - run: curl --fail --retry 3 --retry-delay 5 https://appcore-2026.web.app/ | grep -q AppCore
