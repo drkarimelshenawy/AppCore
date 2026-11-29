@@ -1,0 +1,43 @@
+const {test,before,after}=require('node:test');
+const {readFileSync}=require('node:fs');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {doc,setDoc,getDoc,serverTimestamp}=require('firebase/firestore');
+const rules=readFileSync('firestore.rules','utf8');
+const owner=rules.match(/request.auth.uid == '([^']+)'/)[1];
+let env;
+before(async()=>{env=await initializeTestEnvironment({projectId:'demo-appcore',firestore:{rules}});});
+after(async()=>env?.cleanup());
+
+test('Sona3 owner has platform-specific pilot write, production denied',async()=>{
+ const admin=env.authenticatedContext(owner).firestore();
+ const publicClient=env.unauthenticatedContext().firestore();
+ const build=(platform,revision=1)=>({schemaVersion:1,projectId:'sona3',platform,revision,
+  expiresAt:Date.now()+600000,maintenance:true,flags:{service_notice:true}});
+ for(const platform of ['web','android']){
+  const key='sona3_'+platform;
+  await assertFails(setDoc(doc(publicClient,'pilotConfigs',key),build(platform)));
+  await assertFails(setDoc(doc(admin,'publicConfigs',key),build(platform)));
+  await assertFails(setDoc(doc(admin,'pilotConfigs',key),build(platform==='web'?'android':'web')));
+  await assertSucceeds(setDoc(doc(admin,'pilotConfigs',key),build(platform)));
+  await assertSucceeds(getDoc(doc(publicClient,'pilotConfigs',key)));
+  await assertFails(setDoc(doc(admin,'pilotConfigs',key),build(platform)));
+ }
+ await assertSucceeds(setDoc(doc(admin,'controlAudit','sona3-pilot-fixture'),{
+  appId:'sona3',action:'pilot.config.publish',createdAt:serverTimestamp()
+ }));
+ await assertFails(setDoc(doc(admin,'controlAudit','sona3-production-fixture'),{
+  appId:'sona3',action:'config.publish',createdAt:serverTimestamp()
+ }));
+});
+
+test('Sona3 owner manual installation record cannot switch project or platform',async()=>{
+ const admin=env.authenticatedContext(owner).firestore();
+ const guest=env.authenticatedContext('guest').firestore();
+ const path=['deviceRegistry','sona3','devices','11111111-1111-4111-8111-111111111111'];
+ const data=platform=>({projectId:'sona3',platform,versionCode:62001,lastSeen:serverTimestamp(),source:'manual-test'});
+ await assertFails(setDoc(doc(guest,...path),data('web')));
+ await assertFails(setDoc(doc(admin,...path),{...data('web'),projectId:'exmore'}));
+ await assertSucceeds(setDoc(doc(admin,...path),data('web')));
+ await assertFails(setDoc(doc(admin,...path),data('android')));
+ await assertFails(getDoc(doc(guest,...path)));
+});

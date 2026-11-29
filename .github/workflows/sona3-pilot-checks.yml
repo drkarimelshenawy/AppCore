@@ -18,3 +18,15 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/pulse-db" --no-save --ignore-scripts @electric-sql/pglite@0.6.1
           PGLITE_MODULE="$RUNNER_TEMP/pulse-db/node_modules/@electric-sql/pglite/dist/index.js" node supabase/keepalive/check-isolated.mjs
+      - name: Exercise an isolated SQLite Durable Object
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pulse-worker" --no-save miniflare@4.20260730.0
+          MINIFLARE_MODULE="$RUNNER_TEMP/pulse-worker/node_modules/miniflare/dist/src/index.js" node server/keepalive/check-worker-isolated.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify Sona3 pilot rules against the local emulator
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/sona3-pilot-rules.test.cjs tests/registry-rules.test.cjs'
