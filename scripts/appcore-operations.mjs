@@ -82,7 +82,9 @@ export function createOperations({token,fetchImpl=globalThis.fetch,clock=()=>Dat
    const [app,platform]=v.name.split('/');rows.push({app,key:platform+'-config',status:v.status??0,ok:v.ok,latencyMs:Math.max(0,v.latencyMs)});
   }
   for(const {app,key,status,ok} of rows){
-   if(!ok){
+   // Pilot-only Sona3 checks are displayed by the dashboard and monitored by the
+   // dedicated guardian; the legacy alert writer only owns these two app IDs.
+   if(!ok&&Object.hasOwn(apps,app)){
     const day=new Date(clock()).toISOString().slice(0,10),name=root+'/adminAlerts/'+apps[app]+'/items/health-'+key+'-'+day;
     try{await commit([{update:{name,fields:{title:s('Service health failure'),body:s(key+' HTTP '+status+' or invalid response'),source:s('appcore-operations'),createdAt:ts(new Date(clock()).toISOString()),acknowledged:{booleanValue:false}}},currentDocument:{exists:false}}]);}
     catch(e){if(e.status!==409)throw e;}
