@@ -574,3 +574,18 @@ window.appcoreSonaPush=async(pairing,confirmed,notice=null)=>{
  await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',pairing,...message,status:'queued',createdAt:serverTimestamp()});
  return id;
 };
+
+window.appcoreSonaInstallations=async()=>{
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('Unauthorized');
+ const rows=await getDocs(query(collection(db,'sona3Installations'),orderBy('lastSeen','desc'),limit(100)));
+ if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+ return rows.docs.map(d=>{const v=d.data();return {id:d.id,platform:v.platform,versionCode:v.versionCode,lastSeen:v.lastSeen}}).filter(v=>['web','android'].includes(v.platform)&&Number.isSafeInteger(v.versionCode)&&v.versionCode>=62007);
+};
+window.appcoreSonaInstallationPush=async(installation,notice,confirmed)=>{
+ if(!ready||auth.currentUser?.uid!==owner||confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation))throw Error('Invalid request');
+ const title=notice?.title?.trim(),body=notice?.body?.trim();
+ if(typeof title!=='string'||!title||title.length>80||typeof body!=='string'||!body||body.length>400)throw Error('Invalid notice');
+ const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ return id;
+};

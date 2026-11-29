@@ -71,3 +71,15 @@ test('Sona3 general notice routes through existing owner bridge and rejects old 
  version=62006;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
  await assert.rejects(api.webnotify(id),/Invalid Sona3 test request/);assert.equal(sent,1);
 });
+
+test('Sona3 automatically registered device is targeted exclusively by its own registry',async()=>{
+ const uid='anonymous-installation-test',name=root+'/webPushJobs/'+id;let sent=0,claimed=false;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('sona3'),installation:s(uid),title:s('Update'),body:s('General notice'),status:s('queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/sona3Installations/'+uid))return Response.json({name:root+'/sona3Installations/'+uid,fields:{platform:s('web'),pushToken:s('fixture-token-1234567890'),versionCode:{integerValue:'62007'}}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  assert.ok(claimed);const message=JSON.parse(opts.body).message;assert.equal(message.token,'fixture-token-1234567890');assert.deepEqual(message.data,{type:'sona3_notice',title:'Update',body:'General notice'});sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ assert.equal((await api.sonanotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+});

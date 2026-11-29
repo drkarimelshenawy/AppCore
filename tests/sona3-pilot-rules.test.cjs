@@ -87,3 +87,21 @@ test('general Sona3 notice requires owner, existing device and bounded text',asy
  await assertFails(setDoc(target,{...shape(),patient:'not allowed'}));
  await assertSucceeds(setDoc(target,shape()));
 });
+
+test('automatic Sona3 registration is self-anonymous, rate-limited and owner-readable only',async()=>{
+ const {updateDoc}=require('firebase/firestore');
+ const uid='sona3AutoFixture',context=env.authenticatedContext(uid,{firebase:{sign_in_provider:'anonymous'}}).firestore(),admin=env.authenticatedContext(owner).firestore(),guest=env.unauthenticatedContext().firestore();
+ const data=()=>({platform:'android',versionCode:62007,pushToken:'fixture-token-1234567890',lastSeen:serverTimestamp()});
+ await assertFails(setDoc(doc(guest,'sona3Installations',uid),data()));
+ await assertFails(setDoc(doc(context,'sona3Installations','another'),data()));
+ await assertFails(setDoc(doc(context,'sona3Installations',uid),{...data(),caseId:'forbidden'}));
+ await assertSucceeds(setDoc(doc(context,'sona3Installations',uid),data()));
+ await assertFails(getDoc(doc(context,'sona3Installations',uid)));
+ await assertSucceeds(getDoc(doc(admin,'sona3Installations',uid)));
+ await assertFails(setDoc(doc(context,'sona3Installations',uid),data()));
+ await assertFails(updateDoc(doc(context,'sona3Installations',uid),{platform:'web',versionCode:62008,lastSeen:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(context,'sona3Installations',uid),{versionCode:62008,lastSeen:serverTimestamp()}));
+ const job=()=>({appId:'sona3',installation:uid,title:'Update',body:'General notice',status:'queued',createdAt:serverTimestamp()});
+ await assertFails(setDoc(doc(context,'webPushJobs','33333333-3333-4333-8333-333333333333'),job()));
+ await assertSucceeds(setDoc(doc(admin,'webPushJobs','33333333-3333-4333-8333-333333333333'),job()));
+});

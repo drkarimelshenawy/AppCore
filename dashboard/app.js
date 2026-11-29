@@ -48,8 +48,8 @@ function appSection(a,k){
    case 'summary':return [applicationCard(a),gatewayPanel(a),modulePanel(a)];
    case 'releases':return [pilotReleasePanel(a),sonaReleasePanel(a)];
    case 'remote':return [configDraftPanel(a)];
-   case 'notifications':return [pilotPairPanel(a)];
-   case 'devices':return [pilotPairPanel(a),deviceRegistryPanel(a)];
+   case 'notifications':return [sonaInstallationsPanel(),pilotPairPanel(a)];
+   case 'devices':return [sonaInstallationsPanel(),pilotPairPanel(a),deviceRegistryPanel(a)];
    case 'analytics':return [sona3MetricsPanel(a),sona3ProviderPanel(),sona3GaDailyPanel()];
    case 'content':return [bulletinPanel(a)];
    case 'operations':return [keepAlivePanel()];
@@ -691,4 +691,29 @@ function sonaReleasePanel(a){
   }catch(error){out.textContent=error.message;}finally{publish.disabled=false;}
  });
  panel.append(version,code,url,sha,publish,out);return panel;
+}
+
+function sonaInstallationsPanel(){
+ const p=card('أجهزة صُنّاع الحياة المسجلة تلقائيًا','تسجيل مستقل بعد إذن الإشعارات؛ لا أسماء أو بيانات حالات. تعرض أحدث 100 جهاز.'),out=el('div');
+ const load=action('عرض الأجهزة',async()=>{
+  load.disabled=true;
+  try{
+   const rows=await window.appcoreSonaInstallations();out.replaceChildren();
+   if(!rows.length)out.append(el('p','لا توجد أجهزة مسجلة تلقائيًا حتى الآن.'));
+   for(const r of rows){
+    const row=el('div',undefined,'pilot-device-row');row.append(el('p',r.platform+' · '+r.versionCode+' · '+r.id.slice(0,8)+' · '+(r.lastSeen?.toDate?.()?.toLocaleString()??'')));
+    const title=el('input'),body=el('textarea');title.placeholder='عنوان الإشعار';title.maxLength=80;body.placeholder='رسالة عامة فقط';body.maxLength=400;
+    const send=action('إرسال للجهاز',async()=>{
+     if(!title.value.trim()||!body.value.trim()){out.append(el('p','اكتب العنوان والنص'));return;}
+     if(!confirm('إرسال إشعار عام لهذا الجهاز فقط؟'))return;
+     send.disabled=true;let id;
+     try{id=await window.appcoreSonaInstallationPush(r.id,{title:title.value,body:body.value},true);const commit=await window.appcoreDispatchOperation('webnotify',id);out.append(el('p','تم تسجيل طلب الإرسال: '+commit));}
+     catch{out.append(el('p',id?'طلب محفوظ: '+id+' — تحقق من حالة التنفيذ ولا تكرر الطلب.':'تعذر تسجيل الطلب.'))}
+     finally{send.disabled=false;}
+    });
+    row.append(title,body,send);out.append(row);
+   }
+  }catch{out.replaceChildren(el('p','تعذر تحميل الأجهزة.'))}finally{load.disabled=false;}
+ });
+ p.append(load,out);return p;
 }

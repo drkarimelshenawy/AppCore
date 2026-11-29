@@ -14,9 +14,10 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
  async function sonanotify(id,existingJob=null){
   if(!uuid.test(id??''))throw Error('Invalid job ID');
   const path='/webPushJobs/'+id,name=root+path,job=existingJob??await req(base+path);
-  const f=job.fields,pair=f?.pairing?.stringValue,created=Date.parse(f?.createdAt?.timestampValue);
+  const f=job.fields,pair=f?.pairing?.stringValue,installation=f?.installation?.stringValue,created=Date.parse(f?.createdAt?.timestampValue);
+  const paired=/^[a-f0-9]{64}$/.test(pair??''),registered=/^[A-Za-z0-9_-]{1,128}$/.test(installation??'');
   if(job.name!==name||!job.updateTime||f?.appId?.stringValue!=='sona3'||f.status?.stringValue!=='queued'||
-   !/^[a-f0-9]{64}$/.test(pair??'')||!Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error('Invalid Sona3 test request');
+   (paired===registered)||!Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error('Invalid Sona3 test request');
   let data={type:'sona3_test'};
   if(Object.hasOwn(f,'title')||Object.hasOwn(f,'body')){
    const title=f.title?.stringValue,body=f.body?.stringValue;
@@ -25,7 +26,8 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   }
   const app=await req(base+'/apps/sona3');
   if(app.name!==root+'/apps/sona3'||!app.fields?.modules?.arrayValue?.values?.some(v=>v.stringValue==='notifications'))throw Error('Notifications disabled');
-  const devicePath='/pairedDevices/sona3/items/'+pair;
+  if(registered&&data.type!=='sona3_notice')throw Error('Notice required for installation');
+  const devicePath=registered?'/sona3Installations/'+installation:'/pairedDevices/sona3/items/'+pair;
   const sub=await req(base+devicePath),target=sub.fields?.pushToken?.stringValue,platform=sub.fields?.platform?.stringValue;
   if(sub.name!==root+devicePath||!['web','android'].includes(platform)||typeof target!=='string'||target.length<20||target.length>4096)throw Error('Subscription unavailable');
   if(data.type==='sona3_notice'&&Number(sub.fields?.versionCode?.integerValue)<62006)throw Error('Device needs final notice-capable build');
