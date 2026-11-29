@@ -149,3 +149,17 @@ test('capability report is advisory, scoped to linked anonymous installation and
   assert.equal((await firebase.getDoc(firebase.doc(db,'simpleCapabilityReports','exmore_android','items',uid))).data().versionCode,81);
   await assertFails(firebase.setDoc(ref,report)); // hourly throttle
 });
+
+test('maintenance receipt survives concurrent sessions and is completed only after matching workflow status',async()=>{
+ const {maintenanceOperations}=await import('../dashboard/maintenance-operations.mjs');
+ let calls=0,receipt='f'.repeat(40),completed=false;
+ const deps2={...deps(),dispatch:async()=>{calls++;return receipt},status:async commit=>({commit,status:completed?'completed':'in_progress',conclusion:completed?'success':null})};
+ const service=maintenanceOperations(deps2);
+ const [a,b]=await Promise.all([service.submit('health',true),service.submit('health',true)]);
+ assert.equal(a,b);assert.equal(calls,1);
+ await assert.rejects(service.submit('analytics',true),/pending/);
+ assert.equal((await service.refresh(a)).phase,'dispatched');
+ completed=true;assert.equal((await service.refresh(a)).phase,'completed');
+ const next=await service.submit('analytics',true);assert.notEqual(a,next);
+ await assertFails(firebase.getDoc(firebase.doc(guest,'simpleMaintenanceOperations',next)));
+});

@@ -1,6 +1,7 @@
 import {apkKey,validAsset,candidateFromRecord} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
 import {centralNotifications} from './central-operations.mjs';
+import {maintenanceOperations} from './maintenance-operations.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
@@ -629,6 +630,8 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
 };
 window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
  assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});
+window.appcoreSimpleMaintenance=maintenanceOperations({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
+ assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),status:commit=>window.appcoreOperationStatus(commit)});
 window.appcoreSimpleAliases=async(app,key,name)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app);
  const {validAlias}=await import('./device-directory.mjs');

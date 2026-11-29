@@ -139,6 +139,40 @@ service cloud.firestore {
           ((request.resource.data.phase in ['uncertain','queued'] && request.resource.data.commit == '')
             || (request.resource.data.phase == 'dispatched' && request.resource.data.commit.matches('[a-f0-9]{40}')))));
   }
+  // Administrative monitoring receipts are owner-only; they grant no provider privileges.
+  match /simpleMaintenanceOperations/{id} {
+    allow read: if owner();
+    allow create: if owner() && id.matches('[a-f0-9-]{36}')
+      && request.resource.data.keys().hasOnly(['operation','phase','commit','conclusion','createdAt','updatedAt'])
+      && request.resource.data.operation in ['health','analytics','diagnostics','cycle']
+      && request.resource.data.phase == 'queued' && request.resource.data.commit == '' && request.resource.data.conclusion == ''
+      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+      && getAfter(/databases/$(database)/documents/simpleOperationLocks/maintenance).data.operationId == id;
+    allow update: if owner() && request.resource.data.updatedAt == request.time
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase','commit','conclusion','updatedAt'])
+      && ((resource.data.phase == 'queued' && request.resource.data.phase in ['dispatching','cancelled']
+          && request.resource.data.commit == '' && request.resource.data.conclusion == '')
+        || (resource.data.phase == 'dispatching' && request.resource.data.phase in ['queued','uncertain','abandoned']
+          && request.resource.data.commit == '' && request.resource.data.conclusion == '')
+        || (resource.data.phase == 'dispatching' && request.resource.data.phase == 'dispatched'
+          && request.resource.data.commit.matches('[a-f0-9]{40}') && request.resource.data.conclusion == '')
+        || (resource.data.phase == 'uncertain' && request.resource.data.phase == 'abandoned'
+          && request.resource.data.commit == '' && request.resource.data.conclusion == '')
+        || (resource.data.phase == 'dispatched' && request.resource.data.phase == 'completed'
+          && request.resource.data.commit == resource.data.commit
+          && request.resource.data.conclusion in ['success','failure','cancelled','timed_out','action_required','skipped','neutral','stale','startup_failure']));
+  }
+  match /simpleOperationLocks/maintenance {
+    function validLock() {
+      let id = request.resource.data.operationId;
+      return request.resource.data.keys().hasOnly(['operationId']) && id.matches('[a-f0-9-]{36}')
+        && getAfter(/databases/$(database)/documents/simpleMaintenanceOperations/$(id)).data.phase == 'queued';
+    }
+    allow read: if owner();
+    allow create: if owner() && validLock();
+    allow update: if owner() && validLock()
+      && get(/databases/$(database)/documents/simpleMaintenanceOperations/$(resource.data.operationId)).data.phase in ['completed','cancelled','abandoned'];
+  }
   match /simpleOperationLocks/notification {
     function lastFinished() {
       let id = resource.data.operationId;

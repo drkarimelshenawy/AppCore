@@ -203,7 +203,7 @@ function simpleUpdates(){
  }).catch(()=>{placeholder.textContent=english?'The release manager could not be opened.':'تعذر فتح مركز الإصدارات.'});
 }
 function simpleRemote(){const p=card('التحكم المرئي','الإصدار المنشور الحالي يدعم وضع الصيانة والخصائص فقط. رسالة الصيانة والحد الأدنى للإصدار محفوظان في المسودة ولا يصلان إلى التطبيقات بعقد v1.'),app=simpleAppSelect(a=>permitted(a,'remote')),platform=simpleSelect([],'المنصة'),scope=simpleSelect([['pilot','اختبار'],['production','إنتاج']],'البيئة'),maintenance=el('input'),message=el('input'),minimum=el('input'),flags=el('div'),load=action('تحميل الإعدادات',()=>{}),save=action('حفظ المسودة',()=>{}),publish=action('نشر الإعدادات',()=>{},true),out=simpleStatus(p);maintenance.type='checkbox';message.maxLength=500;minimum.type='number';minimum.min=0;minimum.step=1;let revision=null,original={};const label=(s,n)=>{const l=el('label',s);l.append(n);return l};function choose(){platform.replaceChildren();for(const k of simpleOptions(apps.find(a=>a.id===app.value))){const o=el('option',k==='android'?'Android':'Web');o.value=k;platform.append(o)}scope.value=app.value==='sona3'?'pilot':'pilot';scope.disabled=app.value==='sona3';revision=null;out.textContent='حمّل المسودة قبل التعديل.'}app.onchange=choose;platform.onchange=scope.onchange=()=>{revision=null;out.textContent='حمّل المسودة لهذا النطاق.'};async function run(button,fn){button.disabled=true;try{await fn()}catch(e){out.textContent=friendlyError(e)}finally{button.disabled=false}}load.onclick=()=>run(load,async()=>{const d=await window.appcoreConfigDraft(app.value,platform.value,undefined,undefined,scope.value);revision=d.revision;original=d.config;maintenance.checked=!!d.config.maintenance;message.value=d.config.message||'';minimum.value=d.config.minimumVersion||0;flags.replaceChildren();for(const [name,on] of Object.entries(d.config.flags||{})){const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=!!on;checkbox.dataset.flag=name;flags.append(label(name,checkbox))}out.textContent='تم تحميل المسودة. راجع القيم قبل الحفظ.'});save.onclick=()=>run(save,async()=>{if(revision===null)throw Error('Load first');const value={...original,maintenance:maintenance.checked,message:original.message||'',minimumVersion:original.minimumVersion||0,flags:Object.fromEntries([...flags.querySelectorAll('input')].map(i=>[i.dataset.flag,i.checked]))};const d=await window.appcoreConfigDraft(app.value,platform.value,value,revision,scope.value);revision=d.revision;out.textContent='حُفظت المسودة؛ لم تُنشر بعد.'});publish.onclick=()=>run(publish,async()=>{if(!revision)throw Error('Load first');if(!confirm('نشر إعدادات '+scope.selectedOptions[0].textContent+' لتطبيق '+app.selectedOptions[0].textContent+' على '+platform.value+'؟'))return;const d=await window.appcorePublishConfig(app.value,platform.value,revision,true,scope.value);out.textContent='نُشر الإصدار '+d.revision+'؛ وصوله للأجهزة لم يُتحقق منه.'});p.append(label('التطبيق',app),label('المنصة',platform),label('البيئة',scope),load,label('وضع الصيانة',maintenance),flags,save,publish);choose();return p}
-function simpleFollowup(){heading('المتابعة','حالة الخدمات والبيانات المؤكدة مع مصدرها ووقت آخر فحص.','Monitoring');main.append(grid([publicHealthPanel(),healthSummary(),connected?simpleAppMetrics():null,connected&&apps.some(a=>a.id==='sona3')?keepAlivePanel():null]));const p=card('الإحصائيات والتشخيص','تعرض اللوحات الحالية بيانات المزود المتاحة، وتفصل المنصات حين تتوفر بياناتها.');p.append(action('فتح التحليلات',()=>navigate('analytics')));main.append(p)}
+function simpleFollowup(){heading('المتابعة','حالة الخدمات والبيانات المؤكدة مع مصدرها ووقت آخر فحص.','Monitoring');main.append(grid([publicHealthPanel(),healthSummary(),connected?simpleAppMetrics():null,connected?simpleMaintenancePanel():null,connected&&apps.some(a=>a.id==='sona3')?keepAlivePanel():null]));const p=card('الإحصائيات والتشخيص','تعرض اللوحات الحالية بيانات المزود المتاحة، وتفصل المنصات حين تتوفر بياناتها.');p.append(action('فتح التحليلات',()=>navigate('analytics')));main.append(p)}
 function simpleAdvanced(){heading('الأدوات المتقدمة','الأدوات التقنية القديمة، والصلاحيات نفسها دون تغيير.','Advanced');const p=card('إدارة متقدمة','تظل جميع المسارات الحالية متاحة. استخدمها عند الحاجة إلى تفاصيل تقنية أو عمليات لا يدعمها الوضع المبسط.');for(const [key,label] of [['operations','العمليات'],['monitor','فحص الخدمات'],['analytics','التحليلات والتشخيص'],['content','المحتوى والكتالوجات'],['logs','السجل والتدقيق'],['keepalive','حارس الخدمات']])p.append(action(label,()=>navigate(key)));main.append(p);if(connected)main.append(grid(apps.map(a=>{const c=card(a.name||a.id,'كل أدوات التطبيق الحالية');c.append(action('فتح مساحة الإدارة المتقدمة',()=>{advancedApp=true;navigate(a.id)}));return c})))}
 
 function closeNav(){document.querySelector('.sidebar').classList.remove('open');document.querySelector('#menu').setAttribute('aria-expanded','false')}
@@ -985,4 +985,38 @@ function capabilityPanel(a,platform){
   }catch(e){out.append(el('p',friendlyError(e)))}finally{load.disabled=false}
  });
  panel.append(load,out);return panel;
+}
+
+function simpleMaintenancePanel(){
+ const english=document.documentElement.lang==='en',t=(ar,en)=>english?en:ar;
+ const panel=card(t('عمليات المتابعة','Monitoring operations'),t('طلب الفحص أو المزامنة ومتابعة سجل التشغيل بعد إعادة فتح AppCore.','Start checks or sync and review workflow receipts after reopening AppCore.'));
+ const out=el('p'),history=el('div'),api=()=>window.appcoreSimpleMaintenance;
+ const names={health:t('فحص الخدمات','Check services'),analytics:t('مزامنة الإحصائيات','Sync analytics'),diagnostics:t('مزامنة التشخيص','Sync diagnostics'),cycle:t('فحص ومزامنة شاملة','Check and sync all')};
+ const labels={queued:t('محفوظ','Queued'),dispatching:t('جارٍ طلب التشغيل','Dispatching'),dispatched:t('طُلب التشغيل','Requested'),uncertain:t('تعذر تأكيد التشغيل','Unconfirmed'),completed:t('انتهى التشغيل','Workflow ended'),cancelled:t('ملغى','Cancelled'),abandoned:t('أُغلق سجل المتابعة دون تأكيد','Receipt closed without confirmation')};
+ const refresh=action(t('عرض سجل العمليات','Show operation history'),()=>reload());
+ async function reload(){
+  refresh.disabled=true;
+  try{
+   const rows=await api().list();history.replaceChildren();
+   if(!rows.length)history.append(el('p',t('لا توجد عمليات محفوظة.','No saved operations.')));
+   for(const row of rows){
+    const item=el('div',undefined,'service-row');
+    item.append(el('span',names[row.operation]+' · '+labels[row.phase]+(row.conclusion?' · '+(row.conclusion==='success'?t('نجح التشغيل','Workflow succeeded'):t('لم ينجح التشغيل','Workflow did not succeed')):'')));
+    const button=(label,fn)=>action(label,async e=>{e.currentTarget.disabled=true;try{await fn();await reload()}catch(error){out.textContent=friendlyError(error)}finally{e.currentTarget.disabled=false}});
+    if(row.phase==='queued'){
+     item.append(button(t('استئناف','Resume'),()=>api().run(row.id)),button(t('إلغاء','Cancel'),()=>api().cancel(row.id)));
+    }
+    if(row.phase==='dispatched')item.append(button(t('تحقق من النتيجة','Check result'),()=>api().refresh(row.id)));
+    if(['uncertain','dispatching'].includes(row.phase))item.append(button(t('إغلاق المتابعة','Close receipt'),()=>{if(confirm(t('لم يتم تأكيد التشغيل. إغلاق السجل لا يلغي عملية قد تكون بدأت. هل تريد المتابعة؟','Execution is unconfirmed. Closing the receipt does not cancel a running job. Continue?')))return api().abandon(row.id,true)}));
+    history.append(item);
+   }
+  }catch(e){out.textContent=friendlyError(e)}finally{refresh.disabled=false}
+ }
+ for(const [key,label] of Object.entries(names)){
+  const button=action(label,async()=>{if(!confirm(t('هل تريد تشغيل ','Start ')+label+'؟'))return;button.disabled=true;
+   try{await api().submit(key,true);out.textContent=t('حُفظ طلب التشغيل. راجع السجل للتحقق من النتيجة.','Request saved. Review its receipt for the result.');await reload()}
+   catch(e){out.textContent=friendlyError(e)}finally{button.disabled=false}
+  });panel.append(button);
+ }
+ panel.append(refresh,out,history);return panel;
 }

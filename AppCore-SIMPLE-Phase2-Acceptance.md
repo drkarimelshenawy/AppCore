@@ -23,7 +23,7 @@ Phase 3 continues PR #2 from `8c38e86d1a56e3e36eaabf9c0b3355d7ce89cf26`. “Emul
 | 17 Content | Existing bulletin/catalog workflows surfaced in Settings. Production capability remains limited to existing integrations; Sona3 bulletin is Pilot. |
 | 18 Setup | Application registration and an explicit connection check in My applications. New app provider configuration remains in Advanced. |
 | 19 Advanced | Existing screens retained. |
-| 20 Automation | Firestore transaction creates job and receipt, single active notification lock, idempotent claim, durable cancel/resume and conservative unknown handling. Legacy non-notification tasks still use the existing operational bridge. |
+| 20 Automation | Firestore transaction creates job and receipt, single active notification lock, idempotent claim, durable cancel/resume and conservative unknown handling. The Simple monitoring page now uses durable receipts and a maintenance transaction lock for health, analytics, diagnostics and cycle; it still calls the existing bridge. Cross-category orchestration, direct publication operations and live runner validation remain pending. |
 | 21 Errors | Friendly treatment for pending requests, conflicts and auth/connectivity issues. Advanced errors retain technical detail. |
 | 22 Responsive | Chromium at 360×800 and 1440×900. English navigation and release controls present; some daily status and Advanced text still use Arabic. |
 | 23 Standard | v2 release schema and SDK reader are additive to v1. |
