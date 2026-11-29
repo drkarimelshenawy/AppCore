@@ -1,3 +1,4 @@
+import {createOperations} from './appcore-operations.mjs';
 const token=process.env.GOOGLE_ACCESS_TOKEN;
 if(!token)throw Error('Missing credentials');
 const headers={Authorization:'Bearer '+token};
@@ -28,3 +29,9 @@ for(const {platform,id} of streamIds){
  console.log('GA4 Sona3 '+platform+' HTTP 200',JSON.stringify({hasReportedEvents:/^\d+$/.test(value??'')&&Number(value)>0,eventCount:value??null}));
  }catch{console.log('GA4 Sona3 '+platform+' network-or-invalid-response');}
 }
+
+// Import only independently matched Sona3 streams, never another app's rows.
+if(streamIds.length===2&&new Set(streamIds.map(x=>x.id)).size===2){
+ const api=createOperations({token});
+ for(const {platform,id} of streamIds){const v=await api.analytics('sona3-'+platform,property,id);console.log('Sona3 daily aggregate import',JSON.stringify(v));}
+}else console.log('Sona3 daily aggregate import skipped: both exact stream identities not confirmed');
