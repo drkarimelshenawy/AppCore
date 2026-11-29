@@ -1,0 +1,82 @@
+name: Sona3 pilot activation
+on:
+  push:
+    branches: [feat/sona3-phase02-pilot]
+    paths: ['.github/workflows/sona3-pilot-activation.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-sona3-pilot-activation
+  cancel-in-progress: false
+jobs:
+  config:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot' && contains(github.event.head_commit.message, '[approved-sona3-pilot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Create missing safe pilot configs and verify both platforms
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/sona3-seed-pilot-config.mjs
+  web-preview:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot' && contains(github.event.head_commit.message, '[approved-sona3-pilot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: drkarimelshenawy/Sona3
+          ref: acc8d9293ee2f529e037f67008b43bf24269e4fb
+          path: sona3-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Prepare public Sona3 web assets
+        working-directory: sona3-source
+        env:
+          SONA3_FIREBASE_WEB_APP_ID: '1:316863421809:web:d8b866e0aae3068f4f2ad0'
+          SONA3_FIREBASE_WEB_API_KEY: 'AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0'
+          SONA3_FIREBASE_WEB_VAPID_KEY: 'BMFZ7YchkG-W6xoiAkNJAYWyodAN7YWjvaze3hvroQa_Z0CyF_CweGMJJ-bdRDSfhhkjOrJHJ7ciS4iY5BvhMRo'
+        run: |
+          set -euo pipefail
+          node scripts/configure-pilot-push.mjs web
+          npm run android:prepare
+          mkdir -p "$RUNNER_TEMP/sona3-preview/site"
+          cp -R platform/android/app/src/main/assets/web/. "$RUNNER_TEMP/sona3-preview/site/"
+          cp -R _headers _redirects developer-center release-v*.json "$RUNNER_TEMP/sona3-preview/site/"
+      - name: Translate existing security headers and routes
+        run: node scripts/sona3-web-preview-config.mjs "$RUNNER_TEMP/sona3-preview"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Deploy separate preview channel only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sona3-preview"
+          npx --yes firebase-tools@15.22.1 hosting:channel:deploy sona3-web-pilot --expires 7d --project appcore-2026 --non-interactive --config firebase.json --json > "$RUNNER_TEMP/sona3-web-result.json"
+          node --input-type=module <<'JS'
+          import fs from 'node:fs/promises';
+          const r=JSON.parse(await fs.readFile(process.env.RUNNER_TEMP+'/sona3-web-result.json','utf8'));
+          const url=JSON.stringify(r.result??{}).match(/https:\/\/appcore-2026--sona3-web-pilot-[a-z0-9]+\.web\.app/)?.[0];
+          if(r.status!=='success'||!url)throw Error('Separate preview URL not confirmed');
+          const [home,config,core,original,dashboard]=await Promise.all([url+'/',url+'/config/appcore-push.mjs',url+'/shared/appcore.js','https://sona3.pages.dev/','https://appcore-2026.web.app/'].map(u=>fetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)})));
+          if(![home,config,core,original,dashboard].every(x=>x.ok)||!home.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")||!(await config.text()).includes('d8b866e0aae3068f4f2ad0')||!(await core.text()).includes('openPilotTools'))throw Error('Preview assets or security headers not verified');
+          console.log('Verified Sona3 Web Pilot:',url);
+          await fs.appendFile(process.env.GITHUB_STEP_SUMMARY,'Verified separate Web Pilot: '+url+'\nOriginal Sona3 and AppCore reachable.\n');
+          JS
