@@ -2,6 +2,7 @@
 export const PROJECTS=Object.freeze({
  exmore:Object.freeze({projectId:'exmore',name:'ExMore',applicationId:'com.exmore.app',legacyApplicationIds:Object.freeze(['com.todoshift.app']),platforms:Object.freeze(['android']),storageId:'exmore',androidStatus:'unverified'}),
  altabloh:Object.freeze({projectId:'altabloh',name:'ع التابلوه',applicationId:'com.altabloh.app',legacyApplicationIds:Object.freeze(['com.drkarimelshenawy.altabloh']),platforms:Object.freeze(['android','web']),storageId:'3al-tabloh',androidStatus:'verified'}),
+ sona3:Object.freeze({projectId:'sona3',name:'صُنّاع الحياة',applicationId:'com.sona3.app',platforms:Object.freeze(['web','android']),storageId:'sona3',androidStatus:'verified'}),
  appcore:Object.freeze({projectId:'appcore',name:'AppCore',applicationId:'com.appcore.admin',storageId:'appcore',androidStatus:'future'})
 });
 export function canonicalProjectId(id){return id==='3al-tabloh'?'altabloh':id;}

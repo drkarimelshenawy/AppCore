@@ -21,3 +21,5 @@ import {createControlCenter} from './control-center.js';
 test('owner API resolves canonical identity to historical storage',async()=>{const api=createControlCenter({authorize:async()=>true,google:{getDocument:async(...args)=>args}});for(const id of ['altabloh','3al-tabloh'])assert.deepEqual(await api.readApp({},id,'android'),{target:{appId:'altabloh',platform:'android'},document:['apps','3al-tabloh']});});
 
 test('ExMore retains verified source package alias',()=>{assert.deepEqual(PROJECTS.exmore.legacyApplicationIds,['com.todoshift.app']);assert.equal(PROJECTS.exmore.androidStatus,'unverified');});
+
+test('Sona3 is one project with both platforms',()=>{assert.equal(PROJECTS.sona3.applicationId,'com.sona3.app');assert.deepEqual(PROJECTS.sona3.platforms,['web','android']);});
