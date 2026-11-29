@@ -1,5 +1,7 @@
 {
   "confirm": true,
-  "mode": "inspect",
-  "jobIds": []
+  "mode": "send",
+  "jobIds": [
+    "92e8711c-8cc0-4c81-b635-be5ac619ba70"
+  ]
 }
