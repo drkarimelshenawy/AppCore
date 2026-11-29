@@ -65,7 +65,7 @@ function settingsPanel(){const p=card('بيئة العمل والتكاملات'
 // All simple controls call the existing owner-only operations. A displayed capability
 // describes an observed client path; it does not assert delivery or device adoption.
 const simplePlatforms={exmore:['android'],'3al-tabloh':['android','web'],sona3:['android','web']};
-function simpleOptions(a){return simplePlatforms[a.id]||[]}
+function simpleOptions(a){return a?simplePlatforms[a.id]||[]:[]}
 function simpleSelect(options,aria){const s=el('select');s.setAttribute('aria-label',aria);for(const [value,label] of options){const o=el('option',label);o.value=value;s.append(o)}return s}
 function simpleAppSelect(eligible=()=>true){const s=simpleSelect(apps.filter(eligible).map(a=>[a.id,a.name||a.id]),'التطبيق');if([...s.options].some(o=>o.value===scopeApp))s.value=scopeApp;return s}
 function simpleStatus(p){const s=el('p','', 'simple-status');s.setAttribute('role','status');p.append(s);return s}
