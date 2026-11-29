@@ -474,6 +474,18 @@ window.appcoreWebPush=async(action,input={})=>{
  if(action!=='queue'||input.confirm!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(input.uid)||typeof input.title!=='string'||!input.title.trim()||input.title.length>100||typeof input.body!=='string'||!input.body.trim()||input.body.length>1000)throw Error('Invalid request');
  const id=crypto.randomUUID();await runTransaction(db,async tx=>{const app=await tx.get(doc(db,'apps','3al-tabloh')),sub=await tx.get(doc(db,'webPushSubscriptions',input.uid));if(ticket!==generation||auth.currentUser!==user||!app.exists()||!sub.exists()||!(app.data().modules??['notifications']).includes('notifications'))throw Error('Unavailable');tx.set(doc(db,'webPushJobs',id),{uid:input.uid,title:input.title.trim(),body:input.body.trim(),status:'queued',createdAt:serverTimestamp()})});return id;
 };
+window.appcoreSona3DailyAnalytics=async()=>{
+ const user=auth.currentUser,ticket=generation;
+ if(!ready||user?.uid!==owner)throw Error('Unauthorized');
+ const end=new Date(),last=new Date(end.getTime()-86400000).toISOString().slice(0,10),first=new Date(end.getTime()-7*86400000).toISOString().slice(0,10);
+ const result={};
+ for(const [platform,path] of [['android','sona3'],['web','sona3-web']]){
+  const snap=await getDocs(query(collection(db,'analyticsDaily',path,'days'),where(documentId(),'>=',first),where(documentId(),'<=',last),orderBy(documentId()),limit(7)));
+  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+  result[platform]=snap.docs.map(d=>{const v=d.data();return {day:d.id,activeUsers:v.activeUsers,sessions:v.sessions,eventCount:v.eventCount}}).filter(v=>[v.activeUsers,v.sessions,v.eventCount].every(n=>Number.isSafeInteger(n)&&n>=0));
+ }
+ return result;
+};
 window.appcoreSona3ProviderStatus=async()=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');

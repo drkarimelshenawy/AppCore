@@ -50,10 +50,10 @@ function appSection(a,k){
    case 'remote':return [configDraftPanel(a)];
    case 'notifications':return [pilotPairPanel(a)];
    case 'devices':return [pilotPairPanel(a),deviceRegistryPanel(a)];
-   case 'analytics':return [sona3MetricsPanel(a),sona3ProviderPanel()];
+   case 'analytics':return [sona3MetricsPanel(a),sona3ProviderPanel(),sona3GaDailyPanel()];
    case 'content':return [bulletinPanel(a)];
    case 'operations':return [keepAlivePanel()];
-   case 'audit':return [controlAuditPanel(a)];
+   case 'audit':return [controlAuditPanel(a),sona3AlertPanel()];
    default:return [];
   }
  }
@@ -65,10 +65,10 @@ function navigate(key,tab='summary'){appTab=tab;const hash='#'+encodeURIComponen
 function show(key){active=key;main.replaceChildren();for(const b of nav.children)b.setAttribute('aria-current',String(b.dataset.key===key||(b.dataset.key==='apps'&&apps.some(a=>a.id===key))));const page=pages.find(p=>p[0]===key);document.title='AppCore | '+(page?.[1]||apps.find(a=>a.id===key)?.name||'مركز التحكم');if(key==='overview'){overview();return}if(key==='apps'){applications();return}const a=apps.find(a=>a.id===key);if(a){appWorkspace(a);return}if(!page){overview();return}
  const [,,en]=page;const descriptions={operations:'اعتماد عمليات التشغيل الآمنة، وقراءة نتائج GitHub.',monitor:'فحص لحظي وسجل محفوظ؛ لا يعادل قياس التوافر المستمر.',analytics:'إحصائيات Android وWeb منفصلة، ولقطات تشخيص مجمعة.',notifications:'طلبات اختبار، إعلانات، وتسجيلات الأجهزة الاختيارية.',content:'إدارة المسودات والنشر في نطاق الاختبار أو الإنتاج.',logs:'سجلات التحكم والتدقيق والتنبيهات الإدارية.',settings:'هوية المنصة وروابط إعداد الخدمات الخارجية.'};heading(page[1],descriptions[key],en);
  if(key==='keepalive'){main.append(connected?keepAlivePanel():empty('سجل الدخول بحساب المالك.'));return;}
- if(key==='monitor'){main.append(grid([publicHealthPanel(),healthSummary(),connected?healthHistoryPanel():null]));return}
+ if(key==='monitor'){main.append(grid([publicHealthPanel(),healthSummary(),connected?healthHistoryPanel():null,connected&&apps.some(x=>x.id==='sona3')?sona3AlertPanel():null]));return}
  if(key==='settings'){main.append(grid([settingsPanel(),connected?externalStatusPanel():null]));return}
  if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
- const target=useAppPicker(key,key==='content'?x=>permitted(x,'content')||permitted(x,'database'):key==='analytics'?x=>permitted(x,'analytics')||permitted(x,'crashes'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?supported:()=>true);if(!target)return;
+ const target=useAppPicker(key,key==='content'?x=>x.id==='sona3'||permitted(x,'content')||permitted(x,'database'):key==='analytics'?x=>x.id==='sona3'||permitted(x,'analytics')||permitted(x,'crashes'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?x=>x.id==='sona3'||supported(x):()=>true);if(!target)return;
  const cards=appSection(target,key==='logs'?'audit':key);if(key==='notifications'&&supported(target))cards.push(...appSection(target,'devices'));main.append(grid(cards))}
 for(const [key,label,en,ico] of pages){const b=action(label,()=>navigate(key));b.className='nav-item';b.prepend(icon(ico));b.dataset.key=key;b.title=en;nav.append(b)}
 function toggleTheme(){const light=document.body.classList.toggle('light');try{localStorage.setItem('appcore:theme',light?'light':'dark')}catch{}document.querySelector('#theme').setAttribute('aria-pressed',String(light))}
@@ -387,6 +387,39 @@ function healthHistoryPanel(){
  panel.append(file,save,load,out,pilot,summary);return panel;
 }
 
+function sona3GaDailyPanel(){
+ const p=card('GA4 — إحصائيات يومية','آخر سبعة أيام مكتملة UTC من المسارين المعتمدين؛ البيانات غير لحظية.'),out=el('div');
+ const b=action('تحميل الإحصائيات',async()=>{
+  b.disabled=true;out.replaceChildren(el('p','جارٍ التحميل…'));
+  try{
+   const data=await window.appcoreSona3DailyAnalytics();out.replaceChildren();
+   for(const [key,name] of [['android','Android'],['web','Web']]){
+    const rows=data[key],panel=el('section');panel.append(el('h3',name));
+    if(!rows.length)panel.append(empty('لا توجد إحصائيات مستوردة للفترة المحددة.'));
+    for(const row of rows){
+     const line=el('div',undefined,'service-row');line.append(el('strong',row.day),el('span','مستخدمون نشطون: '+row.activeUsers+' · جلسات: '+row.sessions+' · أحداث: '+row.eventCount));panel.append(line);
+    }
+    out.append(panel);
+   }
+  }catch{out.replaceChildren(empty('تعذر تحميل الإحصائيات المجمعة.'))}finally{b.disabled=false}
+ });
+ p.append(b,out);b.onclick();return p;
+}
+function sona3AlertPanel(){
+ const p=card('صُنّاع الحياة — الحارس والتنبيهات','حالة الحارس من Worker وسجل التنبيهات الموثق؛ لا يُرسل هذا العرض أي إشعار أو طلب نشاط إلى Supabase.'),out=el('div');
+ const fmt=value=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'medium'}).format(new Date(value)):'غير متاح';
+ const b=action('تحديث الحالة والتنبيهات',async()=>{
+  b.disabled=true;
+  try{
+   const s=await window.appcoreKeepAlive();out.replaceChildren(el('p','الحالة: '+s.status),el('p','آخر دورة ناجحة: '+fmt(s.lastSuccess)+' | التالية: '+fmt(s.nextAt)));
+   const labels={warning:'تحذير',critical:'حرج',blocked:'توقف',recovered:'استعادة',budget_warning:'اقتراب حد الاستهلاك',scheduler_stalled:'توقف الجدولة',scheduler_recovered:'عودة الجدولة'};
+   const alerts=Array.isArray(s.alerts)?s.alerts.slice(0,20):[];
+   if(!alerts.length)out.append(empty('لا توجد تنبيهات محفوظة. لا يثبت ذلك خلو الخدمات من الأعطال.'));
+   for(const v of alerts)out.append(el('p',fmt(v.at)+' · '+(labels[v.severity]??'تنبيه')+' · '+(v.delivery==='accepted'?'قبل مزود الإرسال الطلب':'لم يؤكد تسليم خارجي')));
+  }catch{out.replaceChildren(empty('تعذر قراءة حالة الحارس.'))}finally{b.disabled=false}
+ });
+ p.append(b,out);b.onclick();return p;
+}
 function sona3ProviderPanel(){
  const p=card('خدمات Google التفصيلية — Sona3','حالة آخر فحص موثق، لا تعني وجود بيانات حية في كل خدمة.'),out=el('div');
  const b=action('تحديث حالة الخدمات',async()=>{
