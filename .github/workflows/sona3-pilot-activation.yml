@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/Sona3
-          ref: 41d0b0201e5c66e6a47316c7c61144e82c5c0164
+          ref: ed2521766f35baf95cf5bc8bdacff7f539078d55
           path: sona3-source
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/configure-pilot-push.mjs web
-          npm run android:prepare
+          npm run build && npm test && npm run test:appcore && npm run android:prepare
           mkdir -p "$RUNNER_TEMP/sona3-preview/site"
           cp -R platform/android/app/src/main/assets/web/. "$RUNNER_TEMP/sona3-preview/site/"
           cp -R _headers _redirects developer-center release-v*.json "$RUNNER_TEMP/sona3-preview/site/"
