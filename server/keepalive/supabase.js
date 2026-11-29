@@ -10,10 +10,14 @@ export function supabaseAdapter(env,fetchImpl=fetch){
   const auth=gated?{'X-AppCore-Pulse-Key':env.SONA3_PULSE_KEY}:{Authorization:'Bearer '+env.SONA3_PULSE_TOKEN};
   let response;
   try{
-   response=await fetchImpl(endpoint+(gated?'gated_':'')+op,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+   response=await fetchImpl(endpoint+(gated?'gated_':'')+op,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
     headers:{apikey:env.SONA3_PULSE_PUBLIC_KEY,...auth,'Content-Type':'application/json'},
     body:JSON.stringify(body)});
   }catch{throw new PulseError('transport',true);}
+  if(response.status>=300&&response.status<400){
+   await response.body?.cancel();
+   throw new PulseError('unexpected_redirect');
+  }
   if(!response.ok){
    let code='';
    try{code=(await response.json()).code;}catch{}

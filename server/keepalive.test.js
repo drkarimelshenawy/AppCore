@@ -55,11 +55,23 @@ test('provider uses fixed Sona3 RPC, rejects credentials errors and parses Retry
  const env={SONA3_PULSE_TOKEN:'fake',SONA3_PULSE_PUBLIC_KEY:'fake'};
  const adapter=supabaseAdapter(env,async(url,options)=>{
   assert.equal(url,'https://rnliavliecgcfpocriya.supabase.co/rest/v1/rpc/appcore_sona3_pulse_read');
-  assert.equal(options.redirect,'error');
+  assert.equal(options.redirect,'manual');
   return new Response('{}',{status:429,headers:{'Retry-After':'120'}});
  });
  await assert.rejects(adapter.read(),error=>error.retry&&error.delay===120000);
  await assert.rejects(supabaseAdapter(env,async()=>new Response('{}',{status:403})).read(),error=>!error.retry);
+});
+
+test('provider rejects redirects without forwarding credentials',async()=>{
+ const env={SONA3_PULSE_TRANSPORT:'key-gated',SONA3_PULSE_KEY:'a'.repeat(64),SONA3_PULSE_PUBLIC_KEY:'fixture'};
+ let calls=0;
+ const adapter=supabaseAdapter(env,async(url,options)=>{
+  calls++;
+  assert.equal(options.redirect,'manual');
+  return new Response(null,{status:307,headers:{Location:'https://example.invalid/'}});
+ });
+ await assert.rejects(adapter.read(),error=>error.message==='unexpected_redirect'&&!error.retry);
+ assert.equal(calls,1);
 });
 
 test('keep-alive owner gateway denies untrusted origin and unauthenticated callers',async()=>{
