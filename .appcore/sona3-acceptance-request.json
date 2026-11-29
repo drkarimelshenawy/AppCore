@@ -1,8 +1,5 @@
 {
   "confirm": true,
-  "mode": "send",
-  "expectedPlatform": "web",
-  "jobIds": [
-    "ceb92400-3e20-4a50-9e90-f9016347ad6e"
-  ]
+  "mode": "inspect",
+  "jobIds": []
 }
