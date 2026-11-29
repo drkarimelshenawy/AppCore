@@ -81,3 +81,39 @@ test('service probe distinguishes reachability from a functional check and makes
  assert.equal(reports.find(v=>v.service==='pilot-config-web').status,'failed');
  assert.ok(endpoints.every(url=>!url.includes('/rest/v1/')));
 });
+
+test('gated transport sends only the specific pulse key and does not assume a database role',async()=>{
+ const key='c'.repeat(64);
+ const env={SONA3_PULSE_TRANSPORT:'key-gated',SONA3_PULSE_KEY:key,SONA3_PULSE_PUBLIC_KEY:'public-fixture'};
+ const adapter=supabaseAdapter(env,async(url,options)=>{
+  assert.match(url,/appcore_sona3_pulse_gated_read$/);
+  assert.equal(new Headers(options.headers).has('Authorization'),false);
+  assert.equal(new Headers(options.headers).get('X-AppCore-Pulse-Key'),key);
+  return Response.json([{activity_count:0,last_run_sequence:0}]);
+ });
+ assert.equal((await adapter.read()).activity_count,0);
+});
+
+test('preventive alerts deduplicate until their severity changes or a pulse is verified',async()=>{
+ const now=Date.now();
+ let state={enabled:true,paused:false,nextAt:now+5000,enabledAt:now-25*HOUR,
+  revision:1,schedule:defaults,history:[],audit:[],budget:{},failures:0};
+ const storage={
+  get:async()=>structuredClone(state),put:async(key,value)=>{state=structuredClone(value);},
+  transaction:async fn=>fn(storage)
+ };
+ const engine=new KeepAlive({storage},{SONA3_KEEPALIVE_ARMED:'true'});
+ assert.equal(await engine.tick(now),'idle');
+ assert.equal(await engine.tick(now),'idle');
+ assert.deepEqual(state.alerts.map(a=>a.severity),['warning']);
+ state.enabledAt=now-49*HOUR;
+ assert.equal(await engine.tick(now),'idle');
+ assert.deepEqual(state.alerts.map(a=>a.severity),['critical','warning']);
+ state.nextAt=now-1;
+ let row={activity_count:0,last_activity_at:null,last_run_sequence:0};
+ assert.equal(await engine.tick(now,()=>({
+  read:async()=>row,write:async run=>{row={activity_count:1,last_activity_at:new Date().toISOString(),
+   last_run_sequence:run.sequence,last_run_id:run.id};}
+ })), 'successful');
+ assert.deepEqual(state.alerts.map(a=>a.severity),['recovered','critical','warning']);
+});

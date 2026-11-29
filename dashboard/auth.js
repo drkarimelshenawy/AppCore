@@ -379,7 +379,7 @@ window.appcorePairPilot=async(id,action,input={})=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const project=canonicalProjectId(id);
- if(!['exmore','altabloh'].includes(project))throw Error('Invalid app');
+ if(!['exmore','altabloh','sona3'].includes(project))throw Error('Invalid app');
  const col=collection(db,'pairedDevices',project,'items');
  if(action==='list'){
   const snap=await getDocs(query(col,orderBy('lastSeen','desc'),limit(100)));

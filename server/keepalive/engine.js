@@ -4,12 +4,24 @@ export const PULSE_CRON='*/5 * * * *';
 const DAY=24*HOUR;
 const MAX_REQUESTS=150;
 const slotKey='state';
-const fresh=()=>({enabled:false,paused:false,revision:0,schedule:{...defaults},history:[],audit:[],budget:{},failures:0});
+const fresh=()=>({enabled:false,paused:false,revision:0,schedule:{...defaults},history:[],audit:[],alerts:[],budget:{},failures:0});
 const utcDay=now=>new Date(now).toISOString().slice(0,10);
 function dayBudget(state,now){
  const key=utcDay(now);
  for(const day of Object.keys(state.budget))if(Date.parse(day)+32*DAY<now)delete state.budget[day];
  return state.budget[key]??=( {requests:0,manual:0} );
+}
+function recordAlert(state,now){
+ const since=state.lastSuccess??state.enabledAt;
+ const duration=since?now-since:0;
+ const severity=state.blocked?'blocked':duration>=2*DAY?'critical':duration>=DAY?'warning':null;
+ const reason=state.blocked??(severity?'no_verified_cycle':null);
+ if((state.activeAlert?.severity??null)===severity&&(state.activeAlert?.reason??null)===reason)return false;
+ if(!severity&&(!state.activeAlert||!state.lastSuccess||state.lastSuccess<state.activeAlert.at))return false;
+ const event=severity?{severity,reason,at:now}:{severity:'recovered',reason:'verified_cycle',at:now};
+ state.activeAlert=severity?event:null;
+ state.alerts=[event,...(state.alerts??[])].slice(0,100);
+ return true;
 }
 function report(state,now){
  const since=state.lastSuccess??state.enabledAt;
@@ -106,14 +118,16 @@ export class KeepAlive {
   const claim=crypto.randomUUID();
   const id=crypto.randomUUID();
   const run=await this.stateChange(s=>{
-   if(!s.enabled||s.paused||s.blocked)return;
-   if(s.lastInspection&&now-s.lastInspection<15000)return;
-   if(s.run&&(s.run.leaseUntil>now||s.run.retryAt>now))return;
+   if(!s.enabled||s.paused)return;
+   const changed=recordAlert(s,now);
+   if(s.blocked)return {changed};
+   if(s.lastInspection&&now-s.lastInspection<15000)return {changed};
+   if(s.run&&(s.run.leaseUntil>now||s.run.retryAt>now))return {changed};
    if(s.run?.attempts>=3){
     this.finish(s,now,'failed','attempts_exhausted');
     return {changed:true};
    }
-   if(!s.run&&!s.manualRequestedAt&&!(s.nextAt<=now))return;
+   if(!s.run&&!s.manualRequestedAt&&!(s.nextAt<=now))return {changed};
    const budget=dayBudget(s,now);
    if(budget.requests+3>MAX_REQUESTS)return {changed:true};
    if(!s.run){
@@ -149,7 +163,7 @@ export class KeepAlive {
    budget.requests-=3-actualRequests;
    s.run.requests=(s.run.requests??0)+actualRequests;
    const at=Date.now();
-   if(!error){this.finish(s,at,'successful',null,verified);return {changed:true,value:'successful'};}
+   if(!error){this.finish(s,at,'successful',null,verified);recordAlert(s,at);return {changed:true,value:'successful'};}
    const delay=Math.max(s.run.attempts===1?5*MINUTE:30*MINUTE,error.delay||0);
    if(error.retry&&s.run.attempts<3&&delay<=HOUR){
     s.run.retryAt=at+delay;s.run.leaseUntil=0;s.run.error=error.message;
@@ -157,6 +171,7 @@ export class KeepAlive {
    }
    this.finish(s,at,'failed',error.message);
    if(!error.retry||s.failures>=3)s.blocked=error.message;
+   recordAlert(s,at);
    return {changed:true,value:'failed'};
   });
  }

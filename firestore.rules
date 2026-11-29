@@ -243,14 +243,14 @@ service cloud.firestore {
   // Capability-based, explicitly paired pilot devices. No public reads.
   match /pairedDevices/{appId}/items/{token} {
     allow read, delete: if owner();
-    allow create: if owner() && appId in ['exmore','altabloh']
+    allow create: if owner() && appId in ['exmore','altabloh','sona3']
       && token.matches('[a-f0-9]{64}')
       && request.resource.data.keys().hasOnly(['platform','versionCode','lastSeen'])
       && request.resource.data.platform in ['android','web']
       && (appId != 'exmore' || request.resource.data.platform == 'android')
       && request.resource.data.versionCode == 0
       && request.resource.data.lastSeen == request.time;
-    allow update: if appId in ['exmore','altabloh']
+    allow update: if appId in ['exmore','altabloh','sona3']
       && token.matches('[a-f0-9]{64}')
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['versionCode','lastSeen'])
       && request.resource.data.versionCode is int

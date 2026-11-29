@@ -4,11 +4,14 @@ export class PulseError extends Error {
 }
 export function supabaseAdapter(env,fetchImpl=fetch){
  async function call(op,body){
-  if(!env.SONA3_PULSE_TOKEN||!env.SONA3_PULSE_PUBLIC_KEY)throw new PulseError('missing_credentials');
+  const gated=env.SONA3_PULSE_TRANSPORT==='key-gated';
+  if(!env.SONA3_PULSE_PUBLIC_KEY||!(gated?/^[0-9a-f]{64}$/.test(env.SONA3_PULSE_KEY??''):env.SONA3_PULSE_TOKEN))
+   throw new PulseError('missing_credentials');
+  const auth=gated?{'X-AppCore-Pulse-Key':env.SONA3_PULSE_KEY}:{Authorization:'Bearer '+env.SONA3_PULSE_TOKEN};
   let response;
   try{
-   response=await fetchImpl(endpoint+op,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
-    headers:{apikey:env.SONA3_PULSE_PUBLIC_KEY,Authorization:'Bearer '+env.SONA3_PULSE_TOKEN,'Content-Type':'application/json'},
+   response=await fetchImpl(endpoint+(gated?'gated_':'')+op,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{apikey:env.SONA3_PULSE_PUBLIC_KEY,...auth,'Content-Type':'application/json'},
     body:JSON.stringify(body)});
   }catch{throw new PulseError('transport',true);}
   if(!response.ok){

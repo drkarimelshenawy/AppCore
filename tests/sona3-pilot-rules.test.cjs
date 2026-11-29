@@ -41,3 +41,18 @@ test('Sona3 owner manual installation record cannot switch project or platform',
  await assertFails(setDoc(doc(admin,...path),data('android')));
  await assertFails(getDoc(doc(guest,...path)));
 });
+
+test('Sona3 pairing creates only as owner, then queues an existing device heartbeat',async()=>{
+ const admin=env.authenticatedContext(owner).firestore();
+ const guest=env.unauthenticatedContext().firestore();
+ const token='c'.repeat(64);
+ const path=['pairedDevices','sona3','items',token];
+ const data={platform:'android',versionCode:0,lastSeen:serverTimestamp()};
+ await assertFails(setDoc(doc(guest,...path),data));
+ await assertSucceeds(setDoc(doc(admin,...path),data));
+ const {updateDoc}=require('firebase/firestore');
+ await assertFails(getDoc(doc(guest,...path)));
+ await assertFails(updateDoc(doc(guest,...path),{platform:'web',versionCode:62001,lastSeen:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(guest,...path),{versionCode:62001,lastSeen:serverTimestamp()}));
+ await assertFails(updateDoc(doc(guest,...path),{versionCode:62002,lastSeen:serverTimestamp()}));
+});
