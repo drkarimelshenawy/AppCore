@@ -1,0 +1,3 @@
+# Isolated Web provider test
+
+Only on a separate preview origin. The case application has no Google analytics or performance SDK. The test page imports SDKs only after explicit consent, sends a fixed synthetic test event and trace, and disables advertising consent and automatic performance instrumentation. There is no case data, session, pairing token or case URL on this origin. Google SDKs can still collect technical identifiers, browser/device metadata and the synthetic page URL. The event is marked test_only; it is not a real user engagement event. No claims of provider receipt until independently verified. Do not publish this test page on the production case origin. 
