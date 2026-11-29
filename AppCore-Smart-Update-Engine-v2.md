@@ -8,3 +8,5 @@ The current owner release editor stores an optional Android release record. This
 4. Both clients report `download`, `verify`, `install/activate`, `success` or a redacted failure with an operation ID. The server distinguishes requested, published and client-confirmed adoption. No inferred delivery.
 
 APK extraction, signer trust, Web host verification and client implementation are outstanding. Do not activate mandatory policy or distribution until these checks pass.
+
+Phase 2: see [acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) for current implementation and unverified paths. Policy preview and device names are local only; no new production policy is active.

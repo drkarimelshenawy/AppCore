@@ -23,7 +23,7 @@ jobs:
         run: |
           node --check dashboard/app.js
           node --input-type=module --check < dashboard/auth.js
-          node --test tests/final-operations.test.mjs tests/sona3-metrics.test.mjs
+          node --test tests/final-operations.test.mjs tests/sona3-metrics.test.mjs tests/simple-phase2.test.mjs
       - name: Responsive interface and safe notification fixture
         run: |
           npm install --no-save --no-package-lock playwright@1.51.1

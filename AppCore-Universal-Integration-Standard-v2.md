@@ -11,3 +11,5 @@ Operation lifecycle: `queued`, `requested`, `running`, `provider-accepted`, `del
 Updates: version, monotonic versionCode, platform, URL, SHA-256, signing certificate fingerprint (Android), size, notes, policy, availableAt, mandatoryAt and expiry. Validate all identifiers, signing continuity, HTTPS URL origin and integrity before publishing. Local data export and recovery remain accessible during maintenance and required updates. A Web client negotiates a separate refresh contract and preserves unsaved work. Analytics and diagnostics are aggregate, redacted and platform-scoped. Offline fallback uses last valid config until expiry, then safe local defaults.
 
 Client work remains required in ExMore, AlTabloh and Sona3 before v2 notification receipts, update telemetry, Web refresh or new capability states can be marked operational.
+
+Phase 2: see [acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) for current implementation and unverified paths. Policy preview and device names are local only; no new production policy is active.

@@ -13,3 +13,5 @@ No APK parser, signature trust registry, binary distribution, scheduled/mandator
 Run focused validation with `node --check dashboard/app.js` and `node --test tests/final-operations.test.mjs tests/sona3-metrics.test.mjs`. Isolated Chromium fixture passed at 1440×900 and 360×800 after fixing sign-out settings rendering. Real owner sign-in, end-to-end test push, mobile device use and preview hosting still require verification. Do not merge until those checks and the remaining operational requirements are met.
 
 Rollback: close the PR or revert the SIMPLE commit on the feature branch. The official branch and current Hosting release remain unchanged.
+
+Phase 2: see [acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) for current implementation and unverified paths. Policy preview and device names are local only; no new production policy is active.
