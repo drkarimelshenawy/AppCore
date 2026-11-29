@@ -1,4 +1,5 @@
 name: Sona3 dashboard preview
+# Approved responsive pairing UI refresh; preview channel only.
 on:
   push:
     branches: [feat/sona3-phase02-pilot]

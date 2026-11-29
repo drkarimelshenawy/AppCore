@@ -390,10 +390,19 @@ function healthHistoryPanel(){
 function pilotPairPanel(a,readOnly=false){
  const p=readOnly?card('قياسات أجهزة الاختبار','العدادات ومقياس بدء التشغيل من الأجهزة التي سمحت بالمشاركة'):card('ربط أجهزة الاختبار','رمز خاص لكل جهاز؛ لا تشاركه علنًا');
  const platform=el('select');for(const v of (a.id==='exmore'?['android']:['android','web'])){const o=el('option',v);o.value=v;platform.append(o)}
- const create=el('button','إنشاء رمز ربط');const load=el('button','عرض الأجهزة');const out=el('div');
+ const create=el('button','إنشاء رمز ربط');const load=el('button','عرض الأجهزة');const out=el('div',undefined,'pilot-pair-output');
  async function act(fn){create.disabled=load.disabled=true;try{await fn()}catch(e){out.textContent=e.message}finally{create.disabled=load.disabled=false}}
- create.onclick=()=>act(async()=>{if(!confirm('إنشاء رمز خاص؟'))return;const token=await window.appcorePairPilot(a.id,'create',{platform:platform.value,confirm:true});out.textContent=token});
- load.onclick=()=>act(async()=>{const rows=await window.appcorePairPilot(a.id,'list');out.replaceChildren();for(const r of rows){const line=el('div');line.append(el('p',r.token.slice(0,8)+' — '+r.platform+' — '+r.versionCode+' — '+r.lastSeen?.toDate?.().toLocaleString()));const b=el('button','إلغاء الربط');b.onclick=()=>act(async()=>{if(confirm('إلغاء الربط؟')){await window.appcorePairPilot(a.id,'revoke',{token:r.token,confirm:true});out.textContent='تم الإلغاء'}});if(!readOnly)line.append(b);
+ create.onclick=()=>act(async()=>{
+  if(!confirm('إنشاء رمز خاص؟'))return;
+  const token=await window.appcorePairPilot(a.id,'create',{platform:platform.value,confirm:true});
+  const box=el('div',undefined,'pairing-secret'),label=el('p','تم إنشاء رمز '+platform.value+'؛ احتفظ به لهذا الجهاز فقط.');
+  const field=el('input');field.type='password';field.readOnly=true;field.value=token;field.dir='ltr';field.autocomplete='off';field.setAttribute('aria-label','رمز الربط الخاص');
+  const copy=el('button','نسخ الرمز'),reveal=el('button','إظهار الرمز'),note=el('p','');note.setAttribute('role','status');
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(token);field.type='password';reveal.textContent='إظهار الرمز';note.textContent='تم نسخ الرمز';}catch{field.type='text';field.select();reveal.textContent='إخفاء الرمز';note.textContent='انسخ الرمز المحدد يدويًا';}};
+  reveal.onclick=()=>{field.type=field.type==='password'?'text':'password';reveal.textContent=field.type==='password'?'إظهار الرمز':'إخفاء الرمز';};
+  box.append(label,field,copy,reveal,note);out.replaceChildren(box);
+ });
+ load.onclick=()=>act(async()=>{const rows=await window.appcorePairPilot(a.id,'list');out.replaceChildren();for(const r of rows){const line=el('div',undefined,'pilot-device-row');line.append(el('p',r.token.slice(0,8)+' — '+r.platform+' — '+(r.versionCode>0?'مرتبط · بناء '+r.versionCode:'بانتظار الربط')+' — '+r.lastSeen?.toDate?.().toLocaleString()),badge(r.pushToken?'رمز الإشعارات مسجل':'الإشعارات غير مسجلة',r.pushToken?'good':'neutral'));const b=el('button','إلغاء الربط');b.onclick=()=>act(async()=>{if(confirm('إلغاء الربط؟')){await window.appcorePairPilot(a.id,'revoke',{token:r.token,confirm:true});out.textContent='تم الإلغاء'}});if(!readOnly)line.append(b);
  if(a.id==='sona3'){
   const m=r.metrics;
   line.append(el('p',m?'تشغيلات '+m.launches+' · أخطاء '+m.errors+' · أعطال Android '+(m.nativeCrashes??0)+' · فئة بدء التشغيل '+m.startupBucket:'لا قياسات'));
