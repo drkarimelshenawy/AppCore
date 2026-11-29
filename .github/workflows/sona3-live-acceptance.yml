@@ -32,7 +32,7 @@ jobs:
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: node scripts/sona3-live-acceptance.mjs
-      - name: Verify Sona3 provider readiness and import matched daily aggregates only
+      - name: Verify Sona3 provider readiness, import matched aggregates and save owner status
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           SONA3_GA_PROPERTY: ${{ vars.GA_EXMORE_PROPERTY || '565755286' }}

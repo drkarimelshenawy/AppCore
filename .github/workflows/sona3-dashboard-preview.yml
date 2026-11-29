@@ -1,5 +1,5 @@
 name: Sona3 dashboard preview
-# Approved responsive pairing UI refresh; preview channel only.
+# Approved provider readiness display; preview channel only.
 on:
   push:
     branches: [feat/sona3-phase02-pilot]
@@ -45,7 +45,7 @@ jobs:
           if(result.status!=='success'||!url)throw Error('Preview URL unconfirmed');
           const app=await fetch(url+'/app.js');
           const module=await fetch(url+'/sona3-metrics.mjs');
-          if(!app.ok||!(await app.text()).includes('sona3MetricsPanel')||!module.ok||!(await module.text()).includes('summarizePilotMetrics'))throw Error('Preview metrics assets unconfirmed');
+          if(!app.ok||!(await app.text()).includes('sona3ProviderPanel')||!module.ok||!(await module.text()).includes('summarizePilotMetrics'))throw Error('Preview metrics assets unconfirmed');
           console.log('Verified preview: '+url);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Verified preview: '+url+'\n');
           JS

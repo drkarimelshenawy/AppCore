@@ -50,7 +50,7 @@ function appSection(a,k){
    case 'remote':return [configDraftPanel(a)];
    case 'notifications':return [pilotPairPanel(a)];
    case 'devices':return [pilotPairPanel(a),deviceRegistryPanel(a)];
-   case 'analytics':return [sona3MetricsPanel(a)];
+   case 'analytics':return [sona3MetricsPanel(a),sona3ProviderPanel()];
    case 'content':return [bulletinPanel(a)];
    case 'operations':return [keepAlivePanel()];
    case 'audit':return [controlAuditPanel(a)];
@@ -387,6 +387,22 @@ function healthHistoryPanel(){
  panel.append(file,save,load,out,pilot,summary);return panel;
 }
 
+function sona3ProviderPanel(){
+ const p=card('خدمات Google التفصيلية — Sona3','حالة آخر فحص موثق، لا تعني وجود بيانات حية في كل خدمة.'),out=el('div');
+ const b=action('تحديث حالة الخدمات',async()=>{
+  b.disabled=true;try{
+   const v=await window.appcoreSona3ProviderStatus();out.replaceChildren();
+   if(!v){out.append(empty('لا توجد نتيجة فحص محفوظة.'));return;}
+   const label=(s)=>({'imported':'تم استيراد أيام فعلية','no-data-returned':'اتصال ناجح — لا توجد صفوف','not-verified':'غير مؤكد'})[s]??'غير مؤكد';
+   const http=(n)=>n===404?'الجدول غير موجود':n===200?'الجدول موجود — لا يثبت جمع الأحداث':n===403?'صلاحية مرفوضة':Number.isInteger(n)&&n>0?'HTTP '+n:'غير مؤكد';
+   for(const [name,value] of [['GA4 Android',label(v.androidAnalytics)],['GA4 Web',label(v.webAnalytics)],['Crashlytics',http(v.crashlyticsHttp)],['Performance',http(v.performanceHttp)]]){
+    const row=el('div',undefined,'service-row');row.append(el('strong',name),el('span',value));out.append(row);
+   }
+   out.append(el('small','آخر فحص: '+(v.checkedAt?.toDate?.()?.toLocaleString()??'—')));
+  }catch{out.textContent='تعذر قراءة نتيجة الفحص'}finally{b.disabled=false}
+ });
+ p.append(b,out,el('p','القياسات الاختيارية الحالية منفصلة عن GA4 وCrashlytics؛ لا تُفعّل جمع بيانات إضافية من هنا.'));b.onclick();return p;
+}
 function sona3MetricsPanel(a){
  const p=card('قياسات صُنّاع الحياة','آخر عينة محفوظة لكل جهاز وافق على المشاركة؛ ليست سجل أحداث تراكميًا أو GA4.'),out=el('div'),status=el('p',''),load=el('button','تحديث القياسات');
  status.setAttribute('role','status');
