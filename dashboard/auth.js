@@ -1,10 +1,12 @@
+import {centralReleaseStore} from './central-release.mjs';
+import {centralNotifications} from './central-operations.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -462,8 +464,8 @@ window.appcoreRegisteredDevices=async(id)=>{
  if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');
  const snap=await getDocs(query(collection(db,'registeredDevices',project,'items'),orderBy('lastSeen','desc'),limit(100)));
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const rows=snap.docs.map(d=>d.data());
- return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
+ const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+ return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({id:r.id,platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
 };
 
 window.appcoreWebPush=async(action,input={})=>{
@@ -495,13 +497,20 @@ window.appcoreSona3ProviderStatus=async()=>{
 };
 window.appcoreDiagnosticSnapshot=async(id)=>{const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');const snap=await getDocs(query(collection(db,'diagnosticSnapshots'),where(documentId(),'==',project),limit(1)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.empty?null:snap.docs[0].data()};
 
-window.appcoreDispatchOperation=async(operation,notificationId='')=>{
+window.appcoreDispatchOperation=async(operation,notificationId='',stableInvocation)=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const key='appcore:operation:'+operation+':'+notificationId;let invocation=sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
+ const key='appcore:operation:'+operation+':'+notificationId;let invocation=stableInvocation||sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':invocation},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
- if(!r.ok){let failure={};try{failure=await r.json()}catch{}throw Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب')}
+ if(!r.ok){
+  let failure={};try{failure=await r.json()}catch{}
+  const error=Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب');
+  // This gateway response occurs before the write to GitHub. Transport failures
+  // and unconfirmed writes deliberately never get this retry marker.
+  if(r.status===409&&failure.stage==='operation_busy_or_unavailable')error.safeToRetry=true;
+  throw error;
+ }
  const v=await r.json();
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
@@ -588,4 +597,54 @@ window.appcoreSonaInstallationPush=async(installation,notice,confirmed)=>{
  if(typeof title!=='string'||!title||title.length>80||typeof body!=='string'||!body||body.length>400)throw Error('Invalid notice');
  const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp()});
  return id;
+};
+
+function requireSimpleOwner(){
+ const user=auth.currentUser,ticket=generation;
+ const check=()=>{if(!ready||user?.uid!==owner||ticket!==generation||auth.currentUser!==user)throw Error('Session changed or unauthorized')};
+ check();
+ return check;
+}
+window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
+ publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
+ assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});
+window.appcoreSimpleAliases=async(app,key,name)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ const {validAlias}=await import('./device-directory.mjs');
+ const registry=collection(db,'simpleDeviceAliases',project,'items');
+ if(key===undefined){
+  const result=await getDocs(query(registry,limit(200)));check();
+  return Object.fromEntries(result.docs.map(d=>[d.id,d.data().name]));
+ }
+ if(!/^(registered|installation|subscription|paired|administrative):[A-Za-z0-9_-]{1,128}$/.test(key))throw Error('Invalid registry identity');
+ check();
+ await setDoc(doc(registry,key),{name:validAlias(name),updatedAt:serverTimestamp()});
+};
+window.appcoreSimpleOverview=async app=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ if(!['sona3','altabloh','exmore'].includes(project))throw Error('Invalid application');
+ const targets=project==='exmore'?['android']:['android','web'];
+ const [legacy,...records]=await Promise.all([
+  getDoc(doc(db,'publishedReleases',app)),
+  ...targets.map(platform=>getDoc(doc(db,'simpleReleases',project+'_'+platform+'_production')))
+ ]);
+ check();
+ return Object.fromEntries(targets.map((platform,i)=>{
+  const v2=records[i].data(), current=platform==='android'?legacy.data():null;
+  if(v2&&(!current||v2.versionCode>=current.code))return [platform,{version:v2.versionName,code:v2.versionCode,stopped:v2.stopped}];
+  return [platform,current?{version:current.version,code:current.code}:null];
+ }));
+};
+
+window.appcoreSimpleLegacyDevices=async app=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ if(!['exmore','altabloh','sona3'].includes(project))throw Error('Invalid application');
+ const [paired,registrations]=await Promise.all([
+  getDocs(query(collection(db,'pairedDevices',project,'items'),orderBy('lastSeen','desc'),limit(100))),
+  window.appcoreDevices(app,'list')
+ ]);
+ check();
+ const fields=({id,platform,versionCode,lastSeen})=>({id,platform,versionCode,lastSeen});
+ return {paired:paired.docs.map(d=>fields({...d.data(),id:d.id})),registrations:registrations.map(fields)};
 };

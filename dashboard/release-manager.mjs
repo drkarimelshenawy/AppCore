@@ -1,0 +1,123 @@
+import {canonicalProjectId} from './identity.mjs';
+import {approvedApks} from './verified-apks.mjs';
+import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
+
+export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false}) {
+  const t = (ar,en) => english ? en : ar;
+  const panel = card(t('مركز الإصدارات','Release manager'),t('اختر التطبيق والمنصة وقناة النشر.','Choose an application, platform and release channel.'));
+  const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
+  if (apps.some(a => a.id === scopeApp)) app.value = scopeApp;
+  const platform = select([],t('المنصة','Platform'));
+  const channel = select([['pilot',t('اختبار','Pilot')],...(production ? [['production',t('إنتاج','Production')]] : [])],t('القناة','Channel'));
+  const assets = select([],t('الإصدار من GitHub','GitHub release'));
+  const file = el('input'); file.type='file'; file.accept='.apk'; file.setAttribute('aria-label',t('اختيار APK','Choose APK'));
+  const mode = select([],t('سياسة التحديث','Update policy'));
+  const minimum = el('input');minimum.type='number';minimum.min='0';minimum.step='1';minimum.value='0';
+  const available = el('input');available.type='datetime-local';
+  const deadline = el('input');deadline.type='datetime-local';
+  const stopped = el('input');stopped.type='checkbox';
+  const legacy = el('input');legacy.type='checkbox';
+  const notes = el('textarea');notes.maxLength=2000;
+  const status = el('p');status.setAttribute('role','status');
+  const current = el('p'), metadata = el('p');
+  const notify=action(t('تجهيز إشعار الإصدار','Prepare release notification'),()=>{
+    if(published&&channel.value==='production'&&!published.stopped)onNotify(app.value,published);
+  });
+  notify.hidden=true;
+  const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
+  let selected, candidates=[], published=null, draft=null, generation=0, busy=false;
+  const target = () => ({app:app.value,platform:platform.value,channel:channel.value});
+  const pins = () => approvedApks.filter(a=>a.projectId===canonicalProjectId(app.value));
+  const option = (s,value,label) => {const node=el('option',label);node.value=value;s.append(node)};
+  const report = message => {status.textContent=message};
+  function display(value) {
+    selected=value;
+    metadata.textContent=value ? value.versionName+' ('+value.versionCode+')'+(value.size ? ' · '+(value.size/1048576).toFixed(2)+' MB · '+value.applicationId+' · SHA-256 '+value.sha256+' · '+t('الشهادة','Signer')+' '+value.signerSha256 : ' · '+value.url) : '';
+    save.disabled=publish.disabled=busy || !selected;
+    notify.hidden=!published||channel.value!=='production'||published.stopped;
+  }
+  const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode) : t('لا يوجد إصدار منشور في هذه القناة.','No published release in this channel.');
+  async function load() {
+    const request=++generation, scope=target();
+    display(null); published=draft=null; current.textContent='';report('');
+    mode.value='optional';minimum.value='0';available.value=deadline.value=notes.value='';stopped.checked=false;
+    if (!scope.app || !scope.platform) return;
+    try {
+      const [live,work]=await Promise.all([api('read',scope),api('readDraft',scope)]);
+      if (request!==generation) return;
+      published=live; draft=work;
+      current.textContent=t('الإصدار المنشور: ','Published: ')+describe(live);
+      const saved=work && (!live || work.updatedAt?.toMillis?.()>live.updatedAt?.toMillis?.()) ? work : live;
+      mode.value=saved?.mode || 'optional';minimum.value=saved?.minimumVersion || 0;
+      const localDate = ms => {if (!ms) return '';const d=new Date(ms);return new Date(ms-d.getTimezoneOffset()*60000).toISOString().slice(0,16)};
+      available.value=localDate(saved?.availableAt);deadline.value=localDate(saved?.mandatoryAt);
+      stopped.checked=saved?.stopped===true;notes.value=saved?.notes||'';
+      if (scope.platform==='android' && saved) display(pins().find(a=>a.url===saved.url && a.versionCode===saved.versionCode));
+    } catch {if(request===generation)report(t('تعذر قراءة القناة. تحقق من اتصال الحساب وقواعد الوصول.','Could not read this channel. Check authentication and access rules.'))}
+  }
+  async function run(fn) {
+    if(busy)return;
+    busy=true;
+    for(const node of [app,platform,channel,assets,file,discover,save,publish])node.disabled=true;
+    try{await fn()}catch(error){report(error.message==='Revision conflict'?t('عُدّل السجل في جلسة أخرى. أعد تحميل القناة.','Another session changed this record. Reload the channel.'):t('تعذر إكمال الإجراء: ','Action failed: ')+error.message)}
+    finally{
+      busy=false;
+      for(const node of [app,platform,channel,assets,file,discover])node.disabled=false;
+      display(selected);
+    }
+  }
+  const discover = action(t('جلب إصدارات GitHub','Discover GitHub releases'),()=>run(async()=>{
+    if(platform.value==='web'){
+      display(await verifyWebMarker(canonicalProjectId(app.value)));
+      report(t('تم التحقق من إصدار Web على الموقع.','Web version verified on its deployed host.'));
+      return;
+    }
+    candidates=await discoverReleases(canonicalProjectId(app.value));
+    assets.replaceChildren();option(assets,'',t('اختر إصدارًا','Select a release'));
+    for(const [i,c] of candidates.entries())option(assets,String(i),c.name+(matchAttestation(c,pins())?' ✓':t(' — بانتظار اعتماد التوقيع',' — signer verification pending')));
+    report(candidates.length?t('اختر ملفًا بعلامة التحقق.','Choose a verified asset.'):t('لم يعثر GitHub على ملفات APK عامة.','GitHub returned no public APK assets.'));
+  }));
+  assets.onchange=()=>{
+    report('');
+    display(assets.value===''?null:matchAttestation(candidates[Number(assets.value)],pins()));
+    if(assets.value!==''&&!selected)report(t('يتوقف اعتماد هذا الملف على التحقق من توقيعه ومحتواه.','This asset still needs signature and content verification.'));
+  };
+  file.onchange=()=>run(async()=>{display(null);display(await inspectSelectedApk(file.files[0],pins()));report(t('الملف مطابق للإصدار الموقّع المعتمد.','File matches the verified signed release.'))});
+  function write(command){
+    return run(async()=>{
+      if(!selected)return;
+      const policy={mode:mode.value,minimumVersion:Number(minimum.value),availableAt:available.value?Date.parse(available.value):0,
+        mandatoryAt:deadline.value?Date.parse(deadline.value):0,stopped:stopped.checked};
+      if(command==='publish' && !confirm(t('نشر الإصدار والسياسة في قناة '+channel.selectedOptions[0].textContent+'؟','Publish this release and policy to '+channel.value+'?'))) return;
+      const result=await api(command,{...target(),policy,url:selected.url,versionCode:selected.versionCode,
+        expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:legacy.checked});
+      if(command==='prepare')draft=result;
+      else {published=result;current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result)}
+      report(command==='prepare'?t('حُفظت المسودة.','Draft saved.'):t('نُشر سجل الإصدار. التطبيق يحتاج دعم v2 لتطبيق هذه السياسة.','Release record published. Clients need v2 support for this policy.'));
+    });
+  }
+  const save=action(t('حفظ المسودة','Save draft'),()=>write('prepare'));
+  const publish=action(t('اعتماد ونشر الإصدار','Approve and publish'),()=>write('publish'),true);
+  const apkRow=wrap(t('ملف APK موقّع من إصدار معتمد','Signed APK from a verified release'),file);
+  const ghRow=wrap(t('ملفات GitHub','GitHub assets'),assets);
+  const legacyRow=wrap(t('نشر اختيارياً أيضًا لتطبيق Android الحالي','Also publish an optional update to the current Android client'),legacy);
+  function platformChanged(){
+    mode.replaceChildren();
+    for(const [key,label] of [['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')],
+      ['deadline',t('اختياري ثم إجباري','Optional until deadline')],['scheduled',t('مجدول','Scheduled')],
+      ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])])option(mode,key,label);
+    assets.replaceChildren();file.value='';legacy.checked=false;
+    apkRow.hidden=ghRow.hidden=platform.value==='web';
+    legacyRow.hidden=channel.value!=='production'||platform.value!=='android';
+    discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
+    void load();
+  }
+  app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
+  platform.onchange=channel.onchange=platformChanged;
+  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,apkRow,metadata,
+    wrap(t('سياسة التحديث','Update policy'),mode),wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),
+    wrap(t('موعد الإتاحة','Available from'),available),wrap(t('موعد الإلزام','Required from'),deadline),
+    wrap(t('إيقاف التوزيع','Stop distribution'),stopped),wrap(t('ملاحظات الإصدار','Release notes'),notes),legacyRow,save,publish,notify,status);
+  app.onchange();
+  return panel;
+}

@@ -2,6 +2,103 @@ rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
   function owner() { return request.auth != null && request.auth.uid == 'bnPCGBPKIcT0zbMlOcd6Z6ttGr22'; }
+  // SIMPLE v2 is additive. Existing v1 release and device rules stay in place.
+  function simpleReleaseShape(id, state) {
+    let d = request.resource.data;
+    return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
+      && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
+      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3']
+      && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
+      && d.state == state && d.revision is int && d.revision > 0
+      && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
+      && d.versionName is string && d.versionName.size() > 0 && d.versionName.size() <= 50
+      && d.minimumVersion is int && d.minimumVersion >= 0 && d.minimumVersion <= d.versionCode
+      && d.mode in ['optional','required','deadline','scheduled','silent']
+      && d.availableAt is int && d.availableAt >= 0 && d.mandatoryAt is int && d.mandatoryAt >= 0
+      && (d.mode != 'scheduled' || d.availableAt > 0)
+      && (d.mode != 'deadline' || d.mandatoryAt > d.availableAt)
+      && d.stopped is bool && d.notes is string && d.notes.size() <= 2000 && d.updatedAt == request.time
+      && (
+        (d.platform == 'android' && d.mode != 'silent'
+          && d.projectId == 'sona3' && d.versionCode == 62007 && d.versionName == '6.2.6'
+          && d.url == 'https://github.com/drkarimelshenawy/Sona3/releases/download/v6.2.6-vc62007/Sona3-6.2.6-vc62007-signed.apk'
+          && d.size == 4354089
+          && d.sha256 == '524ff2aa2c5750e9b597bdd40e14ccefcbb41ed88d9ba1f185414f0d5c3f0217'
+          && d.signerSha256 == 'e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511')
+        || (d.platform == 'web' && d.sha256 == '' && d.signerSha256 == '' && d.size == 0
+          && ((d.projectId == 'sona3' && d.url == 'https://sona3.pages.dev/version.json')
+            || (d.projectId == 'altabloh' && d.url == 'https://al-tabloh.web.app/version.json')))
+      );
+  }
+  match /simpleReleases/{id} {
+    allow get: if owner() || (resource.data.state == 'published' && resource.data.channel == 'production');
+    allow list: if owner();
+    allow create: if owner() && simpleReleaseShape(id,'published') && request.resource.data.revision == 1;
+    allow update: if owner() && simpleReleaseShape(id,'published')
+      && request.resource.data.revision == resource.data.revision + 1
+      && request.resource.data.versionCode >= resource.data.versionCode;
+  }
+  match /simpleReleaseDrafts/{id} {
+    allow read: if owner();
+    allow create: if owner() && simpleReleaseShape(id,'prepared') && request.resource.data.revision == 1;
+    allow update: if owner() && simpleReleaseShape(id,'prepared')
+      && request.resource.data.revision == resource.data.revision + 1;
+  }
+  match /simpleDeviceAliases/{project}/items/{id} {
+    allow read: if owner() && project in ['exmore','altabloh','sona3'];
+    allow create,update: if owner() && project in ['exmore','altabloh','sona3']
+      && id.matches('(registered|installation|subscription|paired|administrative):[A-Za-z0-9_-]{1,128}')
+      && request.resource.data.keys().hasOnly(['name','updatedAt'])
+      && request.resource.data.name is string && request.resource.data.name.size() > 0
+      && request.resource.data.name.size() <= 60 && request.resource.data.updatedAt == request.time;
+  }
+  match /simpleOperations/{id} {
+    function validOperationId() { return id.matches('[a-f0-9-]{36}'); }
+    function validJob(d) {
+      return (d.jobCollection == 'operationsNotifications'
+        && d.platform == 'android' && d.target == 'test' && d.projectId in ['exmore','altabloh']
+        && getAfter(/databases/$(database)/documents/operationsNotifications/$(id)).data.appId == d.projectId)
+        || (d.jobCollection == 'webPushJobs' && (
+          (d.projectId == 'altabloh' && d.platform == 'web'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.uid == d.target)
+          || (d.projectId == 'sona3' && d.platform in ['android','web']
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation == d.target
+            && get(/databases/$(database)/documents/sona3Installations/$(d.target)).data.platform == d.platform)
+        ));
+    }
+    allow read: if owner();
+    allow create: if owner() && validOperationId()
+      && request.resource.data.keys().hasOnly(['projectId','platform','target','jobCollection','phase','commit','createdAt','updatedAt'])
+      && request.resource.data.phase == 'queued' && request.resource.data.commit == ''
+      && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+      && request.resource.data.target.matches('[A-Za-z0-9_-]{1,128}')
+      && getAfter(/databases/$(database)/documents/simpleOperationLocks/notification).data.operationId == id
+      && validJob(request.resource.data);
+    allow update: if owner() && request.resource.data.updatedAt == request.time
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase','commit','updatedAt'])
+      && ((resource.data.phase == 'queued' && request.resource.data.phase == 'dispatching' && request.resource.data.commit == '')
+        || (resource.data.phase == 'dispatching' &&
+          ((request.resource.data.phase in ['uncertain','queued'] && request.resource.data.commit == '')
+            || (request.resource.data.phase == 'dispatched' && request.resource.data.commit.matches('[a-f0-9]{40}')))));
+  }
+  match /simpleOperationLocks/notification {
+    function lastFinished() {
+      let id = resource.data.operationId;
+      let op = get(/databases/$(database)/documents/simpleOperations/$(id)).data;
+      return (op.jobCollection == 'webPushJobs'
+         && get(/databases/$(database)/documents/webPushJobs/$(id)).data.status in ['accepted_by_fcm','unknown_or_failed','cancelled'])
+        || (op.jobCollection == 'operationsNotifications'
+         && get(/databases/$(database)/documents/operationsNotifications/$(id)).data.status in ['accepted_by_fcm','unknown_or_failed','cancelled']);
+    }
+    function validLock() {
+      let id = request.resource.data.operationId;
+      return request.resource.data.keys().hasOnly(['operationId']) && id.matches('[a-f0-9-]{36}')
+        && getAfter(/databases/$(database)/documents/simpleOperations/$(id)).data.phase == 'queued';
+    }
+    allow read: if owner();
+    allow create: if owner() && validLock();
+    allow update: if owner() && lastFinished() && validLock();
+  }
   match /apps/{id} { allow read, write: if owner(); }
   match /releaseDrafts/{id} {
    allow read: if owner();

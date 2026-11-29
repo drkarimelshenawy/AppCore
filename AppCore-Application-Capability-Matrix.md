@@ -1,11 +1,9 @@
-# Capability matrix — verified source paths, not a live service audit
+# AppCore application capabilities
 
-| Project | Android | Web | Test notification | Release control | Remote Config | Guardian |
-| --- | --- | --- | --- | --- | --- | --- |
-| ExMore | existing | unavailable | test topic queue | optional draft | revisioned draft | shared health |
-| AlTabloh | existing | existing | Android test topic; Web single subscription | Android optional draft | revisioned draft | shared health |
-| Sona3 | existing | existing | single installation on either platform | Android optional record with SHA-256 | pilot-only publication | existing Supabase guardian |
+| App | Supported AppCore targets | Notifications | Releases and policy | Client work |
+|---|---|---|---|---|
+| ExMore | Android | Existing test topic; individual/device or version targeting not validated | Existing optional v1 path. V2 APK needs approved artifact and signer evidence. | Adopt v2 Android policy, consent and receipt reporting. |
+| ع التابلوه | Android and Web | Android test topic; one opted-in Web subscription | Existing optional v1 Android path. V2 Android signer evidence and valid Web marker required. | Adopt v2 Android flow; publish Web marker, safe refresh and receipt reporting. |
+| صُنّاع الحياة | Android and Web | One supported opted-in installation on Android/Web | Sona3 6.2.6 Android verified through Pilot flow; Web marker still required. | Adopt v2 policy and receipt reporting; publish Web marker and safe refresh. |
 
-A row describes code available on the official branch. It does not prove current device adoption, a total installation count or provider uptime. General broadcast, APK extraction, Web refresh v2, owner device names and delivery receipts are not operational. The dashboard must never infer an unsupported capability from the existence of an app record or enabled module.
-
-Phase 2: see [acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) for current implementation and unverified paths. Policy preview and device names are local only; no new production policy is active.
+The app selector respects configured modules and supported platforms. Test topic is a group of devices subscribed to that test topic, separate from single-device targeting. The new UI does not offer general broadcasts or undocumented audiences. Device lists combine bounded, source-specific samples. A display name never proves device ownership or merges identities.

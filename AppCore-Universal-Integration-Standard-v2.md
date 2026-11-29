@@ -1,15 +1,19 @@
-# Universal integration standard v2 (proposal)
+# AppCore Universal Integration Standard v2
 
-This contract is an additive target for future client work. Existing v1 `publicConfigs`, device and notification integrations continue unchanged. None of the v2 fields is evidence that a client implements it.
+Keep using v1 for public config, legacy releases, registrations and notifications until each app explicitly adopts v2. The v2 release path is Firestore `simpleReleases/{projectId}_{platform}_production`. An exact public get reads a published production record. Listing, Pilot and drafts are owner-only. Clients use the `exmore`, `altabloh` or `sona3` project identity. Platforms currently supported here are Android for ExMore and Android/Web for AlTabloh and Sona3.
 
-Every request identifies `protocolVersion: 2`, `projectId`, `platform` (`android`, `web`, or future `ios`), `applicationId`, `clientVersionCode` and a stable installation identifier scoped to that application. Public reads must validate project and platform against an allowlist. Owner mutations require server-validated Firebase authentication and a scoped role; hiding a UI control never grants authorization. Installation identifiers are opaque and must not contain personal data.
+A published release contains `schemaVersion: 2`, `projectId`, `platform`, `channel`, `revision`, `state: "published"`, `versionCode`, `versionName`, `url`, `size`, `sha256`, `signerSha256`, `notes`, `updatedAt`, and the following policy fields.
 
-Capability discovery is a per-project, per-platform document with `capability`, `state` (`operational`, `client-update-required`, `external-setup-required`, `disabled`, `unverified`), `verifiedAt`, `source` and `protocolVersion`. Unknown capabilities default to unavailable. Return the existing v1 response until the client explicitly negotiates v2; no new remote executable code.
+| Field | Meaning |
+|---|---|
+| `mode` | `optional`, `required`, `deadline`, `scheduled`, or Web-only `silent`. |
+| `availableAt` | Unix milliseconds. Zero means immediately available. A scheduled policy requires a date. |
+| `mandatoryAt` | Unix milliseconds. For `deadline`, it must follow availability. Set optional mode, zero minimum and clear the deadline to remove enforcement. |
+| `minimumVersion` | Integer code. Zero disables the minimum. A supported client below an active minimum can gate online services only. |
+| `stopped` | True suppresses the release, independent of other fields. |
 
-Operation lifecycle: `queued`, `requested`, `running`, `provider-accepted`, `delivered` (only with a client receipt), `opened` (only with a client receipt), `failed`, `unknown`. Use one immutable operation ID, owner confirmation, idempotency key and durable status. Retry only after querying the existing status. A GitHub workflow success cannot stand in for device delivery.
+A client accepts only a record for its exact project, platform and channel. It offers an update only to an older build. Unknown/unavailable policy and connectivity failures must preserve local access. `sdk/web/release-policy-v2.mjs` evaluates safe activation using client capability flags `required-update-v2`, `safe-web-activation-v2` and the live unsaved-work guard. A capability is declared by the client only after implementing the behavior. No v2 release may gate existing local data, export or restore.
 
-Updates: version, monotonic versionCode, platform, URL, SHA-256, signing certificate fingerprint (Android), size, notes, policy, availableAt, mandatoryAt and expiry. Validate all identifiers, signing continuity, HTTPS URL origin and integrity before publishing. Local data export and recovery remain accessible during maintenance and required updates. A Web client negotiates a separate refresh contract and preserves unsaved work. Analytics and diagnostics are aggregate, redacted and platform-scoped. Offline fallback uses last valid config until expiry, then safe local defaults.
+Android verifies the APK package, digest and approved signing identity before opening the platform installer. Web compares a fixed HTTPS `/version.json` marker with the published target and uses “تحديث سريع للتطبيق” for the safe activation. See [update engine](AppCore-Smart-Update-Engine-v2.md) for marker and client details.
 
-Client work remains required in ExMore, AlTabloh and Sona3 before v2 notification receipts, update telemetry, Web refresh or new capability states can be marked operational.
-
-Phase 2: see [acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) for current implementation and unverified paths. Policy preview and device names are local only; no new production policy is active.
+The owner notification receipt is durable and private. It separates queue state, dispatch, FCM acceptance and uncertain execution. FCM acceptance does not supply a delivery/open receipt. Applications must add their own scoped delivery/open acknowledgements before AppCore can report them.

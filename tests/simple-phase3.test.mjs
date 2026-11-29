@@ -1,0 +1,117 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as firebase from 'firebase/firestore';
+import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
+import {centralReleaseStore} from '../dashboard/central-release.mjs';
+import {centralNotifications} from '../dashboard/central-operations.mjs';
+import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from '../dashboard/release-sources.mjs';
+import {approvedApks} from '../dashboard/verified-apks.mjs';
+
+const ruleFile=fs.readFileSync('firestore.rules','utf8');
+const owner=ruleFile.match(/request.auth.uid == '([^']+)'/)[1];
+let environment, db, guest;
+before(async()=>{
+  environment=await initializeTestEnvironment({projectId:'demo-appcore',firestore:{rules:ruleFile}});
+  db=environment.authenticatedContext(owner).firestore();
+  guest=environment.authenticatedContext('visitor').firestore();
+  await environment.withSecurityRulesDisabled(async c=>{
+    const seed=c.firestore();
+    await firebase.setDoc(firebase.doc(seed,'apps','exmore'),{modules:['notifications']});
+  });
+});
+after(async()=>environment?.cleanup());
+const deps = () => ({...firebase,db,assertOwner:()=>()=>{}});
+const asset=approvedApks[0], policy={mode:'deadline',mandatoryAt:Date.now()+3600000,minimumVersion:62000,stopped:false};
+const input={app:'sona3',platform:'android',channel:'pilot',versionCode:asset.versionCode,url:asset.url,policy,confirm:true,expectedRevision:0};
+
+test('pilot draft → publish → read → stop, protects revision and public access',async()=>{
+  const service=centralReleaseStore({...deps(),publicOrigin:()=>false});
+  await service('prepare',input);
+  assert.equal(await service('read',input),null);
+  assert.equal((await service('readDraft',input)).state,'prepared');
+  await service('publish',input);
+  await assertFails(firebase.getDoc(firebase.doc(guest,'simpleReleases','sona3_android_pilot')));
+  await assertFails(firebase.setDoc(firebase.doc(guest,'simpleDeviceAliases','sona3','items','installation:example'),{name:'Fake',updatedAt:firebase.serverTimestamp()}));
+  assert.equal((await service('read',input)).mode,'deadline');
+  await assert.rejects(service('publish',input),/Revision conflict/);
+  await assert.rejects(service('publish',{...input,channel:'production'}),/not permitted/);
+  await service('publish',{...input,expectedRevision:1,policy:{mode:'optional',minimumVersion:0,stopped:true}});
+  assert.equal((await service('read',input)).stopped,true);
+  const legitimate=(await firebase.getDoc(firebase.doc(db,'simpleReleases','sona3_android_pilot'))).data();
+  await assertFails(firebase.setDoc(firebase.doc(db,'simpleReleases','sona3_android_pilot'),{...legitimate,revision:3,sha256:'a'.repeat(64),updatedAt:firebase.serverTimestamp()}));
+});
+
+test('Web publication checks the exact deployed version again',async()=>{
+  let code=17;
+  const service=centralReleaseStore({...deps(),publicOrigin:()=>false,webVerifier:async()=>({versionCode:code,versionName:'1.7',url:'https://sona3.pages.dev/version.json'})});
+  const web={...input,platform:'web',versionCode:17,policy:{mode:'silent',minimumVersion:0,stopped:false}};
+  await service('prepare',web);
+  code=18;
+  await assert.rejects(service('publish',web),/version changed/);
+  code=17;
+  assert.equal((await service('publish',web)).mode,'silent');
+});
+
+test('request and receipt survive concurrency and unknown dispatch without any real send',async()=>{
+  let calls=0;
+  const service=centralNotifications({...deps(),dispatch:async()=>{calls++;throw Error('reply lost')}});
+  const notice={app:'exmore',platform:'android',target:'test',confirm:true,title:'Fixture',body:'Emulator only'};
+  const ids=await Promise.all([service.submit(notice),service.submit(notice)]);
+  assert.equal(ids[0],ids[1]);assert.equal(calls,1);
+  await assert.rejects(service.submit({...notice,body:'Different'}),/pending/);
+  const reopened=centralNotifications({...deps(),dispatch:async()=>{calls++;return 'a'.repeat(40)}});
+  assert.equal((await reopened.list())[0].phase,'uncertain');
+  await reopened.run(ids[0]);assert.equal(calls,1);
+  await reopened.cancel(ids[0]);
+  assert.equal((await reopened.list())[0].providerStatus,'cancelled');
+  const next=await reopened.submit({...notice,body:'New'});
+  assert.notEqual(next,ids[0]);assert.equal(calls,2);
+  await assertFails(firebase.getDoc(firebase.doc(guest,'simpleOperations',next)));
+});
+
+test('signed release discovery rejects other hosts and marker rejects HTML fallback',async()=>{
+  const candidates=await discoverReleases('sona3',async()=>new Response(JSON.stringify([{tag_name:asset.tag,assets:[
+    {name:asset.url.split('/').at(-1),state:'uploaded',browser_download_url:asset.url,size:asset.size,digest:'sha256:'+asset.sha256},
+    {name:'spoof.apk',state:'uploaded',browser_download_url:'https://example.com/spoof.apk'}
+  ]}])));
+  assert.equal(candidates.length,1);
+  assert.equal(matchAttestation(candidates[0],approvedApks),asset);
+  await assert.rejects(verifyWebMarker('sona3',async()=>new Response('<html/>',{headers:{'Content-Type':'text/html'}})));
+  assert.equal((await verifyWebMarker('sona3',async()=>Response.json({schemaVersion:2,projectId:'sona3',platform:'web',versionCode:7,versionName:'1.7'}))).versionCode,7);
+});
+
+test('file matcher accepts the independently checked release and rejects tampering',{skip:!process.env.APPCORE_SIGNED_APK},async()=>{
+  const bytes=fs.readFileSync(process.env.APPCORE_SIGNED_APK);
+  assert.equal(await inspectSelectedApk(new File([bytes],'signed.apk'),approvedApks),asset);
+  bytes[bytes.length-70]^=1;
+  await assert.rejects(inspectSelectedApk(new File([bytes],'signed.apk'),approvedApks),/does not match/);
+});
+
+test('confirmed busy response allows resume of the same operation only',async()=>{
+  let calls=0;
+  const service=centralNotifications({...deps(),dispatch:async()=>{
+    calls++;
+    if(calls===1)throw Object.assign(Error('busy before write'),{safeToRetry:true});
+    return 'b'.repeat(40);
+  }});
+  const current=(await service.list())[0];
+  await service.cancel(current.id);
+  const id=await service.submit({app:'exmore',platform:'android',target:'test',confirm:true,title:'Busy fixture',body:'Resume test'});
+  assert.equal((await service.list())[0].phase,'queued');
+  await Promise.all([service.run(id),service.run(id)]);
+  assert.equal(calls,2);
+  assert.equal((await service.list())[0].phase,'dispatched');
+});
+
+test('v2 clients fail open for local access and honor the Web activation capability',async()=>{
+  const {resolveReleasePolicy}=await import('../sdk/web/release-policy-v2.mjs');
+  const f={};
+  for(const [k,v] of Object.entries({schemaVersion:2,projectId:'sona3',platform:'web',channel:'production',state:'published',
+    versionCode:7,versionName:'1.7',mode:'silent',minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false}))
+    f[k]=typeof v==='string'?{stringValue:v}:typeof v==='number'?{integerValue:String(v)}:{booleanValue:v};
+  const fetchImpl=async()=>Response.json({fields:f});
+  assert.equal((await resolveReleasePolicy('sona3','web',6,{fetchImpl})).state,'client-update-required');
+  assert.equal((await resolveReleasePolicy('sona3','web',6,{fetchImpl,capabilities:['safe-web-activation-v2']})).state,'activate-web');
+  assert.deepEqual(await resolveReleasePolicy('sona3','web',6,{fetchImpl:async()=>{throw Error('offline')}}),{state:'unavailable',localAccess:true});
+});

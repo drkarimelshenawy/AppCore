@@ -1,17 +1,20 @@
-# AppCore SIMPLE — handover
+# AppCore SIMPLE handover
 
-Base: `feat/appcore-command-center` at `038c3e6145ff5492bca95fb061a6599e1f64d61a` (30 November 2026). Work is isolated on `feat/appcore-simple`. The existing production site and app repositories are untouched.
+Development is on `feat/appcore-simple`, [PR #2](https://github.com/drkarimelshenawy/AppCore/pull/2). The official branch and live Hosting were not modified. No new app build, paid plan, production policy or real push send was performed.
 
-## Implemented in this branch
+The release manager connects GitHub discovery and local APK selection to reviewed APK metadata and revisioned Firestore storage. Sona3 6.2.6 (62007) was independently checked with Android tools and matched its official published checksum and certificate report. The approved SHA-256 and signer are stored in the code and checked by the new Firestore rules. AppCore requires new reviewed metadata for subsequent APKs and a published GitHub artifact before it can distribute them. ExMore/AlTabloh Android signer and supported release evidence are still needed.
 
-Six daily navigation destinations and a separate Advanced Tools route share existing Firestore owner APIs. Notifications use the existing test-topic or single-device queues and the operation bridge, show an explicit audience preview, request an owner confirmation and retain the operation receipt locally for later status checks. A successful workflow is labelled as provider execution, never as delivery. Settings use existing revisioned Remote Config drafts and publication; Sona3 remains pilot-only. App cards show one project with its supported platforms. Follow-up reuses health and guardian components. Existing technical panels remain accessible from Advanced Tools.
+The notification history survives page reload and reports the provider's job state. A lost reply prevents silent re-dispatch. A request that reached the gateway's explicit before-write busy response can be resumed with the same identifier. Historical non-notification workflows still use their existing bridge. The directory keeps legacy, administrative, installation and Web subscription identities separate and saves owner aliases in Firestore.
 
-## Limitations and acceptance evidence
+## Local visual review
 
-No APK parser, signature trust registry, binary distribution, scheduled/mandatory update policy engine, Web refresh client, general broadcast path, account-wide device totals or new-app onboarding verifier is implemented. Those options are described but not offered as operational controls. The existing owner-only release draft path records optional Android releases; it is not proof of APK distribution. Device lists are bounded samples. No production notification, forced update or production deployment is part of this branch. The Sona3 guardian and its existing schedule are unchanged. Firebase and Worker production code is unchanged.
+Use a checkout of this branch on a desktop with JDK 21 and Node.js 22. Install the same test dependencies as the branch workflow. The following opens Chromium against an emulator-backed dashboard with an isolated notification runner and no production login. Resume in the Playwright inspector to stop the review.
 
-Run focused validation with `node --check dashboard/app.js` and `node --test tests/final-operations.test.mjs tests/sona3-metrics.test.mjs`. Isolated Chromium fixture passed at 1440×900 and 360×800 after fixing sign-out settings rendering. Real owner sign-in, end-to-end test push, mobile device use and preview hosting still require verification. Do not merge until those checks and the remaining operational requirements are met.
+```sh
+npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4 firebase-tools@14 playwright@1.51.1
+npx playwright install chromium
+curl -fsSL https://github.com/drkarimelshenawy/Sona3/releases/download/v6.2.6-vc62007/Sona3-6.2.6-vc62007-signed.apk -o /tmp/sona3-signed.apk
+APPCORE_VISUAL_REVIEW=1 APPCORE_SIGNED_APK=/tmp/sona3-signed.apk npx firebase emulators:exec --only firestore --project demo-appcore 'node tests/dashboard-browser.mjs'
+```
 
-Rollback: close the PR or revert the SIMPLE commit on the feature branch. The official branch and current Hosting release remain unchanged.
-
-Phase 2: see [acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) for current implementation and unverified paths. Policy preview and device names are local only; no new production policy is active.
+[Acceptance matrix](AppCore-SIMPLE-Phase2-Acceptance.md) · [Owner guide](AppCore-SIMPLE-User-Guide-AR.md) · [v2 contract](AppCore-Universal-Integration-Standard-v2.md)
