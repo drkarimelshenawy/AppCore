@@ -2,6 +2,7 @@ import {canonicalProjectId} from './identity.mjs';
 import {validatePolicy} from './update-policy-v2.mjs';
 import {releaseSources, verifyWebMarker} from './release-sources.mjs';
 import {approvedApks} from './verified-apks.mjs';
+import {apkKey,candidateFromRecord} from './apk-trust.mjs';
 
 export function releaseKey(app, platform, channel) {
   const project = canonicalProjectId(app);
@@ -29,6 +30,13 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
     let candidate;
     if (platform === 'android') {
       candidate = approvedApks.find(a => a.projectId === projectId && a.url === input.url && a.versionCode === input.versionCode);
+      if (!candidate && input.sha256) {
+        const snap=await getDoc(doc(db,'simpleApkAttestations',apkKey(projectId,input.sha256)));
+        if(snap.exists()) {
+          const verified=candidateFromRecord(projectId,input.sha256,snap.data());
+          if(verified.url===input.url&&verified.versionCode===input.versionCode)candidate=verified;
+        }
+      }
     } else {
       candidate = await webVerifier(projectId);
       if (candidate.versionCode !== input.versionCode) throw Error('Web version changed; verify again');

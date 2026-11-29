@@ -2,7 +2,7 @@ import {canonicalProjectId} from './identity.mjs';
 import {approvedApks} from './verified-apks.mjs';
 import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
 
-export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false}) {
+export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false,verification}) {
   const t = (ar,en) => english ? en : ar;
   const panel = card(t('مركز الإصدارات','Release manager'),t('اختر التطبيق والمنصة وقناة النشر.','Choose an application, platform and release channel.'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
@@ -27,7 +27,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
   let selected, candidates=[], published=null, draft=null, generation=0, busy=false;
   const target = () => ({app:app.value,platform:platform.value,channel:channel.value});
-  const pins = () => approvedApks.filter(a=>a.projectId===canonicalProjectId(app.value));
+  let dynamic=[];
+  const pins = () => [...approvedApks,...dynamic].filter(a=>a.projectId===canonicalProjectId(app.value));
   const option = (s,value,label) => {const node=el('option',label);node.value=value;s.append(node)};
   const report = message => {status.textContent=message};
   function display(value) {
@@ -52,7 +53,11 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
       const localDate = ms => {if (!ms) return '';const d=new Date(ms);return new Date(ms-d.getTimezoneOffset()*60000).toISOString().slice(0,16)};
       available.value=localDate(saved?.availableAt);deadline.value=localDate(saved?.mandatoryAt);
       stopped.checked=saved?.stopped===true;notes.value=saved?.notes||'';
-      if (scope.platform==='android' && saved) display(pins().find(a=>a.url===saved.url && a.versionCode===saved.versionCode));
+      if (scope.platform==='android' && saved) {
+        let value=pins().find(a=>a.url===saved.url && a.versionCode===saved.versionCode);
+        if(!value&&saved.sha256&&verification){const result=await verification('read',scope.app,saved);value=result.record;}
+        if(request===generation)display(value);
+      }
     } catch {if(request===generation)report(t('تعذر قراءة القناة. تحقق من اتصال الحساب وقواعد الوصول.','Could not read this channel. Check authentication and access rules.'))}
   }
   async function run(fn) {
@@ -77,11 +82,29 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     for(const [i,c] of candidates.entries())option(assets,String(i),c.name+(matchAttestation(c,pins())?' ✓':t(' — بانتظار اعتماد التوقيع',' — signer verification pending')));
     report(candidates.length?t('اختر ملفًا بعلامة التحقق.','Choose a verified asset.'):t('لم يعثر GitHub على ملفات APK عامة.','GitHub returned no public APK assets.'));
   }));
-  assets.onchange=()=>{
-    report('');
-    display(assets.value===''?null:matchAttestation(candidates[Number(assets.value)],pins()));
-    if(assets.value!==''&&!selected)report(t('يتوقف اعتماد هذا الملف على التحقق من توقيعه ومحتواه.','This asset still needs signature and content verification.'));
-  };
+  const verify=action(t('فحص التوقيع تلقائيًا / متابعة','Verify signature / check result'),()=>run(async()=>{
+    const candidate=candidates[Number(assets.value)];
+    if(assets.value===''||!candidate||!verification)return;
+    let result=await verification('read',app.value,candidate);
+    if(!result.record&&['not-requested','queued'].includes(result.status)){
+      if(!confirm(t('فحص هذا الملف دون نشره؟','Verify this APK without publishing?')))return;
+      result=await verification('request',app.value,{...candidate,confirm:true});
+    }
+    if(result.record){dynamic.push(result.record);display(result.record);report(t('تم فحص التوقيع والملف بنجاح.','Signature and APK verified.'));}
+    else report(t('حالة الفحص: ','Verification: ')+result.status+t(' — تابع النتيجة من نفس الزر.',' — check again using this button.'));
+  }));
+  assets.onchange=()=>run(async()=>{
+    report('');display(null);
+    if(assets.value==='')return;
+    const candidate=candidates[Number(assets.value)];
+    let match=matchAttestation(candidate,pins());
+    if(!match&&verification&&/^sha256:[a-f0-9]{64}$/.test(candidate.digest||'')){
+      const result=await verification('read',app.value,candidate);match=result.record;
+      if(match)dynamic.push(match);
+    }
+    display(match);
+    if(!match)report(t('اضغط فحص التوقيع قبل النشر.','Verify the signature before publishing.'));
+  });
   file.onchange=()=>run(async()=>{display(null);display(await inspectSelectedApk(file.files[0],pins()));report(t('الملف مطابق للإصدار الموقّع المعتمد.','File matches the verified signed release.'))});
   function write(command){
     return run(async()=>{
@@ -90,7 +113,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
         mandatoryAt:deadline.value?Date.parse(deadline.value):0,stopped:stopped.checked};
       if(command==='publish' && !confirm(t('نشر الإصدار والسياسة في قناة '+channel.selectedOptions[0].textContent+'؟','Publish this release and policy to '+channel.value+'?'))) return;
       const result=await api(command,{...target(),policy,url:selected.url,versionCode:selected.versionCode,
-        expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:legacy.checked});
+        sha256:selected.sha256,expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:legacy.checked});
       if(command==='prepare')draft=result;
       else {published=result;current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result)}
       report(command==='prepare'?t('حُفظت المسودة.','Draft saved.'):t('نُشر سجل الإصدار. التطبيق يحتاج دعم v2 لتطبيق هذه السياسة.','Release record published. Clients need v2 support for this policy.'));
@@ -107,14 +130,14 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
       ['deadline',t('اختياري ثم إجباري','Optional until deadline')],['scheduled',t('مجدول','Scheduled')],
       ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])])option(mode,key,label);
     assets.replaceChildren();file.value='';legacy.checked=false;
-    apkRow.hidden=ghRow.hidden=platform.value==='web';
+    apkRow.hidden=ghRow.hidden=verify.hidden=platform.value==='web';
     legacyRow.hidden=channel.value!=='production'||platform.value!=='android';
     discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
     void load();
   }
   app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
-  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,apkRow,metadata,
+  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,metadata,
     wrap(t('سياسة التحديث','Update policy'),mode),wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),
     wrap(t('موعد الإتاحة','Available from'),available),wrap(t('موعد الإلزام','Required from'),deadline),
     wrap(t('إيقاف التوزيع','Stop distribution'),stopped),wrap(t('ملاحظات الإصدار','Release notes'),notes),legacyRow,save,publish,notify,status);

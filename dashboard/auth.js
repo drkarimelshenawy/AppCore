@@ -1,3 +1,4 @@
+import {apkKey,validAsset,candidateFromRecord} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
 import {centralNotifications} from './central-operations.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
@@ -607,6 +608,25 @@ function requireSimpleOwner(){
 }
 window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
  publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreApkVerification=async(action,app,candidate)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),sha=candidate.sha256||String(candidate.digest||'').replace(/^sha256:/,'');
+ const key=apkKey(project,sha),ref=doc(db,'simpleApkRequests',key);
+ const trusted=await getDoc(doc(db,'simpleApkAttestations',key));check();
+ if(trusted.exists())return {record:candidateFromRecord(project,sha,trusted.data()),status:'verified'};
+ if(action==='read'){
+  const request=await getDoc(ref);check();return {status:request.data()?.status||'not-requested'};
+ }
+ if(action!=='request'||candidate.confirm!==true||!validAsset(project,candidate.url,candidate.size,sha))throw Error('Invalid APK request');
+ const created=await runTransaction(db,async tx=>{
+  const prior=await tx.get(ref);check();
+  if(prior.exists())return prior.data().status==='queued';
+  tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp()});return true;
+ });
+ if(!created)return {status:'queued-or-processed'};
+ // The verifier is read-only with respect to releases; a repeat check is safe.
+ try{await window.appcoreDispatchOperation('verifyapk',key);return {status:'requested'};}
+ catch(error){return {status:error.safeToRetry?'busy':'unconfirmed'};}
+};
 window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
  assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});
 window.appcoreSimpleAliases=async(app,key,name)=>{

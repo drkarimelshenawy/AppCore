@@ -193,7 +193,7 @@ function simpleUpdates(){
   if(!placeholder.isConnected)return;
   placeholder.replaceWith(releaseManager({el,card,action,select:simpleSelect,scopeApp,english,
    apps:apps.filter(a=>permitted(a,'releases')&&simpleOptions(a).length).map(a=>({...a,platforms:simpleOptions(a)})),
-   api:(...a)=>window.appcoreSimpleRelease(...a),
+   api:(...a)=>window.appcoreSimpleRelease(...a),verification:(...a)=>window.appcoreApkVerification(...a),
    onNotify:(id,release)=>{
     scopeApp=id;
     updateNotice={title:'إصدار جديد '+release.versionName,body:release.notes.slice(0,400)||'تم نشر إصدار جديد.'};
