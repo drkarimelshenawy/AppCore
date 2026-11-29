@@ -31,6 +31,10 @@ jobs:
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: node scripts/sona3-seed-pilot-config.mjs
+      - name: Exercise isolated maintenance and service notice then restore
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/sona3-verify-remote-pilot.mjs
   web-preview:
     if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/sona3-phase02-pilot' && contains(github.event.head_commit.message, '[approved-sona3-pilot]')
     runs-on: ubuntu-latest
@@ -40,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/Sona3
-          ref: ed2521766f35baf95cf5bc8bdacff7f539078d55
+          ref: 14a02cb7853f7541088288e1f1cae166cb2100ea
           path: sona3-source
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -75,8 +79,8 @@ jobs:
           const r=JSON.parse(await fs.readFile(process.env.RUNNER_TEMP+'/sona3-web-result.json','utf8'));
           const url=JSON.stringify(r.result??{}).match(/https:\/\/appcore-2026--sona3-web-pilot-[a-z0-9]+\.web\.app/)?.[0];
           if(r.status!=='success'||!url)throw Error('Separate preview URL not confirmed');
-          const [home,config,core,original,dashboard]=await Promise.all([url+'/',url+'/config/appcore-push.mjs',url+'/shared/appcore.js','https://sona3.pages.dev/','https://appcore-2026.web.app/'].map(u=>fetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)})));
-          if(![home,config,core,original,dashboard].every(x=>x.ok)||!home.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")||!(await config.text()).includes('d8b866e0aae3068f4f2ad0')||!(await core.text()).includes('6.2.2-dev'))throw Error('Preview assets or security headers not verified');
+          const [home,config,core,original,dashboard,refresh,sw]=await Promise.all([url+'/',url+'/config/appcore-push.mjs',url+'/shared/appcore.js','https://sona3.pages.dev/','https://appcore-2026.web.app/',url+'/developer-center/pilot-refresh.html',url+'/service-worker.js'].map(u=>fetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)})));
+          if(![home,config,core,original,dashboard,refresh,sw].every(x=>x.ok)||!home.headers.get('content-security-policy')?.includes("frame-ancestors 'none'")||!(await config.text()).includes('d8b866e0aae3068f4f2ad0')||!(await core.text()).includes('6.2.3-dev')||!(await refresh.text()).includes('SKIP_WAITING')||!(await sw.text()).includes('sona3-v623-20261129-pilot-refresh'))throw Error('Preview assets or security headers not verified');
           console.log('Verified Sona3 Web Pilot:',url);
           await fs.appendFile(process.env.GITHUB_STEP_SUMMARY,'Verified separate Web Pilot: '+url+'\nOriginal Sona3 and AppCore reachable.\n');
           JS
