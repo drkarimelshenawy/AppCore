@@ -415,6 +415,79 @@ service cloud.firestore {
    allow read: if owner() && id in ['exmore','altabloh'];
    allow write: if false; // trusted IAM batch import only
   }
+  function verifiedApk(d) {
+    let key = d.projectId + '_' + d.sha256;
+    let a = get(/databases/$(database)/documents/simpleApkAttestations/$(key)).data;
+    return d.sha256.matches('[a-f0-9]{64}') && a.verification == 'verified'
+      && a.projectId == d.projectId && a.applicationId == (d.projectId == 'exmore' ? 'com.exmore.app' : d.projectId == 'altabloh' ? 'com.altabloh.app' : 'com.sona3.app') && a.sha256 == d.sha256 && a.signerSha256 == d.signerSha256
+      && a.url == d.url && a.size == d.size && a.versionCode == d.versionCode && a.versionName == d.versionName;
+  }
+  match /simpleApkAttestations/{id} {
+    allow get: if owner();
+    allow list, write: if false;
+  }
+  match /simpleApkTrust/{id} { allow read: if owner(); allow write: if false; }
+  match /simpleApkRequests/{id} {
+    allow get: if owner();
+    allow list: if owner() && request.query.limit <= 50;
+    allow create: if owner() && request.resource.data.keys().hasOnly(['projectId','url','size','sha256','status','createdAt','releaseId','assetId'])
+      && request.resource.data.projectId in ['exmore','altabloh','sona3']
+      && request.resource.data.sha256.matches('[a-f0-9]{64}')
+      && id == request.resource.data.projectId + '_' + request.resource.data.sha256
+      && request.resource.data.url is string && request.resource.data.url.size() <= 400
+      && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 104857600
+      && request.resource.data.status == 'queued' && request.resource.data.createdAt == request.time
+      && ((!request.resource.data.keys().hasAny(['releaseId','assetId'])) || (request.resource.data.releaseId is int && request.resource.data.releaseId > 0 && request.resource.data.assetId is int && request.resource.data.assetId > 0
+        && request.resource.data.url == 'https://github.com/drkarimelshenawy/AppCore/releases/download/appcore-' + request.resource.data.projectId + '-' + request.resource.data.sha256 + '/signed.apk'));
+    allow update, delete: if false;
+  }
+  function simpleReleaseShape(id, state) {
+    let d = request.resource.data;
+    return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
+      && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
+      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3']
+      && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
+      && d.state == state && d.revision is int && d.revision > 0
+      && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
+      && d.versionName is string && d.versionName.size() > 0 && d.versionName.size() <= 50
+      && d.minimumVersion is int && d.minimumVersion >= 0 && d.minimumVersion <= d.versionCode
+      && d.mode in ['optional','required','deadline','scheduled','silent']
+      && d.availableAt is int && d.availableAt >= 0 && d.mandatoryAt is int && d.mandatoryAt >= 0
+      && (d.mode != 'scheduled' || d.availableAt > 0)
+      && (d.mode != 'deadline' || d.mandatoryAt > d.availableAt)
+      && d.stopped is bool && d.notes is string && d.notes.size() <= 2000 && d.updatedAt == request.time
+      && d.get('titleAr','') is string && d.get('titleAr','').size() <= 100
+      && d.get('titleEn','') is string && d.get('titleEn','').size() <= 100
+      && d.get('messageAr','') is string && d.get('messageAr','').size() <= 500
+      && d.get('messageEn','') is string && d.get('messageEn','').size() <= 500
+      && d.get('notesEn','') is string && d.get('notesEn','').size() <= 2000
+      && (
+        (d.platform == 'android' && d.mode != 'silent'
+          && ((d.projectId == 'sona3' && d.versionCode == 62007 && d.versionName == '6.2.6'
+          && d.url == 'https://github.com/drkarimelshenawy/Sona3/releases/download/v6.2.6-vc62007/Sona3-6.2.6-vc62007-signed.apk'
+          && d.size == 4354089
+          && d.sha256 == '524ff2aa2c5750e9b597bdd40e14ccefcbb41ed88d9ba1f185414f0d5c3f0217'
+          && d.signerSha256 == 'e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511') || verifiedApk(d)))
+        || (d.platform == 'web' && d.sha256 == '' && d.signerSha256 == '' && d.size == 0
+          && ((d.projectId == 'sona3' && d.url == 'https://sona3.pages.dev/version.json')
+            || (d.projectId == 'altabloh' && d.url == 'https://al-tabloh.web.app/version.json')))
+      );
+  }
+  match /simpleReleases/{id} {
+    allow get: if owner() || (id in ['exmore_android_production','altabloh_android_production','altabloh_web_production','sona3_android_production','sona3_web_production'] && (!exists(/databases/$(database)/documents/simpleReleases/$(id)) || (resource.data.state == 'published' && resource.data.channel == 'production')));
+    allow list: if owner();
+    allow create: if owner() && simpleReleaseShape(id,'published') && request.resource.data.revision == 1;
+    allow update: if owner() && simpleReleaseShape(id,'published')
+      && request.resource.data.revision == resource.data.revision + 1
+      && request.resource.data.versionCode >= resource.data.versionCode
+      && (request.resource.data.platform != 'android' || request.resource.data.versionCode > resource.data.versionCode || request.resource.data.sha256 == resource.data.sha256);
+  }
+  match /simpleReleaseDrafts/{id} {
+    allow read: if owner();
+    allow create: if owner() && simpleReleaseShape(id,'prepared') && request.resource.data.revision == 1;
+    allow update: if owner() && simpleReleaseShape(id,'prepared')
+      && request.resource.data.revision == resource.data.revision + 1;
+  }
   match /{document=**} { allow read, write: if false; }
  }
 }
