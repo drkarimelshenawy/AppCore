@@ -1,0 +1,16 @@
+name: Dashboard UI correction acceptance
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['tests/dashboard-verification-flow.test.mjs','.github/workflows/dashboard-verification-flow.yml']
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/dashboard-verification-flow.test.mjs
