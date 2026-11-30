@@ -106,6 +106,12 @@ async function run(width,height){
   await page.getByText('ملغى',{exact:false}).waitFor();
  }
  await go('settings');await page.getByRole('button',{name:'تحميل الإعدادات'}).click();assert.equal(await page.getByLabel('البيئة').inputValue(),'pilot');
+ await page.getByLabel('وضع الصيانة').waitFor();
+ assert.equal(await page.getByRole('button',{name:'نشر الإعدادات'}).isDisabled(),true);
+ await page.getByRole('button',{name:'معاينة التغييرات'}).click();assert.equal(await page.getByRole('button',{name:'نشر الإعدادات'}).isEnabled(),true);
+ await page.getByLabel('وضع الصيانة').check();assert.equal(await page.getByRole('button',{name:'نشر الإعدادات'}).isDisabled(),true);
+ await page.getByRole('button',{name:'الأجهزة وأجهزتي',exact:true}).click();assert.equal(await page.getByRole('button',{name:'تحميل الإعدادات'}).count(),0);
+ await page.getByRole('button',{name:'التحكم عن بُعد',exact:true}).click();
  await go('updates');await page.getByRole('heading',{name:'مركز الإصدارات'}).waitFor();assert.match(await page.locator('main').innerText(),/اختياري/);
  assert.equal(await page.locator('.release-step').count(),4);
  assert.equal(await page.locator('.release-advanced').filter({has:page.getByText('خيارات متقدمة',{exact:true})}).evaluate(x=>x.open),false);
