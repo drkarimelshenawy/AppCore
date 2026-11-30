@@ -1,3 +1,4 @@
+import {ownerApkUpload} from './apk-upload.js';
 import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
 import {keepAliveAdmin,pulseStub,isSona3Preview} from './keepalive/gateway.js';
 export {KeepAlive};
@@ -31,6 +32,7 @@ export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
   if(path==='/api/admin/keepalive/sona3'||path==='/api/admin/keepalive/sona3/health')return keepAliveAdmin(request,env,readApp);
+  if(path==='/api/admin/apk-upload')return ownerApkUpload(request,env,readApp);
   if(path==='/api/admin/operations')return ownerDispatch(request,env,readApp);
   if(path==='/api/admin/operation-status')return ownerOperationStatus(request,env,readApp);
   if(path==='/api/admin/integrations')return ownerIntegrationStatus(request,env,readApp);

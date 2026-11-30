@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateRequest,validateResult} from '../scripts/releases/verify-request.mjs';
+import {apkKey,candidateFromRecord,validAsset} from '../dashboard/apk-trust.mjs';
+import {operationRequest} from '../server/operation-dispatch.js';
+const sha='a'.repeat(64),signer='b'.repeat(64),project='sona3',id=apkKey(project,sha);
+const row={projectId:project,sha256:sha,size:100,url:'https://github.com/drkarimelshenawy/Sona3/releases/download/v7/signed.apk',status:'queued'};
+const trust={applicationId:'com.sona3.app',signerSha256:signer};
+test('future signed APK request uses permanent identity',()=>{assert.equal(validateRequest(id,row,trust),trust);assert.throws(()=>validateRequest(id,row,{...trust,enabled:false}));assert.throws(()=>validateRequest(id,row,{...trust,applicationId:'other'}));});
+test('reject untrusted URL, path and digest',()=>{for(const url of ['https://example.org/a.apk',row.url+'/more.apk',row.url.replace('/v7/','/../')])assert.equal(validAsset(project,url,100,sha),false);assert.throws(()=>validateRequest(id,{...row,sha256:'c'.repeat(64)},trust));});
+test('attested result matches immutable asset',()=>{const result={...trust,versionCode:62008,versionName:'6.2.7',sha256:sha,size:100,verification:'verified'};const a=validateResult(row,result);assert.equal(candidateFromRecord(project,sha,a),a);assert.throws(()=>validateResult(row,{...result,size:101}));assert.throws(()=>candidateFromRecord(project,sha,{...a,verification:'queued'}));});
+test('gateway only accepts scoped verification identifier',()=>{assert.equal(operationRequest({operation:'verifyapk',notificationId:id,confirm:true}).notificationId,id);assert.throws(()=>operationRequest({operation:'verifyapk',notificationId:'../bad',confirm:true}));});

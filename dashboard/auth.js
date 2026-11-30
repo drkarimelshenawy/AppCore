@@ -1,10 +1,15 @@
+import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
+import {centralReleaseStore} from './central-release.mjs';
+import {broadcastPlatforms,supportsBroadcast} from './broadcast-contract.mjs';
+import {centralNotifications} from './central-operations.mjs';
+import {maintenanceOperations} from './maintenance-operations.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -14,12 +19,17 @@ const owner = "bnPCGBPKIcT0zbMlOcd6Z6ttGr22";
 let generation = 0;
 let ready = false;
 const allowedModules = new Set(['releases','notifications','analytics','crashes','remote','alerts','web','content','database']);
-window.appcoreCreateApp = async (id,name) => {
+window.appcoreCreateApp = async (id,name,setup={}) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
  if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || typeof name !== 'string' || !name.trim() || name.length>100) throw new Error('Invalid app');
  if (canonicalProjectId(id)!==id || ['exmore','altabloh','appcore'].includes(id)) throw new Error('Reserved project identity');
+ const requestedPlatforms=Array.isArray(setup.platforms)?[...new Set(setup.platforms)]:[];
+ const requestedModules=Array.isArray(setup.modules)?[...new Set(setup.modules)]:[];
+ const repository=String(setup.repository||'').trim(),requestedApplicationId=String(setup.applicationId||'').trim();
+ if(requestedPlatforms.some(p=>!['android','web','ios'].includes(p))||requestedModules.some(m=>!allowedModules.has(m))||
+  repository&&!/^[A-Za-z0-9._-]{1,100}$/.test(repository)||requestedApplicationId&&!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(requestedApplicationId))throw Error('Invalid requested setup');
  const ticket=generation;
- await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if((await tx.get(ref)).exists()) throw new Error('App already exists');tx.set(ref,{...identityMetadata(id),name:name.trim(),connected:false,modules:[],createdAt:serverTimestamp()});});
+ await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if((await tx.get(ref)).exists()) throw new Error('App already exists');tx.set(ref,{...identityMetadata(id),name:name.trim(),connected:false,modules:[],requestedPlatforms,requestedModules,repository,requestedApplicationId,createdAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
 };
 window.appcoreSaveModules = async (id, modules) => {
@@ -462,8 +472,8 @@ window.appcoreRegisteredDevices=async(id)=>{
  if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');
  const snap=await getDocs(query(collection(db,'registeredDevices',project,'items'),orderBy('lastSeen','desc'),limit(100)));
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const rows=snap.docs.map(d=>d.data());
- return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
+ const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+ return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({id:r.id,platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
 };
 
 window.appcoreWebPush=async(action,input={})=>{
@@ -495,13 +505,20 @@ window.appcoreSona3ProviderStatus=async()=>{
 };
 window.appcoreDiagnosticSnapshot=async(id)=>{const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');const snap=await getDocs(query(collection(db,'diagnosticSnapshots'),where(documentId(),'==',project),limit(1)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.empty?null:snap.docs[0].data()};
 
-window.appcoreDispatchOperation=async(operation,notificationId='')=>{
+window.appcoreDispatchOperation=async(operation,notificationId='',stableInvocation)=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const key='appcore:operation:'+operation+':'+notificationId;let invocation=sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
+ const key='appcore:operation:'+operation+':'+notificationId;let invocation=stableInvocation||sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':invocation},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
- if(!r.ok){let failure={};try{failure=await r.json()}catch{}throw Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب')}
+ if(!r.ok){
+  let failure={};try{failure=await r.json()}catch{}
+  const error=Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب');
+  // This gateway response occurs before the write to GitHub. Transport failures
+  // and unconfirmed writes deliberately never get this retry marker.
+  if(r.status===409&&failure.stage==='operation_busy_or_unavailable')error.safeToRetry=true;
+  throw error;
+ }
  const v=await r.json();
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
@@ -588,4 +605,109 @@ window.appcoreSonaInstallationPush=async(installation,notice,confirmed)=>{
  if(typeof title!=='string'||!title||title.length>80||typeof body!=='string'||!body||body.length>400)throw Error('Invalid notice');
  const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp()});
  return id;
+};
+
+function requireSimpleOwner(){
+ const user=auth.currentUser,ticket=generation;
+ const check=()=>{if(!ready||user?.uid!==owner||ticket!==generation||auth.currentUser!==user)throw Error('Session changed or unauthorized')};
+ check();
+ return check;
+}
+window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
+ publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreApkVerification=async(action,app,candidate)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),sha=candidate.sha256||String(candidate.digest||'').replace(/^sha256:/,'');
+ const key=apkKey(project,sha),ref=doc(db,'simpleApkRequests',key);
+ const trusted=await getDoc(doc(db,'simpleApkAttestations',key));check();
+ if(trusted.exists())return {record:candidateFromRecord(project,sha,trusted.data()),status:'verified'};
+ if(action==='read'){
+  const request=await getDoc(ref);check();return {status:request.data()?.status||'not-requested'};
+ }
+ if(action!=='request'||candidate.confirm!==true||!validAsset(project,candidate.url,candidate.size,sha))throw Error('Invalid APK request');
+ const created=await runTransaction(db,async tx=>{
+  const prior=await tx.get(ref);check();
+  if(prior.exists())return ['queued','retryable','trust-required'].includes(prior.data().status);
+  tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp(),...(candidate.releaseId&&candidate.assetId?{releaseId:candidate.releaseId,assetId:candidate.assetId}:{})});return true;
+ });
+ if(!created)return {status:'queued-or-processed'};
+ // The verifier is read-only with respect to releases; a repeat check is safe.
+ try{await window.appcoreDispatchOperation('verifyapk',key);return {status:'requested'};}
+ catch(error){return {status:error.safeToRetry?'busy':'unconfirmed'};}
+};
+window.appcoreApkRequests=async(app)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ if(!['exmore','altabloh','sona3'].includes(project))throw Error('Unsupported application');
+ const result=await getDocs(query(collection(db,'simpleApkRequests'),where('projectId','==',project),limit(50)));
+ check();
+ return result.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+};
+window.appcoreStageApk=async(app,file,confirm)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),user=auth.currentUser;
+ if(confirm!==true||!file||!/\.apk$/i.test(file.name)||file.size<1||file.size>uploadLimit)throw Error('Invalid APK size or approval');
+ const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+ const spec=centralAsset(project,sha),token=await user.getIdToken();check();
+ const url='https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/apk-upload?'+new URLSearchParams({project,sha,size:String(file.size)});
+ const headers={Authorization:'Bearer '+token};
+ let r=await fetch(url,{headers,cache:'no-store',credentials:'omit',redirect:'error'});
+ if(r.status===404)r=await fetch(url,{method:'POST',headers:{...headers,'Content-Type':'application/octet-stream','X-AppCore-Confirm':'stage-and-verify'},body:file,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(180000)});
+ if(!r.ok)throw Error(r.status===503?'APK upload not configured':'APK upload unconfirmed; select the same file to recover');
+ const staged=await r.json();check();
+ if(staged.sha256!==sha||staged.size!==file.size||staged.url!==spec.url||!Number.isSafeInteger(staged.releaseId)||!Number.isSafeInteger(staged.assetId))throw Error('Invalid upload receipt');
+ return {...staged,confirm:true};
+};
+window.appcoreBroadcastCapabilities=async(app)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),platforms=broadcastPlatforms(project,'all');
+ const rows=await Promise.all(platforms.map(p=>getDoc(doc(db,'simpleTrustedCapabilities',project+'_'+p))));
+ check();return Object.fromEntries(platforms.map((p,i)=>[p,{all:supportsBroadcast(rows[i].data(),'all'),version:supportsBroadcast(rows[i].data(),'version')}]));
+};
+window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
+ assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});
+window.appcoreSimpleMaintenance=maintenanceOperations({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
+ assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),status:commit=>window.appcoreOperationStatus(commit)});
+window.appcoreSimpleAliases=async(app,key,name)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ const {validAlias}=await import('./device-directory.mjs');
+ const registry=collection(db,'simpleDeviceAliases',project,'items');
+ if(key===undefined){
+  const result=await getDocs(query(registry,limit(200)));check();
+  return Object.fromEntries(result.docs.map(d=>[d.id,d.data().name]));
+ }
+ if(!/^(registered|installation|subscription|paired|administrative):[A-Za-z0-9_-]{1,128}$/.test(key))throw Error('Invalid registry identity');
+ check();
+ await setDoc(doc(registry,key),{name:validAlias(name),updatedAt:serverTimestamp()});
+};
+window.appcoreSimpleCapabilities=async(app,platform)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ const {summarizeCapabilityReports}=await import('./capability-summary.mjs');
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(project+'_'+platform))throw Error('Unsupported capability target');
+ const snapshot=await getDocs(query(collection(db,'simpleCapabilityReports',project+'_'+platform,'items'),orderBy('reportedAt','desc'),limit(100)));
+ check();
+ return summarizeCapabilityReports(snapshot.docs.map(d=>d.data()),platform);
+};
+window.appcoreSimpleOverview=async app=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ if(!['sona3','altabloh','exmore'].includes(project))throw Error('Invalid application');
+ const targets=project==='exmore'?['android']:['android','web'];
+ const [legacy,...records]=await Promise.all([
+  getDoc(doc(db,'publishedReleases',app)),
+  ...targets.map(platform=>getDoc(doc(db,'simpleReleases',project+'_'+platform+'_production')))
+ ]);
+ check();
+ return Object.fromEntries(targets.map((platform,i)=>{
+  const v2=records[i].data(), current=platform==='android'?legacy.data():null;
+  if(v2&&(!current||v2.versionCode>=current.code))return [platform,{version:v2.versionName,code:v2.versionCode,stopped:v2.stopped}];
+  return [platform,current?{version:current.version,code:current.code}:null];
+ }));
+};
+
+window.appcoreSimpleLegacyDevices=async app=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ if(!['exmore','altabloh','sona3'].includes(project))throw Error('Invalid application');
+ const [paired,registrations]=await Promise.all([
+  getDocs(query(collection(db,'pairedDevices',project,'items'),orderBy('lastSeen','desc'),limit(100))),
+  window.appcoreDevices(app,'list')
+ ]);
+ check();
+ const fields=({id,platform,versionCode,lastSeen})=>({id,platform,versionCode,lastSeen});
+ return {paired:paired.docs.map(d=>fields({...d.data(),id:d.id})),registrations:registrations.map(fields)};
 };

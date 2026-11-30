@@ -1,0 +1,2 @@
+# AppCore SIMPLE isolated visual demo
+This public demo uses the actual dashboard assets pinned to a Git commit. The preview Worker replaces auth.js with a local session-only fixture and blocks remote browser connections and all write HTTP methods. It has no Firebase credentials, Cloudflare bindings or live provider access. The browser may simulate production controls but no actual messages, APK bytes or release policies are sent. The real authenticated Firebase preview remains separate and requires IAM authorization. Do not deploy these files to production.

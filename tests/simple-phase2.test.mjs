@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {evaluateUpdate,validatePolicy} from '../dashboard/update-policy-v2.mjs';
+import {directoryRows,mergeDirectory,validAlias} from '../dashboard/device-directory.mjs';
+const policy={mode:'optional',minimumVersion:0,stopped:false};
+test('Android silent installation rejected',()=>assert.throws(()=>validatePolicy({...policy,mode:'silent'},'android')));
+test('deadline cannot block old clients or local data',()=>{const v=evaluateUpdate({policy:{...policy,mode:'deadline',mandatoryAt:10},platform:'android',currentVersion:1,newVersion:2,now:20});assert.equal(v.state,'client-update-required');assert.equal(v.localAccess,true)});
+test('supported required policy only gates connected services',()=>assert.deepEqual(evaluateUpdate({policy:{...policy,mode:'required'},platform:'android',currentVersion:1,newVersion:2,capabilities:['required-update-v2']}),{state:'required-online-services',localAccess:true}));
+test('stopped and scheduled release are unavailable',()=>{for(const p of [{...policy,stopped:true},{...policy,mode:'scheduled',availableAt:100}])assert.equal(evaluateUpdate({policy:p,platform:'android',currentVersion:1,newVersion:2,now:50}).state,'unavailable')});
+test('web protects unsaved work',()=>assert.equal(evaluateUpdate({policy,platform:'web',currentVersion:1,newVersion:2,unsavedChanges:true}).state,'deferred-unsaved-work'));
+test('records only deduplicate within exact source identity',()=>{const a=directoryRows('sona3','installation',[{id:'same',platform:'web'}]);const b=directoryRows('sona3','paired',[{id:'same',platform:'web'}]);assert.equal(mergeDirectory([...a,...a,...b]).length,2);assert.throws(()=>validAlias('<script>'))});
+import {releaseCandidates} from '../scripts/releases/github-releases.mjs';
+test('release import excludes drafts and rejects foreign asset hosts',async()=>{const fetchImpl=async()=>({ok:true,json:async()=>[{draft:true,assets:[{name:'bad.apk'}]},{assets:[{name:'test.apk',state:'uploaded',browser_download_url:'https://evil.example/a.apk'}]}]});await assert.rejects(releaseCandidates('sona3',{fetchImpl}));assert.equal((await releaseCandidates('sona3',{fetchImpl:async()=>({ok:true,json:async()=>[{draft:true,assets:[]}]})})).length,0)});
