@@ -51,6 +51,7 @@ service cloud.firestore {
   match /simpleApkTrust/{id} { allow read: if owner(); allow write: if false; }
   match /simpleApkRequests/{id} {
     allow get: if owner();
+    allow list: if owner() && request.query.limit <= 50;
     allow create: if owner() && request.resource.data.keys().hasOnly(['projectId','url','size','sha256','status','createdAt','releaseId','assetId'])
       && request.resource.data.projectId in ['exmore','altabloh','sona3']
       && request.resource.data.sha256.matches('[a-f0-9]{64}')
@@ -60,7 +61,7 @@ service cloud.firestore {
       && request.resource.data.status == 'queued' && request.resource.data.createdAt == request.time
       && ((!request.resource.data.keys().hasAny(['releaseId','assetId'])) || (request.resource.data.releaseId is int && request.resource.data.releaseId > 0 && request.resource.data.assetId is int && request.resource.data.assetId > 0
         && request.resource.data.url == 'https://github.com/drkarimelshenawy/AppCore/releases/download/appcore-' + request.resource.data.projectId + '-' + request.resource.data.sha256 + '/signed.apk'));
-    allow list, update, delete: if false;
+    allow update, delete: if false;
   }
   function simpleReleaseShape(id, state) {
     let d = request.resource.data;

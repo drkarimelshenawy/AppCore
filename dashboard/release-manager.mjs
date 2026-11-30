@@ -3,7 +3,7 @@ import {isCentralAsset} from './apk-trust.mjs';
 import {approvedApks} from './verified-apks.mjs';
 import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
 
-export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false,verification,stageApk}) {
+export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false,verification,stageApk,listRequests}) {
   const t = (ar,en) => english ? en : ar;
   const panel = card(t('مركز الإصدارات','Release manager'),t('اختر التطبيق والمنصة وقناة النشر.','Choose an application, platform and release channel.'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
@@ -129,6 +129,22 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     if(result.record){dynamic.push(result.record);display(result.record);}
     report(result.record?t('تم الفحص، ويمكن تجهيز التحديث.','Verified; ready to prepare the update.'):t('طلب الفحص محفوظ. تابع نتيجة الملف قبل نشر التحديث.','Verification requested. Check the result before publishing an update.'));
   }));
+  const pending=select([],t('طلبات الفحص المحفوظة','Saved verification requests'));
+  let savedRequests=[];
+  const showRequests=action(t('عرض الملفات السابقة وطلبات الفحص','Show previous files and checks'),()=>run(async()=>{
+    if(!listRequests)return;
+    savedRequests=await listRequests(app.value);
+    pending.replaceChildren();option(pending,'',t('اختر ملفًا محفوظًا','Choose a saved file'));
+    for(const [i,r] of savedRequests.entries())option(pending,String(i),r.url.split('/').at(-1)+' · '+(r.createdAt?.toDate?.()?.toLocaleString()||'')+' · '+(r.size/1048576).toFixed(2)+' MB');
+    report(savedRequests.length?t('اختر طلبًا لمتابعته.','Choose a request to resume.'):t('لا توجد طلبات فحص محفوظة.','No saved verification requests.'));
+  }));
+  pending.onchange=()=>run(async()=>{
+    staged=pending.value===''?null:savedRequests[Number(pending.value)];display(null);
+    if(!staged||!verification)return;
+    const result=await verification('read',app.value,staged);
+    if(result.record){dynamic.push(result.record);display(result.record);report(t('تم التحقق من الملف.','APK verified.'));}
+    else report(t('تابع فحص الملف المحفوظ.','Check the saved APK.'));
+  });
   const checkUpload=action(t('متابعة فحص الملف المرفوع','Check uploaded APK'),()=>run(async()=>{
     if(!staged||!verification)return;
     let result=await verification('read',app.value,staged);
@@ -165,7 +181,9 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
       ['deadline',t('اختياري ثم إجباري','Optional until deadline')],['scheduled',t('مجدول','Scheduled')],
       ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])])option(mode,key,label);
     assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
-    upload.hidden=checkUpload.hidden=platform.value==='web'||!production||!stageApk;
+    upload.hidden=platform.value==='web'||!production||!stageApk;
+    checkUpload.hidden=pending.hidden=showRequests.hidden=platform.value==='web'||!listRequests;
+    pending.replaceChildren();savedRequests=[];
     apkRow.hidden=ghRow.hidden=verify.hidden=platform.value==='web';
     legacyRow.hidden=channel.value!=='production'||platform.value!=='android';
     discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
@@ -173,7 +191,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   }
   app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
-  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,upload,checkUpload,metadata,
+  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,upload,showRequests,pending,checkUpload,metadata,
     wrap(t('سياسة التحديث','Update policy'),mode),wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),
     wrap(t('موعد الإتاحة','Available from'),available),wrap(t('موعد الإلزام','Required from'),deadline),
     wrap(t('إيقاف التوزيع','Stop distribution'),stopped),wrap(t('ملاحظات الإصدار','Release notes'),notes),legacyRow,save,publish,notify,status);

@@ -10,7 +10,8 @@ import {inspectApk} from './inspect-apk.mjs';
 import {releaseSources} from '../../dashboard/release-sources.mjs';
 import {apkKey,validAsset,shaPattern,centralAsset,isCentralAsset} from '../../dashboard/apk-trust.mjs';
 const root='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/';
-const fallback={sona3:{applicationId:'com.sona3.app',signerSha256:'e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511'}};
+// Official ExMore original-key CI: run 45530786388, job 138925258654 (2026-11-25).
+const fallback={exmore:{applicationId:'com.exmore.app',signerSha256:'aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9'},sona3:{applicationId:'com.sona3.app',signerSha256:'e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511'}};
 export function validateRequest(id,row,trust){
  if(!row||!['queued','trust-required','retryable'].includes(row.status)||apkKey(row.projectId,row.sha256)!==id||!validAsset(row.projectId,row.url,row.size,row.sha256))throw Error('Invalid verification request');
  if(!trust||trust.applicationId!==releaseSources[row.projectId].package||!shaPattern.test(trust.signerSha256)||trust.enabled===false)throw Error('Official signing identity not approved');

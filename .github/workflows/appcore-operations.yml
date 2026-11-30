@@ -67,10 +67,20 @@ jobs:
       - name: Install APK verification tools
         if: steps.request.outputs.operation == 'verifyapk'
         run: sdkmanager "build-tools;35.0.0"
-      - name: Run approved operation
+      - name: Verify approved APK
+        if: steps.request.outputs.operation == 'verifyapk'
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           APPCORE_APK_RELEASE_TOKEN: ${{ secrets.APPCORE_APK_RELEASE_TOKEN }}
+          OPERATIONS_CONFIRM: 'true'
+          VERIFICATION_ID: ${{ steps.request.outputs.notification_id }}
+        run: |
+          set -euo pipefail
+          APPCORE_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" node scripts/releases/verify-request.mjs "$VERIFICATION_ID"
+      - name: Run approved operation
+        if: steps.request.outputs.operation != 'verifyapk'
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           OPERATIONS_CONFIRM: 'true'
           OPERATION: ${{ steps.request.outputs.operation }}
           NOTIFICATION_ID: ${{ steps.request.outputs.notification_id }}
@@ -89,7 +99,6 @@ jobs:
         run: |
           set -euo pipefail
           case "$OPERATION" in
-            verifyapk) APPCORE_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" node scripts/releases/verify-request.mjs "$NOTIFICATION_ID";;
             webnotify|sonanotify|diagnostics) node scripts/appcore-final-operations.mjs "$OPERATION";;
             health|analytics|notify) node scripts/appcore-operations.mjs "$OPERATION";;
             cycle)

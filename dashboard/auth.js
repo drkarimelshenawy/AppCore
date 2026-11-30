@@ -628,6 +628,13 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
  try{await window.appcoreDispatchOperation('verifyapk',key);return {status:'requested'};}
  catch(error){return {status:error.safeToRetry?'busy':'unconfirmed'};}
 };
+window.appcoreApkRequests=async(app)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app);
+ if(!['exmore','altabloh','sona3'].includes(project))throw Error('Unsupported application');
+ const result=await getDocs(query(collection(db,'simpleApkRequests'),where('projectId','==',project),limit(50)));
+ check();
+ return result.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+};
 window.appcoreStageApk=async(app,file,confirm)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app),user=auth.currentUser;
  if(confirm!==true||!file||!/\.apk$/i.test(file.name)||file.size<1||file.size>uploadLimit)throw Error('Invalid APK size or approval');
