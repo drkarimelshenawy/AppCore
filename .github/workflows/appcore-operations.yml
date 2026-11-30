@@ -70,6 +70,7 @@ jobs:
       - name: Run approved operation
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          APPCORE_APK_RELEASE_TOKEN: ${{ secrets.APPCORE_APK_RELEASE_TOKEN }}
           OPERATIONS_CONFIRM: 'true'
           OPERATION: ${{ steps.request.outputs.operation }}
           NOTIFICATION_ID: ${{ steps.request.outputs.notification_id }}

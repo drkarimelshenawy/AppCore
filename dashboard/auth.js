@@ -1,4 +1,4 @@
-import {apkKey,validAsset,candidateFromRecord} from './apk-trust.mjs';
+import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
 import {centralNotifications} from './central-operations.mjs';
 import {maintenanceOperations} from './maintenance-operations.mjs';
@@ -621,12 +621,26 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
  const created=await runTransaction(db,async tx=>{
   const prior=await tx.get(ref);check();
   if(prior.exists())return ['queued','retryable','trust-required'].includes(prior.data().status);
-  tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp()});return true;
+  tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp(),...(candidate.releaseId&&candidate.assetId?{releaseId:candidate.releaseId,assetId:candidate.assetId}:{})});return true;
  });
  if(!created)return {status:'queued-or-processed'};
  // The verifier is read-only with respect to releases; a repeat check is safe.
  try{await window.appcoreDispatchOperation('verifyapk',key);return {status:'requested'};}
  catch(error){return {status:error.safeToRetry?'busy':'unconfirmed'};}
+};
+window.appcoreStageApk=async(app,file,confirm)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),user=auth.currentUser;
+ if(confirm!==true||!file||!/\.apk$/i.test(file.name)||file.size<1||file.size>uploadLimit)throw Error('Invalid APK size or approval');
+ const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+ const spec=centralAsset(project,sha),token=await user.getIdToken();check();
+ const url='https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/apk-upload?'+new URLSearchParams({project,sha,size:String(file.size)});
+ const headers={Authorization:'Bearer '+token};
+ let r=await fetch(url,{headers,cache:'no-store',credentials:'omit',redirect:'error'});
+ if(r.status===404)r=await fetch(url,{method:'POST',headers:{...headers,'Content-Type':'application/octet-stream','X-AppCore-Confirm':'stage-and-verify'},body:file,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(180000)});
+ if(!r.ok)throw Error(r.status===503?'APK upload not configured':'APK upload unconfirmed; select the same file to recover');
+ const staged=await r.json();check();
+ if(staged.sha256!==sha||staged.size!==file.size||staged.url!==spec.url||!Number.isSafeInteger(staged.releaseId)||!Number.isSafeInteger(staged.assetId))throw Error('Invalid upload receipt');
+ return {...staged,confirm:true};
 };
 window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
  assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});

@@ -2,7 +2,7 @@ import {canonicalProjectId} from './identity.mjs';
 import {validatePolicy} from './update-policy-v2.mjs';
 import {releaseSources, verifyWebMarker} from './release-sources.mjs';
 import {approvedApks} from './verified-apks.mjs';
-import {apkKey,candidateFromRecord} from './apk-trust.mjs';
+import {apkKey,candidateFromRecord,isCentralAsset} from './apk-trust.mjs';
 
 export function releaseKey(app, platform, channel) {
   const project = canonicalProjectId(app);
@@ -55,7 +55,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       if (revision !== input.expectedRevision) throw Error('Revision conflict');
       if (previous && candidate.versionCode < previous.versionCode) throw Error('Version rollback rejected');
       if (previous && platform==='android' && candidate.versionCode===previous.versionCode && candidate.sha256!==previous.sha256) throw Error('Same build cannot identify different APK bytes');
-      if (writesLegacy && (policy.mode !== 'optional' || policy.stopped || policy.minimumVersion || policy.availableAt || policy.mandatoryAt ||
+      if (writesLegacy && (isCentralAsset(projectId,candidate.url,candidate.sha256) || policy.mode !== 'optional' || policy.stopped || policy.minimumVersion || policy.availableAt || policy.mandatoryAt ||
           legacy.exists() && legacy.data().code >= candidate.versionCode)) throw Error('Legacy channel accepts newer optional releases only');
       const record = {
         schemaVersion:2, projectId, channel, platform, revision:revision+1,

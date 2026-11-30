@@ -1,8 +1,9 @@
 import {canonicalProjectId} from './identity.mjs';
+import {isCentralAsset} from './apk-trust.mjs';
 import {approvedApks} from './verified-apks.mjs';
 import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
 
-export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false,verification}) {
+export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false,verification,stageApk}) {
   const t = (ar,en) => english ? en : ar;
   const panel = card(t('مركز الإصدارات','Release manager'),t('اختر التطبيق والمنصة وقناة النشر.','Choose an application, platform and release channel.'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
@@ -25,6 +26,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   });
   notify.hidden=true;
   const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
+  let staged=null;
   let selected, candidates=[], published=null, draft=null, generation=0, busy=false;
   const target = () => ({app:app.value,platform:platform.value,channel:channel.value});
   let dynamic=[];
@@ -33,7 +35,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const report = message => {status.textContent=message};
   function display(value) {
     selected=value;
-    metadata.textContent=value ? value.versionName+' ('+value.versionCode+')'+(value.size ? ' · '+(value.size/1048576).toFixed(2)+' MB · '+value.applicationId+' · SHA-256 '+value.sha256+' · '+t('الشهادة','Signer')+' '+value.signerSha256 : ' · '+value.url) : '';
+    metadata.textContent=value ? value.versionName+' ('+value.versionCode+')'+(value.size ? ' · '+(value.size/1048576).toFixed(2)+' MB · '+t('تم التحقق من الملف والتوقيع','APK and signature verified') : ' · '+t('تم التحقق من الإصدار','Version verified')) : '';
+    legacy.disabled=!!(value&&isCentralAsset(canonicalProjectId(app.value),value.url,value.sha256));if(legacy.disabled)legacy.checked=false;
     save.disabled=publish.disabled=busy || !selected;
     notify.hidden=!published||channel.value!=='production'||published.stopped;
   }
@@ -118,7 +121,26 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     display(match);
     if(!match)report(t('اضغط فحص التوقيع قبل النشر.','Verify the signature before publishing.'));
   });
-  file.onchange=()=>run(async()=>{display(null);display(await inspectSelectedApk(file.files[0],pins()));report(t('الملف مطابق للإصدار الموقّع المعتمد.','File matches the verified signed release.'))});
+  const upload=action(t('رفع وفحص APK جديد','Upload and verify new APK'),()=>run(async()=>{
+    if(!stageApk||!verification||!file.files[0])return;
+    if(!confirm(t('رفع الملف كمسودة خاصة ثم إتاحة ملف التوزيع العام فقط إذا نجح الفحص؟ لن يُنشر تحديث للمستخدمين الآن.','Stage the APK privately and make only the distribution file public after verification? This does not publish an update policy.')))return;
+    staged=await stageApk(app.value,file.files[0],true);
+    const result=await verification('request',app.value,staged);
+    if(result.record){dynamic.push(result.record);display(result.record);}
+    report(result.record?t('تم الفحص، ويمكن تجهيز التحديث.','Verified; ready to prepare the update.'):t('طلب الفحص محفوظ. تابع نتيجة الملف قبل نشر التحديث.','Verification requested. Check the result before publishing an update.'));
+  }));
+  const checkUpload=action(t('متابعة فحص الملف المرفوع','Check uploaded APK'),()=>run(async()=>{
+    if(!staged||!verification)return;
+    let result=await verification('read',app.value,staged);
+    if(!result.record&&['queued','retryable','trust-required','not-requested'].includes(result.status)&&confirm(t('استئناف فحص نفس الملف؟','Resume verification of the same file?')))result=await verification('request',app.value,staged);
+    if(result.record){dynamic.push(result.record);display(result.record);report(t('تم الفحص ويمكن نشر التحديث.','Verified; update can be prepared.'));}
+    else report(t('الفحص غير مكتمل. ','Verification incomplete. ')+result.status);
+  }));
+  file.onchange=()=>run(async()=>{
+    display(null);staged=null;
+    try{display(await inspectSelectedApk(file.files[0],pins()));report(t('الملف مطابق للإصدار الموقّع المعتمد.','File matches the verified signed release.'));}
+    catch(error){if(!file.files[0]||!stageApk||!production)throw error;report(t('ملف جديد: استخدم رفع وفحص APK.','New file: use Upload and verify APK.'));}
+  });
   function write(command){
     return run(async()=>{
       if(!selected)return;
@@ -134,7 +156,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   }
   const save=action(t('حفظ المسودة','Save draft'),()=>write('prepare'));
   const publish=action(t('اعتماد ونشر الإصدار','Approve and publish'),()=>write('publish'),true);
-  const apkRow=wrap(t('ملف APK موقّع من إصدار معتمد','Signed APK from a verified release'),file);
+  const apkRow=wrap(t('اختيار ملف APK من الجهاز','Signed APK from a verified release'),file);
   const ghRow=wrap(t('ملفات GitHub','GitHub assets'),assets);
   const legacyRow=wrap(t('نشر اختيارياً أيضًا لتطبيق Android الحالي','Also publish an optional update to the current Android client'),legacy);
   function platformChanged(){
@@ -142,7 +164,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     for(const [key,label] of [['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')],
       ['deadline',t('اختياري ثم إجباري','Optional until deadline')],['scheduled',t('مجدول','Scheduled')],
       ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])])option(mode,key,label);
-    assets.replaceChildren();file.value='';legacy.checked=false;
+    assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
+    upload.hidden=checkUpload.hidden=platform.value==='web'||!production||!stageApk;
     apkRow.hidden=ghRow.hidden=verify.hidden=platform.value==='web';
     legacyRow.hidden=channel.value!=='production'||platform.value!=='android';
     discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
@@ -150,7 +173,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   }
   app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
-  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,metadata,
+  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,upload,checkUpload,metadata,
     wrap(t('سياسة التحديث','Update policy'),mode),wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),
     wrap(t('موعد الإتاحة','Available from'),available),wrap(t('موعد الإلزام','Required from'),deadline),
     wrap(t('إيقاف التوزيع','Stop distribution'),stopped),wrap(t('ملاحظات الإصدار','Release notes'),notes),legacyRow,save,publish,notify,status);
