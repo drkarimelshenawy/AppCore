@@ -529,13 +529,13 @@ service cloud.firestore {
       && target == d.projectId+'_'+d.platform && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
       && d.features is list && d.features.size() <= 7 && d.features.hasOnly(['required-update-v2','safe-web-activation-v2','notification-receipts-v2','registration-v2','remote-config-v2','broadcast-v2','version-targeting-v2'])
       && (d.platform == 'web' || !d.features.hasAny(['safe-web-activation-v2']))
-      && d.pushEnabled is bool && d.metrics is map
+      && d.pushEnabled is bool && (d.metrics == null || (d.metrics is map
       && d.metrics.keys().hasAll(['updatesSucceeded','updatesFailed','notificationsReceived','notificationsOpened'])
       && d.metrics.keys().hasOnly(['updatesSucceeded','updatesFailed','notificationsReceived','notificationsOpened'])
       && d.metrics.updatesSucceeded is int && d.metrics.updatesSucceeded >= 0 && d.metrics.updatesSucceeded <= 1000000
       && d.metrics.updatesFailed is int && d.metrics.updatesFailed >= 0 && d.metrics.updatesFailed <= 1000000
       && d.metrics.notificationsReceived is int && d.metrics.notificationsReceived >= 0 && d.metrics.notificationsReceived <= 1000000
-      && d.metrics.notificationsOpened is int && d.metrics.notificationsOpened >= 0 && d.metrics.notificationsOpened <= d.metrics.notificationsReceived
+      && d.metrics.notificationsOpened is int && d.metrics.notificationsOpened >= 0 && d.metrics.notificationsOpened <= d.metrics.notificationsReceived))
       && d.lastSeen == request.time;
     }
     allow get: if owner() || selfInstallation();

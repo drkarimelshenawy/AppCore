@@ -649,8 +649,8 @@ window.appcoreUniversalInstallations=async(app,platform)=>{
  if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target))throw Error('Unsupported target');
  const snap=await getDocs(query(collection(db,'universalInstallations',target,'items'),orderBy('lastSeen','desc'),limit(100)));check();
  const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
- const aliases=await Promise.all(rows.map(d=>getDoc(doc(db,'universalDeviceAliases',target,'items',d.id))));check();
- return {summary:summarizeInstallations(rows),rows:rows.map((d,i)=>({id:d.id,name:aliases[i].data()?.name||'',versionCode:d.versionCode,pushEnabled:d.pushEnabled,lastSeen:d.lastSeen,features:d.features}))};
+ const aliasSnap=await getDocs(query(collection(db,'universalDeviceAliases',target,'items'),limit(100)));check();const aliases=new Map(aliasSnap.docs.map(d=>[d.id,d.data().name]));
+ return {summary:summarizeInstallations(rows),rows:rows.map(d=>({id:d.id,name:aliases.get(d.id)||'',versionCode:d.versionCode,pushEnabled:d.pushEnabled,lastSeen:d.lastSeen,features:d.features}))};
 };
 window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
  const check=requireSimpleOwner(),target=canonicalProjectId(app)+'_'+platform;
