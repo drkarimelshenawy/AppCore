@@ -1,0 +1,23 @@
+name: AppCore SIMPLE bundled demo
+on:
+  push:
+    branches: [feat/appcore-simple]
+    paths: ['preview/**','tests/bundled-preview.test.mjs','.github/workflows/appcore-simple-bundled-demo.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node preview/build-bundled.mjs && node --test tests/bundled-preview.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppCore-SIMPLE-Isolated-Preview
+          path: preview-dist/
+          retention-days: 7
