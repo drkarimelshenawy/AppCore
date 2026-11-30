@@ -107,6 +107,13 @@ async function run(width,height){
  }
  await go('settings');await page.getByRole('button',{name:'تحميل الإعدادات'}).click();assert.equal(await page.getByLabel('البيئة').inputValue(),'pilot');
  await go('updates');await page.getByRole('heading',{name:'مركز الإصدارات'}).waitFor();assert.match(await page.locator('main').innerText(),/اختياري/);
+ assert.equal(await page.locator('.release-step').count(),4);
+ assert.equal(await page.locator('.release-advanced').filter({has:page.getByText('خيارات متقدمة',{exact:true})}).evaluate(x=>x.open),false);
+ assert.equal(await page.getByLabel('اختيار APK').isVisible(),false);
+ await page.getByRole('combobox',{name:'سياسة التحديث'}).selectOption('deadline');
+ assert.equal(await page.getByLabel('موعد بدء الإلزام').isVisible(),true);
+ await page.getByRole('combobox',{name:'سياسة التحديث'}).selectOption('optional');
+ assert.equal(await page.getByLabel('موعد بدء الإلزام').isVisible(),false);
  if(full && width===1440){
   await page.getByRole('combobox',{name:'التطبيق',exact:true}).selectOption('sona3');
   await page.getByRole('button',{name:'جلب إصدارات GitHub'}).click();
@@ -116,10 +123,13 @@ async function run(width,height){
   assert.equal(await technical.evaluate(x=>x.open),false);
   await technical.locator('summary').click();
   await technical.getByText('com.sona3.app',{exact:false}).waitFor();
+  await page.getByRole('combobox',{name:'مصدر التحديث'}).selectOption('file');
   await page.getByLabel('اختيار APK').setInputFiles(signed);
   await page.getByText('الملف مطابق للإصدار الموقّع المعتمد.').waitFor();
   await page.getByRole('button',{name:'حفظ المسودة'}).click();
   await page.getByText('حُفظت المسودة.').waitFor();
+  assert.equal(await page.getByRole('button',{name:'اعتماد ونشر الإصدار'}).isDisabled(),true);
+  await page.getByRole('button',{name:'معاينة رسالة التحديث'}).click();
   page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'اعتماد ونشر الإصدار'}).click();
   await page.getByText('نُشر سجل الإصدار.',{exact:false}).waitFor();
   await page.reload();await page.waitForFunction(()=>typeof window.__session==='function');await page.evaluate(()=>window.__session());
