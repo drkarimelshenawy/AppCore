@@ -13,7 +13,7 @@ try{
    external.push(route.request().url());return route.abort();
   });
   await page.goto(url,{waitUntil:'domcontentloaded'});
-  await page.getByText('معاينة معزولة',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('#connection')?.textContent==='معاينة معزولة');
   assert.equal(await page.locator('#nav button').count(),7);
   for(const key of ['apps','notifications','updates','followup','settings','advanced','overview']){
    if(width<=850)await page.locator('#menu').click();
@@ -23,11 +23,23 @@ try{
    if(key==='updates'){
     await page.getByRole('heading',{name:'مركز الإصدارات'}).waitFor();
     await page.getByRole('combobox',{name:'التطبيق',exact:true}).selectOption('sona3');
+    assert.equal(await page.locator('.release-step').count(),4);
+    assert.equal(await page.getByLabel('اختيار APK').isVisible(),false);
     await page.getByRole('button',{name:'جلب إصدارات GitHub'}).click();
     await page.getByRole('combobox',{name:'الإصدار من GitHub'}).selectOption('0');
     await page.getByText('تم التحقق من الملف والتوقيع',{exact:false}).waitFor();
     await page.getByRole('button',{name:'حفظ المسودة'}).click();
     await page.getByText('حُفظت المسودة.').waitFor();
+    assert.equal(await page.getByRole('button',{name:'اعتماد ونشر الإصدار'}).isDisabled(),true);
+    await page.getByRole('button',{name:'معاينة رسالة التحديث'}).click();
+    assert.equal(await page.getByRole('button',{name:'اعتماد ونشر الإصدار'}).isEnabled(),true);
+    await page.getByRole('combobox',{name:'سياسة التحديث'}).selectOption('deadline');
+    assert.equal(await page.getByRole('button',{name:'اعتماد ونشر الإصدار'}).isDisabled(),true);
+    assert.equal(await page.getByLabel('موعد بدء الإلزام').isVisible(),true);
+    await page.getByRole('combobox',{name:'المنصة',exact:true}).selectOption('web');
+    assert.equal(await page.getByRole('combobox',{name:'مصدر التحديث'}).isVisible(),false);
+    await page.getByRole('button',{name:'التحقق من النسخة المنشورة'}).click();
+    await page.getByText('تم التحقق من إصدار Web على الموقع.').waitFor();
    }
   }
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
