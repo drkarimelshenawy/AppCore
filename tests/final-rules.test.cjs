@@ -6,3 +6,8 @@ test('V2 single-device probe requires owner, existing installation and bounded e
  const d={appId:'sona3',installation:uid,title:'V2 test',body:'One test device',probeVersion:62015,status:'queued',createdAt:serverTimestamp()};
  await assertFails(setDoc(job(g),d));await assertFails(setDoc(job(a),{...d,probeVersion:62010}));await assertFails(setDoc(job(a),{...d,installation:'missing'}));await assertFails(setDoc(job(a),{...d,topic:'all'}));await assertSucceeds(setDoc(job(a),d));await assertFails(updateDoc(job(a),{probeVersion:62016}));
 });
+
+test('isolated group probe is owner-only, bounded and rejects duplicate recipients or arbitrary topics',async()=>{
+ const a=env.authenticatedContext(owner).firestore(),g=env.unauthenticatedContext().firestore(),job=db=>doc(db,'webPushJobs','12345678-1234-1234-1234-123456789abe'),d={appId:'sona3',probeInstallations:['first','second'],probeAudience:'version',probeGroupVersion:62015,probePlatform:'android',title:'Test',body:'Group',status:'queued',createdAt:serverTimestamp()};
+ await assertFails(setDoc(job(g),d));await assertFails(setDoc(job(a),{...d,probeInstallations:['first']}));await assertFails(setDoc(job(a),{...d,probeInstallations:['first','first']}));await assertFails(setDoc(job(a),{...d,probeInstallations:['a','b','c','d','e','f']}));await assertFails(setDoc(job(a),{...d,topic:'all'}));await assertSucceeds(setDoc(job(a),d));await assertFails(updateDoc(job(a),{probeInstallations:['first','third']}));
+});

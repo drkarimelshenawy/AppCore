@@ -596,6 +596,20 @@ window.appcoreSonaInstallationPush=async(installation,notice,confirmed)=>{
  return id;
 };
 
+window.appcoreSonaGroupProbe=async(action,input={})=>{
+ const check=requireSimpleOwner();
+ if(action==='read'){
+  if(!/^[a-f0-9-]{36}$/.test(input.id??''))throw Error('Invalid probe ID');
+  const snap=await getDoc(doc(db,'webPushJobs',input.id));check();const v=snap.data();
+  if(!v||v.appId!=='sona3'||!Array.isArray(v.probeInstallations))throw Error('Unknown group test');
+  return {status:v.status,accepted:v.probeAccepted??null,skipped:v.probeSkipped??null,uncertain:v.probeUncertain??null};
+ }
+ if(!['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)||action!=='queue'||input.confirm!==true)throw Error('Explicit test approval required');
+ const {ids,audience,versionCode,platform}=input,title=input.title?.trim(),body=input.body?.trim();
+ if(!Array.isArray(ids)||ids.length<2||ids.length>5||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(x))||!['android','web','all'].includes(platform)||!['all','version'].includes(audience)||!Number.isSafeInteger(versionCode)||versionCode>2100000000||(audience==='all'?versionCode!==0:versionCode<62011)||!title||title.length>80||!body||body.length>400)throw Error('Invalid group test');
+ const id=crypto.randomUUID();check();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',probeInstallations:ids,probeAudience:audience,probeGroupVersion:versionCode,probePlatform:platform,title,body,status:'queued',createdAt:serverTimestamp()});return id;
+};
+
 function requireSimpleOwner(){
  const user=auth.currentUser,ticket=generation;
  const check=()=>{if(!ready||user?.uid!==owner||ticket!==generation||auth.currentUser!==user)throw Error('Session changed or unauthorized')};

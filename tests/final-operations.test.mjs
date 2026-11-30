@@ -101,3 +101,19 @@ test('Sona3 V2 single-device probe is exact-build, consent-gated, data-only and 
  assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
  await assert.rejects(api.webnotify(id));assert.equal(sent,1);
 });
+
+test('Sona3 group test preflights all chosen devices, exact scope, deduplicates and sends no topic',async()=>{
+ const name=root+'/webPushJobs/'+id,members=['first','second'],code=62015;
+ let allowed=false,claimed=false,sends=[],final,duplicate=false;
+ const api=createFinalOperations({token:'fixture',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('sona3'),probeInstallations:{arrayValue:{values:members.map(s)}},probeAudience:s('version'),probeGroupVersion:{integerValue:String(code)},probePlatform:s('android'),title:s('Test'),body:s('Group'),status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  const uid=url.split('/').at(-1);
+  if(url.includes('/sona3Installations/'))return Response.json({name:root+'/sona3Installations/'+uid,fields:{platform:s('android'),pushToken:s('fixture-token-1234567890-'+(duplicate?'first':uid)),versionCode:{integerValue:String(code)}}});
+  if(url.includes('/universalInstallations/'))return Response.json({name:root+'/universalInstallations/sona3_android/items/'+uid,fields:{projectId:s('sona3'),platform:s('android'),schemaVersion:{integerValue:'2'},versionCode:{integerValue:String(code)},pushEnabled:{booleanValue:true},broadcastConsent:{booleanValue:uid==='first'||allowed},features:{arrayValue:{values:[s('broadcast-v2'),s('version-targeting-v2')]}},lastSeen:job.createdAt}});
+  if(url.endsWith(':commit')){const w=JSON.parse(opts.body).writes[0];if(w.currentDocument.updateTime)claimed=true;else final=w.update.fields;return Response.json({})}
+  assert.ok(claimed);assert.ok(url.includes('fcm.googleapis.com'));const m=JSON.parse(opts.body).message;assert.equal(m.topic,undefined);assert.equal(m.notification,undefined);assert.equal(m.data.appcoreNotificationId,id);assert.equal(m.data.versionCode,String(code));assert.equal(m.data.audience,'version');sends.push(m.token);return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/no matching V2 consent/);assert.equal(claimed,false);allowed=true;duplicate=true;await assert.rejects(api.webnotify(id),/share a token/);assert.equal(sends.length,0);duplicate=false;
+ assert.equal((await api.webnotify(id)).accepted,2);assert.deepEqual(sends,['fixture-token-1234567890-first','fixture-token-1234567890-second']);assert.equal(final.probeAccepted.integerValue,'2');await assert.rejects(api.webnotify(id));assert.equal(sends.length,2);
+});

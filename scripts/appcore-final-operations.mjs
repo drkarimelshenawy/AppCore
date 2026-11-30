@@ -12,11 +12,41 @@ export function decodeRows(result,kind){const headers=kind==='crashes'?['issue_i
 export function fields(v){if(typeof v==='string')return s(v);if(Number.isSafeInteger(v))return {integerValue:String(v)};if(Array.isArray(v))return {arrayValue:{values:v.map(fields)}};if(v&&typeof v==='object')return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fields(x)]))}};throw Error('Invalid snapshot');}
 export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()=>Date.now()}){if(!token)throw Error('Google token required');async function req(url,method='GET',body){const r=await fetchImpl(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000),redirect:'error'});if(!r.ok){await r.body?.cancel();throw Object.assign(Error('Google API HTTP '+r.status),{status:r.status})}return r.json();}const commit=writes=>req(base+':commit','POST',{writes});const patch=(name,fields,currentDocument)=>({update:{name,fields},updateMask:{fieldPaths:Object.keys(fields)},currentDocument});
  async function webnotify(id){if(!uuid.test(id??''))throw Error('Invalid job ID');const name=root+'/webPushJobs/'+id,job=await req(base+'/webPushJobs/'+id);if(job.name!==name||!job.updateTime)throw Error('Unexpected job');if(job.fields?.appId?.stringValue==='sona3')return sonanotify(id,job);const {uid,title,body}=webJob(job.fields,clock());const app=await req(base+'/apps/3al-tabloh');if(app.name!==root+'/apps/3al-tabloh'||(app.fields?.modules?.arrayValue?.values&&!app.fields.modules.arrayValue.values.some(v=>v.stringValue==='notifications')))throw Error('Notifications disabled');const sub=await req(base+'/webPushSubscriptions/'+uid),token=sub.fields?.token?.stringValue;if(sub.name!==root+'/webPushSubscriptions/'+uid||typeof token!=='string'||token.length<20||token.length>4096)throw Error('Subscription unavailable');await commit([patch(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:job.updateTime})]);try{const r=await req(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`,'POST',{message:{token,notification:{title,body},webpush:{headers:{TTL:'300'},fcm_options:{link:'https://al-tabloh.web.app/'}}}});if(!r.name?.startsWith(`projects/${project}/messages/`))throw Error('No receipt');await commit([patch(name,{status:s('accepted_by_fcm'),finishedAt:ts(new Date(clock()).toISOString())},{exists:true})]);}catch{await commit([patch(name,{status:s('unknown_or_failed'),finishedAt:ts(new Date(clock()).toISOString())},{exists:true})]).catch(()=>{});throw Error('Send not confirmed; never retry claimed job')};return {status:'accepted_by_fcm'};}
+ async function sonaGroupProbe(id,job){
+  const name=root+'/webPushJobs/'+id,f=job.fields,created=Date.parse(f?.createdAt?.timestampValue),members=f?.probeInstallations?.arrayValue?.values?.map(v=>v.stringValue),audience=f?.probeAudience?.stringValue,versionCode=Number(f?.probeGroupVersion?.integerValue),platform=f?.probePlatform?.stringValue,title=f?.title?.stringValue,body=f?.body?.stringValue;
+  if(job.name!==name||!job.updateTime||f?.appId?.stringValue!=='sona3'||f?.status?.stringValue!=='queued'||!Number.isFinite(created)||created>clock()||clock()-created>900000||!Array.isArray(members)||members.length<2||members.length>5||members.some(uid=>!uidPattern.test(uid??''))||new Set(members).size!==members.length||!['android','web','all'].includes(platform)||!['all','version'].includes(audience)||!Number.isSafeInteger(versionCode)||versionCode>2100000000||(audience==='all'?versionCode!==0:versionCode<62011)||typeof title!=='string'||!title.trim()||title.length>80||typeof body!=='string'||!body.trim()||body.length>400)throw Error('Invalid isolated group probe');
+  const app=await req(base+'/apps/sona3');
+  if(app.name!==root+'/apps/sona3'||!app.fields?.modules?.arrayValue?.values?.some(v=>v.stringValue==='notifications'))throw Error('Notifications disabled');
+  async function eligible(uid){
+   const path='/sona3Installations/'+uid,sub=await req(base+path),v=sub.fields,p=v?.platform?.stringValue,code=Number(v?.versionCode?.integerValue),token=v?.pushToken?.stringValue;
+   if(sub.name!==root+path||!['android','web'].includes(p)||(platform!=='all'&&p!==platform)||!Number.isSafeInteger(code)||code<62011||(audience==='version'&&code!==versionCode)||typeof token!=='string'||token.length<20||token.length>4096)throw Error('Selected test installation does not match scope');
+   const rp='/universalInstallations/sona3_'+p+'/items/'+uid,record=await req(base+rp),r=record.fields,seen=Date.parse(r?.lastSeen?.timestampValue),features=r?.features?.arrayValue?.values||[];
+   if(record.name!==root+rp||r?.projectId?.stringValue!=='sona3'||r?.platform?.stringValue!==p||Number(r?.schemaVersion?.integerValue)!==2||Number(r?.versionCode?.integerValue)!==code||r?.pushEnabled?.booleanValue!==true||r?.broadcastConsent?.booleanValue!==true||!Number.isFinite(seen)||seen>clock()||clock()-seen>30*86400000||!['broadcast-v2','version-targeting-v2'].every(k=>features.some(x=>x.stringValue===k)))throw Error('Selected test installation has no matching V2 consent');
+   return {uid,token,p,code};
+  }
+  // Fail the entire preflight before claiming if any selected device is ineligible.
+  const targets=await Promise.all(members.map(eligible));
+  if(new Set(targets.map(t=>t.token)).size!==targets.length)throw Error('Selected test installations share a token');
+  await commit([patch(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:job.updateTime})]);
+  let accepted=0,skipped=0,uncertain=0;
+  for(const target of targets){
+   let current;try{current=await eligible(target.uid)}catch{skipped++;continue}
+   if(current.token!==target.token||current.p!==target.p||current.code!==target.code){skipped++;continue}
+   try{const result=await req('https://fcm.googleapis.com/v1/projects/'+project+'/messages:send','POST',{message:sona3BroadcastMessage({token:current.token},id,{audience,versionCode,title,body},300)});
+    if(!result.name?.startsWith('projects/'+project+'/messages/'))throw Error('No receipt');accepted++;
+   }catch{uncertain++}
+  }
+  const status=uncertain?'unknown_or_failed':accepted?'accepted_by_fcm':'no_eligible_recipients',num=x=>({integerValue:String(x)});
+  await commit([patch(name,{status:s(status),probeAccepted:num(accepted),probeSkipped:num(skipped),probeUncertain:num(uncertain),finishedAt:ts(new Date(clock()).toISOString())},{exists:true})]);
+  if(uncertain||skipped)throw Error('Partial or uncertain test; never resend a claimed request');
+  return {status,accepted,skipped,uncertain};
+ }
  async function sonanotify(id,existingJob=null){
   if(!uuid.test(id??''))throw Error('Invalid job ID');
   const path='/webPushJobs/'+id,name=root+path,job=existingJob??await req(base+path);
   const f=job.fields,pair=f?.pairing?.stringValue,installation=f?.installation?.stringValue,created=Date.parse(f?.createdAt?.timestampValue);
   const paired=/^[a-f0-9]{64}$/.test(pair??''),registered=/^[A-Za-z0-9_-]{1,128}$/.test(installation??'');
+  if(Object.hasOwn(f??{},'probeInstallations'))return sonaGroupProbe(id,job);
   if(job.name!==name||!job.updateTime||f?.appId?.stringValue!=='sona3'||f.status?.stringValue!=='queued'||
    (paired===registered)||!Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error('Invalid Sona3 test request');
   const probe=Object.hasOwn(f,'probeVersion'),probeVersion=Number(f?.probeVersion?.integerValue);

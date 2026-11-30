@@ -403,6 +403,27 @@ service cloud.firestore {
       && request.resource.data.createdAt==request.time
       && exists(/databases/$(database)/documents/sona3Installations/$(request.resource.data.installation));
   }
+  // Isolated V2 test group: owner selects 2–5 existing installations; runner validates every recipient again.
+  match /webPushJobs/{id} {
+    function member(i) { return request.resource.data.probeInstallations[i] is string && request.resource.data.probeInstallations[i].matches('[A-Za-z0-9_-]{1,128}'); }
+    allow create: if owner() && id.matches('[0-9a-f-]{36}')
+      && request.resource.data.keys().hasAll(['appId','probeInstallations','probeAudience','probeGroupVersion','probePlatform','title','body','status','createdAt'])
+      && request.resource.data.keys().hasOnly(['appId','probeInstallations','probeAudience','probeGroupVersion','probePlatform','title','body','status','createdAt'])
+      && request.resource.data.appId == 'sona3' && request.resource.data.status == 'queued'
+      && request.resource.data.probeInstallations is list && request.resource.data.probeInstallations.size() >= 2 && request.resource.data.probeInstallations.size() <= 5
+      && request.resource.data.probeInstallations.toSet().size() == request.resource.data.probeInstallations.size()
+      && member(0) && member(1)
+      && (request.resource.data.probeInstallations.size() < 3 || member(2))
+      && (request.resource.data.probeInstallations.size() < 4 || member(3))
+      && (request.resource.data.probeInstallations.size() < 5 || member(4))
+      && request.resource.data.probePlatform in ['android','web','all']
+      && request.resource.data.probeGroupVersion is int
+      && ((request.resource.data.probeAudience == 'all' && request.resource.data.probeGroupVersion == 0)
+        || (request.resource.data.probeAudience == 'version' && request.resource.data.probeGroupVersion >= 62011 && request.resource.data.probeGroupVersion <= 2100000000))
+      && request.resource.data.title is string && request.resource.data.title.size()>0 && request.resource.data.title.size()<=80
+      && request.resource.data.body is string && request.resource.data.body.size()>0 && request.resource.data.body.size()<=400
+      && request.resource.data.createdAt == request.time;
+  }
   // Same delivery queue, separate validated Sona3 job shape, one paired device.
   match /webPushJobs/{id} {
    allow create: if owner() && id.matches('[0-9a-f-]{36}')
