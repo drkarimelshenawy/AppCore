@@ -163,3 +163,20 @@ test('maintenance receipt survives concurrent sessions and is completed only aft
  const next=await service.submit('analytics',true);assert.notEqual(a,next);
  await assertFails(firebase.getDoc(firebase.doc(guest,'simpleMaintenanceOperations',next)));
 });
+
+test('central distribution accepts an attested project-specific APK only, never a v1 publication',async()=>{
+ const {centralAsset}=await import('../dashboard/apk-trust.mjs');
+ const sha='e'.repeat(64),key='sona3_'+sha,spec=centralAsset('sona3',sha);
+ const record={schemaVersion:2,projectId:'sona3',applicationId:'com.sona3.app',versionCode:62008,versionName:'6.2.7',url:spec.url,sha256:sha,signerSha256:asset.signerSha256,size:120,verification:'verified'};
+ const request={projectId:'sona3',url:spec.url,sha256:sha,size:120,releaseId:123,assetId:456,status:'queued',createdAt:firebase.serverTimestamp()};
+ await firebase.setDoc(firebase.doc(db,'simpleApkRequests',key),request);
+ await assertFails(firebase.getDoc(firebase.doc(guest,'simpleApkRequests',key)));
+ await assertFails(firebase.setDoc(firebase.doc(db,'simpleApkAttestations',key),record));
+ const service=centralReleaseStore({...deps(),publicOrigin:()=>true});
+ const input={app:'sona3',platform:'android',channel:'production',url:spec.url,versionCode:62008,sha256:sha,policy:{mode:'optional',minimumVersion:0,stopped:false},expectedRevision:0,confirm:true};
+ await assert.rejects(service('publish',input),/Verified release/);
+ await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleApkAttestations',key),record));
+ await assert.rejects(service('publish',{...input,legacy:true}),/Legacy channel/);
+ assert.equal((await service('publish',input)).url,spec.url);
+ assert.equal((await firebase.getDocs(firebase.query(firebase.collection(db,'simpleApkRequests'),firebase.where('projectId','==','sona3'),firebase.limit(50)))).size,1);
+});

@@ -111,7 +111,11 @@ async function run(width,height){
   await page.getByRole('combobox',{name:'التطبيق',exact:true}).selectOption('sona3');
   await page.getByRole('button',{name:'جلب إصدارات GitHub'}).click();
   await page.getByRole('combobox',{name:'الإصدار من GitHub'}).selectOption('0');
-  await page.getByText('com.sona3.app',{exact:false}).waitFor();
+  await page.getByText('تم التحقق من الملف والتوقيع',{exact:false}).waitFor();
+  const technical=page.locator('details').filter({has:page.getByText('تفاصيل فنية (اختياري)',{exact:true})});
+  assert.equal(await technical.evaluate(x=>x.open),false);
+  await technical.locator('summary').click();
+  await technical.getByText('com.sona3.app',{exact:false}).waitFor();
   await page.getByLabel('اختيار APK').setInputFiles(signed);
   await page.getByText('الملف مطابق للإصدار الموقّع المعتمد.').waitFor();
   await page.getByRole('button',{name:'حفظ المسودة'}).click();

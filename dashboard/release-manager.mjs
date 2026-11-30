@@ -20,7 +20,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const legacy = el('input');legacy.type='checkbox';
   const notes = el('textarea');notes.maxLength=2000;
   const status = el('p');status.setAttribute('role','status');
-  const current = el('p'), metadata = el('p');
+  const current = el('p'), metadata = el('p'), technical=el('details'), technicalText=el('p');
+  technical.append(el('summary',t('تفاصيل فنية (اختياري)','Technical details (optional)')),technicalText);technical.hidden=true;
   const notify=action(t('تجهيز إشعار الإصدار','Prepare release notification'),()=>{
     if(published&&channel.value==='production'&&!published.stopped)onNotify(app.value,published);
   });
@@ -36,6 +37,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   function display(value) {
     selected=value;
     metadata.textContent=value ? value.versionName+' ('+value.versionCode+')'+(value.size ? ' · '+(value.size/1048576).toFixed(2)+' MB · '+t('تم التحقق من الملف والتوقيع','APK and signature verified') : ' · '+t('تم التحقق من الإصدار','Version verified')) : '';
+    technical.hidden=!value;technical.open=false;
+    technicalText.textContent=value?(value.applicationId||'')+' · '+(value.sha256||'')+' · '+(value.signerSha256||'')+' · '+value.url:'';
     legacy.disabled=!!(value&&isCentralAsset(canonicalProjectId(app.value),value.url,value.sha256));if(legacy.disabled)legacy.checked=false;
     save.disabled=publish.disabled=busy || !selected;
     notify.hidden=!published||channel.value!=='production'||published.stopped;
@@ -191,7 +194,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   }
   app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
-  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,upload,showRequests,pending,checkUpload,metadata,
+  panel.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel),current,discover,ghRow,verify,apkRow,upload,showRequests,pending,checkUpload,metadata,technical,
     wrap(t('سياسة التحديث','Update policy'),mode),wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),
     wrap(t('موعد الإتاحة','Available from'),available),wrap(t('موعد الإلزام','Required from'),deadline),
     wrap(t('إيقاف التوزيع','Stop distribution'),stopped),wrap(t('ملاحظات الإصدار','Release notes'),notes),legacyRow,save,publish,notify,status);

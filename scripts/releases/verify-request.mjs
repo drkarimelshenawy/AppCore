@@ -80,7 +80,9 @@ async function main(id){
  let trust;
  try{trust=validateRequest(id,row,trustDoc?decode(trustDoc.fields):fallback[row.projectId]);}
  catch(error){await saveStatus('trust-required');throw error;}
- const central=isCentralAsset(row.projectId,row.url,row.sha256)?await centralGitHub(row,process.env.APPCORE_APK_RELEASE_TOKEN):null;
+ let central=null;
+ try{if(isCentralAsset(row.projectId,row.url,row.sha256))central=await centralGitHub(row,process.env.APPCORE_APK_RELEASE_TOKEN);}
+ catch(error){await saveStatus('retryable');throw error;}
  const folder=mkdtempSync(join(tmpdir(),'appcore-apk-')),file=join(folder,'release.apk');
  try{
   try{if(central)await central.download(file);else execFileSync('curl',['--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-redirs','5','--max-time','120','--max-filesize',String(row.size),'-o',file,row.url],{timeout:130000,stdio:'ignore'});}
