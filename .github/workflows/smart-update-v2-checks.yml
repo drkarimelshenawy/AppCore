@@ -1,7 +1,7 @@
 name: Smart Update V2 isolated acceptance
 on:
   push:
-    branches: [feat/smart-update-v2]
+    branches: [feat/smart-update-v2, feat/sona3-installation-without-push-20261130]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,4 +23,4 @@ jobs:
           node --input-type=module --check < dashboard/auth.js
           node --test tests/simple-apk-trust.test.mjs server/apk-upload.test.js server/operation-dispatch.test.js tests/final-operations.test.mjs tests/safe-web-activation.test.mjs
       - run: npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
-      - run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/smart-update-v2.test.mjs tests/pilot-release.test.cjs tests/final-rules.test.cjs'
+      - run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/smart-update-v2.test.mjs tests/pilot-release.test.cjs tests/final-rules.test.cjs tests/sona3-installation-rules.test.cjs'
