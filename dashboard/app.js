@@ -141,12 +141,12 @@ function broadcastV2Panel(a){
   readinessText.replaceChildren();
   for(const k of platforms){
    const ok=readiness==='ready'&&caps[k]?.[audience.value==='all'?'all':'version']===true;
-   const state=readiness==='loading'?'جارٍ فحص الجاهزية…':readiness==='error'?'تعذر فحص الاعتماد — أعد المحاولة':ok?'معتمد للإرسال':'لم يُعتمد لهذه الفئة بعد';
+   const state=readiness==='loading'||readiness==='idle'?'جارٍ فحص الجاهزية…':readiness==='error'?'تعذر فحص الاعتماد — أعد المحاولة':ok?'معتمد للإرسال':'لم يُعتمد لهذه الفئة بعد';
    const row=el('div',undefined,'notification-readiness-row');row.append(el('strong',platformName(k)),badge(state,ok?'good':'neutral'));readinessText.append(row);
    // Screen reader summary and compact visible explanation for unavailable platforms.
    if(readiness==='ready'&&!ok)readinessText.append(el('small',platformName(k)+' — لم يُعتمد؛ يلزم اختبار استقبال التطبيق واعتماده.'));
   }
-  gate.textContent=readiness==='loading'?'جارٍ التحقق من صلاحية الإرسال. يمكنك كتابة الرسالة ومعاينتها.':readiness==='error'?'تعذر التحقق من الاعتماد. أعد الفحص قبل الإرسال.':enabled()?'النطاق المحدد معتمد. المعاينة لا ترسل أي إشعار.':'الإرسال لهذا النطاق غير متاح بعد. المعاينة متاحة؛ يلزم اعتماد المنصات المحددة أولًا.';
+  gate.textContent=readiness==='loading'||readiness==='idle'?'جارٍ التحقق من صلاحية الإرسال. يمكنك كتابة الرسالة ومعاينتها.':readiness==='error'?'تعذر التحقق من الاعتماد. أعد الفحص قبل الإرسال.':enabled()?'النطاق المحدد معتمد. المعاينة لا ترسل أي إشعار.':'الإرسال لهذا النطاق غير متاح بعد. المعاينة متاحة؛ يلزم اعتماد المنصات المحددة أولًا.';
   gate.dataset.ready=String(enabled());
   load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';
  }
@@ -182,7 +182,7 @@ function broadcastV2Panel(a){
       // Keep this request locked in the current panel until a fresh history read confirms a different state.
      },true);
      const cancel=action('إلغاء الطلب',async()=>{if(activeJobs.has(d.id)||!confirm('إلغاء هذا الطلب؟'))return;activeJobs.add(d.id);run.disabled=cancel.disabled=true;try{await api('cancel',{id:d.id,confirm:true});activeJobs.delete(d.id);await loadHistory()}catch(e){result.textContent='تعذر الإلغاء؛ حدّث السجل للتحقق.'}});
-     run.disabled=cancel.disabled=activeJobs.has(d.id);const actions=el('div',undefined,'daily-actions');actions.append(run,cancel);c.append(actions,result);
+     run.disabled=cancel.disabled=activeJobs.has(d.id);if(activeJobs.has(d.id))result.textContent='طُلب التشغيل أو الإلغاء من هذه الصفحة. تابع الحالة ولا تكرر الطلب.';const actions=el('div',undefined,'daily-actions');actions.append(run,cancel);c.append(actions,result);
     }else activeJobs.delete(d.id);
     history.append(c);
    }
@@ -208,7 +208,7 @@ function notificationWorkspace(a){
  const add=(key,label,description,build)=>options.push({key,label,description,build});
  if(permitted(a,'notifications')){
   if(['exmore','3al-tabloh','sona3'].includes(a.id))add('broadcast','إشعار جماعي','لكل المشتركين أو إصدار محدد',()=>broadcastV2Panel(a));
-  if(a.id==='sona3')add('individual','إشعار لجهاز واحد','اختر تثبيتًا مسجلًا',()=>sonaInstallationsPanel());
+  if(a.id==='sona3')add('individual','إشعار لجهاز واحد','اختر تثبيتًا مسجلًا',()=>sonaInstallationsPanel(true));
   else if(a.id==='3al-tabloh'&&supported(a))add('individual','إشعار لجهاز Web','اختبار لاشتراك واحد',()=>webPushPanel());
   if(a.id==='sona3'||supported(a))add('test','إشعار تجريبي','أجهزة المالك أو نطاق الاختبار',()=>a.id==='sona3'?pilotPairPanel(a):operationsNotificationPanel(a));
  }
@@ -893,8 +893,31 @@ function sonaReleasePanel(a){
  panel.append(step(1,'بيانات الإصدار',version,code),step(2,'ملف التحديث والتوقيع',url,sha),step(3,'اعتماد الإصدار',publish,out));return panel;
 }
 
-function sonaInstallationsPanel(){
- const p=card('إشعار لجهاز واحد','أحدث 100 تثبيت من السجل الحالي. التسجيل لا يعني بالضرورة وجود إذن إشعارات صالح. لا تُرسل بيانات شخصية.'),out=el('div');
+function sonaSingleNotificationPanel(){
+ const p=card('إشعار لجهاز واحد','اختر تثبيتًا من سجل صُنّاع الحياة. لا يتطلب هذا المسار اعتماد الإرسال الجماعي.');
+ const platform=el('select'),recipient=el('select'),title=el('input'),body=el('textarea'),preview=el('div',undefined,'notification-preview'),out=el('p');
+ const label=(name,node)=>{const l=el('label',name);l.append(node);return l};out.setAttribute('role','status');preview.hidden=true;
+ let rows=[],selectedRows=[],reviewed=false,busy=false,loaded=false;
+ for(const [value,name] of [['all','كل المنصات'],['android','Android'],['web','Web']]){const o=el('option',name);o.value=value;platform.append(o)}
+ title.maxLength=80;title.placeholder='عنوان الإشعار';body.maxLength=400;body.placeholder='رسالة عامة فقط';
+ const deviceName=(r,i)=>'تثبيت '+(i+1)+' • '+(r.platform==='android'?'Android':'Web')+' • بناء '+r.versionCode+' • '+(r.lastSeen?.toDate?.()?.toLocaleString()||'وقت غير متاح');
+ function current(){return recipient.value===''?null:selectedRows[Number(recipient.value)]}
+ function refresh(){review.disabled=busy||!current();send.hidden=!reviewed;send.disabled=busy||!reviewed||!current();preview.hidden=!reviewed;load.disabled=busy;platform.disabled=recipient.disabled=title.disabled=body.disabled=busy}
+ function reset(){reviewed=false;preview.replaceChildren();out.textContent='';refresh()}
+ function populate(){selectedRows=rows.filter(r=>platform.value==='all'||r.platform===platform.value);recipient.replaceChildren();const first=el('option','اختر الجهاز');first.value='';recipient.append(first);for(const [i,r] of selectedRows.entries()){const o=el('option',deviceName(r,i));o.value=String(i);recipient.append(o)}recipient.value='';reset();out.textContent=loaded?(selectedRows.length?selectedRows.length+' تثبيت في القائمة — إذن الإشعارات غير مؤكد من هذا السجل.':'لا توجد تثبيتات مطابقة.'):''}
+ const load=action('عرض الأجهزة',async()=>{if(busy)return;busy=true;refresh();out.textContent='جارٍ تحميل الأجهزة…';try{rows=await window.appcoreSonaInstallations();loaded=true;populate()}catch{rows=[];loaded=false;populate();out.textContent='تعذر تحميل الأجهزة.'}finally{busy=false;refresh()}});
+ const review=action('معاينة الإشعار',()=>{if(busy||!current())return;if(!title.value.trim()||!body.value.trim()){out.textContent='اكتب العنوان والرسالة أولًا.';return}preview.replaceChildren(el('small',deviceName(current(),Number(recipient.value))),el('strong',title.value.trim()),el('p',body.value.trim()));reviewed=true;out.textContent='المعاينة فقط — لم يُرسل شيء.';refresh()});
+ const send=action('إرسال للجهاز المحدد',async()=>{const r=current();if(busy||!reviewed||!r||!confirm('إرسال الإشعار إلى هذا الجهاز فقط؟'))return;busy=true;refresh();let id;
+  try{id=await window.appcoreSonaInstallationPush(r.id,{title:title.value,body:body.value},true);reviewed=false;preview.replaceChildren();const commit=await window.appcoreDispatchOperation('webnotify',id);out.textContent='تم طلب تشغيل الإرسال؛ الاستلام غير مؤكد.';const follow=action('متابعة نتيجة التشغيل',async()=>{follow.disabled=true;try{const state=await window.appcoreOperationStatus(commit);out.textContent=state.status==='completed'?(state.conclusion==='success'?'اكتمل تشغيل الطلب؛ الاستلام غير مؤكد.':'انتهى التشغيل: '+(state.conclusion||'غير مؤكد')):state.status==='in_progress'?'جارٍ تشغيل الطلب…':'لم تكتمل العملية بعد.'}catch{out.textContent='تعذر التحقق من النتيجة.'}finally{follow.disabled=false}});receipt.replaceChildren(follow)}
+  catch{if(id){reviewed=false;preview.replaceChildren();out.textContent='تم حفظ الطلب؛ لم يتأكد تشغيله. لا تكرر الإرسال.';receipt.replaceChildren(el('small','معرّف الطلب: '+id))}else out.textContent='تعذر إنشاء الطلب.'}
+  finally{busy=false;refresh()}
+ },true);
+ const receipt=el('div');platform.onchange=populate;recipient.onchange=reset;for(const n of [title,body])n.addEventListener('input',reset);
+ p.classList.add('notification-composer');p.append(step(1,'اختيار الجهاز',label('المنصة',platform),load,label('التثبيت',recipient)),step(2,'كتابة الإشعار',label('العنوان',title),label('الرسالة',body)),step(3,'المعاينة والإرسال',review,preview,send,out,receipt));populate();return p;
+}
+function sonaInstallationsPanel(single=false){
+ if(single)return sonaSingleNotificationPanel();
+ const p=card('أجهزة صُنّاع الحياة المسجلة تلقائيًا','أحدث 100 تثبيت من السجل الحالي. التسجيل لا يعني بالضرورة وجود إذن إشعارات صالح. لا تُرسل بيانات شخصية.'),out=el('div');
  const load=action('عرض الأجهزة',async()=>{
   load.disabled=true;
   try{
