@@ -591,7 +591,8 @@ window.appcoreSonaInstallationPush=async(installation,notice,confirmed)=>{
  if(!ready||auth.currentUser?.uid!==owner||confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation))throw Error('Invalid request');
  const title=notice?.title?.trim(),body=notice?.body?.trim();
  if(typeof title!=='string'||!title||title.length>80||typeof body!=='string'||!body||body.length>400)throw Error('Invalid notice');
- const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ const probe=notice?.probeVersion;if(probe!==undefined&&(!Number.isSafeInteger(probe)||probe<62011||probe>2100000000))throw Error('Invalid V2 probe build');
+ const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp(),...(probe===undefined?{}:{probeVersion:probe})});
  return id;
 };
 

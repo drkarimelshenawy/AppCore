@@ -7,6 +7,8 @@ const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const text=(f,k)=>f?.[k]?.stringValue;
 const s=stringValue=>({stringValue}),ts=timestampValue=>({timestampValue}),n=value=>({integerValue:String(value)});
 export const WEB_BROADCAST_LIMIT=200;
+// Shared production and explicitly selected single-installation V2 probe payload.
+export function sona3BroadcastMessage(target,id,v,ttl=86400){return {...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'sona3',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:String(ttl)+'s'},webpush:{headers:{TTL:String(ttl)}}};}
 export function readBroadcast(fields,now){
  const project=text(fields,'projectId'),platform=text(fields,'platform'),audience=text(fields,'audience'),versionCode=Number(fields?.versionCode?.integerValue),title=text(fields,'title'),body=text(fields,'body'),created=Date.parse(fields?.createdAt?.timestampValue);
  const scope=broadcastTarget(project,platform,audience,versionCode);
@@ -52,7 +54,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.project==='sona3'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:v.project,audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'86400s'},webpush:{headers:{TTL:'86400'}}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const message=v.project==='sona3'?sona3BroadcastMessage(target,id,v):{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
    const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };

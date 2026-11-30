@@ -394,7 +394,8 @@ service cloud.firestore {
   match /webPushJobs/{id} {
     allow create: if owner() && id.matches('[0-9a-f-]{36}')
       && request.resource.data.keys().hasAll(['appId','installation','title','body','status','createdAt'])
-      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt','probeVersion'])
+      && (!('probeVersion' in request.resource.data) || (request.resource.data.probeVersion is int && request.resource.data.probeVersion >= 62011 && request.resource.data.probeVersion <= 2100000000))
       && request.resource.data.appId=='sona3' && request.resource.data.status=='queued'
       && request.resource.data.installation.matches('[A-Za-z0-9_-]{1,128}')
       && request.resource.data.title is string && request.resource.data.title.size()>0 && request.resource.data.title.size()<=80

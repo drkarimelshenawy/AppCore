@@ -83,3 +83,21 @@ test('Sona3 automatically registered device is targeted exclusively by its own r
  }});
  assert.equal((await api.sonanotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
 });
+
+test('Sona3 V2 single-device probe is exact-build, consent-gated, data-only and never targets a topic',async()=>{
+ const uid='probe-installation',name=root+'/webPushJobs/'+id,code=62015;
+ let allowed=false,claimed=false,sent=0,version=code;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('sona3'),installation:s(uid),title:s('V2 test'),body:s('One test device'),probeVersion:{integerValue:String(code)},status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/sona3Installations/'+uid))return Response.json({name:root+'/sona3Installations/'+uid,fields:{platform:s('android'),pushToken:s('fixture-token-1234567890'),versionCode:{integerValue:String(version)}}});
+  if(url.endsWith('/universalInstallations/sona3_android/items/'+uid))return Response.json({name:root+'/universalInstallations/sona3_android/items/'+uid,fields:{schemaVersion:{integerValue:'2'},projectId:s('sona3'),platform:s('android'),versionCode:{integerValue:String(code)},pushEnabled:{booleanValue:true},broadcastConsent:{booleanValue:allowed},features:{arrayValue:{values:[s('broadcast-v2'),s('version-targeting-v2')]}},lastSeen:job.createdAt}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  assert.equal(url,'https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send');assert.ok(claimed);
+  const m=JSON.parse(opts.body).message;assert.equal(m.token,'fixture-token-1234567890');assert.equal(m.topic,undefined);assert.equal(m.condition,undefined);assert.equal(m.notification,undefined);assert.equal(m.data.type,'appcore_broadcast_v2');assert.equal(m.data.versionCode,String(code));assert.equal(m.data.audience,'version');assert.equal(m.data.appcoreNotificationId,id);assert.equal(m.android.ttl,'300s');sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/not reported V2 consent/);assert.equal(claimed,false);allowed=true;version=62014;
+ await assert.rejects(api.webnotify(id),/build changed/);assert.equal(sent,0);version=code;
+ assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+ await assert.rejects(api.webnotify(id));assert.equal(sent,1);
+});

@@ -1,3 +1,4 @@
+import {sona3BroadcastMessage} from './broadcast-v2.mjs';
 import {pathToFileURL} from 'node:url';
 const project='appcore-2026',root=`projects/${project}/databases/(default)/documents`,base=`https://firestore.googleapis.com/v1/${root}`,s=stringValue=>({stringValue}),ts=timestampValue=>({timestampValue});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
@@ -18,6 +19,8 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   const paired=/^[a-f0-9]{64}$/.test(pair??''),registered=/^[A-Za-z0-9_-]{1,128}$/.test(installation??'');
   if(job.name!==name||!job.updateTime||f?.appId?.stringValue!=='sona3'||f.status?.stringValue!=='queued'||
    (paired===registered)||!Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error('Invalid Sona3 test request');
+  const probe=Object.hasOwn(f,'probeVersion'),probeVersion=Number(f?.probeVersion?.integerValue);
+  if(probe&&(!registered||!Number.isSafeInteger(probeVersion)||probeVersion<62011||probeVersion>2100000000))throw Error('Invalid single-device V2 probe');
   let data={type:'sona3_test'};
   if(Object.hasOwn(f,'title')||Object.hasOwn(f,'body')){
    const title=f.title?.stringValue,body=f.body?.stringValue;
@@ -32,11 +35,17 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   if(sub.name!==root+devicePath||!['web','android'].includes(platform)||typeof target!=='string'||target.length<20||target.length>4096)throw Error('Subscription unavailable');
   if(data.type==='sona3_notice'&&Number(sub.fields?.versionCode?.integerValue)<62006)throw Error('Device needs final notice-capable build');
   if(data.type==='sona3_notice'&&!/^[0-9]+$/.test(sub.fields?.versionCode?.integerValue??''))throw Error('Device version unavailable');
+  let message={token:target,data,android:{ttl:'300s'},webpush:{headers:{TTL:'300'}}};
+  if(probe){
+   if(Number(sub.fields.versionCode?.integerValue)!==probeVersion||data.type!=='sona3_notice')throw Error('Selected device build changed; refresh device list');
+   const registryPath='/universalInstallations/sona3_'+platform+'/items/'+installation,record=await req(base+registryPath),v=record.fields,seen=Date.parse(v?.lastSeen?.timestampValue),features=v?.features?.arrayValue?.values||[];
+   if(record.name!==root+registryPath||v?.projectId?.stringValue!=='sona3'||v?.platform?.stringValue!==platform||Number(v?.schemaVersion?.integerValue)!==2||Number(v?.versionCode?.integerValue)!==probeVersion||v?.pushEnabled?.booleanValue!==true||v?.broadcastConsent?.booleanValue!==true||!Number.isFinite(seen)||seen>clock()||clock()-seen>30*86400000||!['broadcast-v2','version-targeting-v2'].every(key=>features.some(item=>item.stringValue===key)))throw Error('Selected installation has not reported V2 consent and capability for this build');
+   // Only this exact token; no topic, no group, no trusted-capability grant.
+   message=sona3BroadcastMessage({token:target},id,{audience:'version',versionCode:probeVersion,title:data.title,body:data.body},300);
+  }
   await commit([patch(name,{status:s('sending')},{updateTime:job.updateTime})]);
   try{
-   const result=await req('https://fcm.googleapis.com/v1/projects/'+project+'/messages:send','POST',{
-    message:{token:target,data,android:{ttl:'300s'},webpush:{headers:{TTL:'300'}}}
-   });
+   const result=await req('https://fcm.googleapis.com/v1/projects/'+project+'/messages:send','POST',{message});
    if(!result.name?.startsWith('projects/'+project+'/messages/'))throw Error('No receipt');
    await commit([patch(name,{status:s('accepted_by_fcm')},{exists:true})]);
   }catch{
