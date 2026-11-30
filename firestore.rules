@@ -403,16 +403,16 @@ service cloud.firestore {
       && request.resource.data.createdAt==request.time
       && exists(/databases/$(database)/documents/sona3Installations/$(request.resource.data.installation));
   }
-  // Isolated V2 test group: owner selects 2–5 existing installations; runner validates every recipient again.
+  // Isolated V2 test group: owner selects 1–5 existing installations; runner validates every recipient again.
   match /webPushJobs/{id} {
     function member(i) { return request.resource.data.probeInstallations[i] is string && request.resource.data.probeInstallations[i].matches('[A-Za-z0-9_-]{1,128}'); }
     allow create: if owner() && id.matches('[0-9a-f-]{36}')
       && request.resource.data.keys().hasAll(['appId','probeInstallations','probeAudience','probeGroupVersion','probePlatform','title','body','status','createdAt'])
       && request.resource.data.keys().hasOnly(['appId','probeInstallations','probeAudience','probeGroupVersion','probePlatform','title','body','status','createdAt'])
       && request.resource.data.appId == 'sona3' && request.resource.data.status == 'queued'
-      && request.resource.data.probeInstallations is list && request.resource.data.probeInstallations.size() >= 2 && request.resource.data.probeInstallations.size() <= 5
+      && request.resource.data.probeInstallations is list && request.resource.data.probeInstallations.size() >= 1 && request.resource.data.probeInstallations.size() <= 5
       && request.resource.data.probeInstallations.toSet().size() == request.resource.data.probeInstallations.size()
-      && member(0) && member(1)
+      && member(0) && (request.resource.data.probeInstallations.size() < 2 || member(1))
       && (request.resource.data.probeInstallations.size() < 3 || member(2))
       && (request.resource.data.probeInstallations.size() < 4 || member(3))
       && (request.resource.data.probeInstallations.size() < 5 || member(4))
@@ -516,16 +516,11 @@ service cloud.firestore {
   }
   // The trusted capability registry is provisioned only after actual client acceptance.
   match /simpleTrustedCapabilities/{id} { allow get: if owner(); allow list, write: if false; }
-  function broadcastAllowed(project,platform,audience) {
-    let cap = get(/databases/$(database)/documents/simpleTrustedCapabilities/$(project + '_' + platform)).data;
-    return cap.state == 'verified' && cap.broadcastV2 == true
-      && (audience != 'version' || cap.versionTargetingV2 == true);
-  }
+  // Acceptance evidence is informational; only the owner may queue a supported scope.
   function validBroadcastScope(d) {
-    return (d.platform == 'android' && broadcastAllowed(d.projectId,'android',d.audience))
-      || (d.platform == 'web' && d.projectId in ['altabloh','sona3'] && broadcastAllowed(d.projectId,'web',d.audience))
-      || (d.platform == 'all' && broadcastAllowed(d.projectId,'android',d.audience)
-          && (d.projectId == 'exmore' || broadcastAllowed(d.projectId,'web',d.audience)));
+    let app = get(/databases/$(database)/documents/apps/$(d.projectId == 'altabloh' ? '3al-tabloh' : d.projectId)).data;
+    return app.modules is list && app.modules.hasAny(['notifications'])
+      && (d.platform in ['android','all'] || (d.platform == 'web' && d.projectId in ['altabloh','sona3']));
   }
   match /simpleBroadcastJobs/{id} {
     function valid() {

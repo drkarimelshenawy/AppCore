@@ -23,7 +23,7 @@ test('mixed runner checks consent, exact build, deduplicates and claims before s
   throw Error('Unexpected URL '+url);
  };
  const run=createBroadcastRunner({token:'fixture',fetchImpl:mock,clock:()=>100001});
- await assert.rejects(run(id),/not verified/);assert.equal(sends.length,0);allow=true;overflow=true;
+ overflow=true;
  await assert.rejects(run(id),/safe batch limit/);assert.equal(sends.length,0);assert.equal(claimed,false);assert.equal(final.status.stringValue,'blocked_capacity');overflow=false;
  const result=await run(id);assert.equal(result.status,'accepted_by_fcm');assert.equal(result.webAccepted,1);assert.equal(result.webSkipped,2);assert.equal(sends.length,2);
  assert.equal(sends[0].topic,'appcore_v2_sona3_android_v62008');assert.equal(sends[1].token,'fixture-token-at-least-20-chars');assert.equal(final.webAccepted.integerValue,'1');

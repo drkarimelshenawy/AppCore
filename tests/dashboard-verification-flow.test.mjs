@@ -38,15 +38,15 @@ const fold=(label,...nodes)=>{const d=el('details',label);d.append(...nodes);ret
 const step=(n,label,...nodes)=>{const d=el('section',label);d.append(...nodes);return d};
 const badge=(label)=>el('span',label),empty=text=>el('p',text);
 function extract(start,end,ctx,call){const src=fs.readFileSync('dashboard/app.js','utf8');return vm.runInNewContext(src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)))+'\n'+call,ctx)}
-test('broadcast checks readiness separately from history; preview remains available without approval',async()=>{
+test('broadcast acceptance evidence is informational; owner can send after preview',async()=>{
  const calls=[];let fail=false;
- const context={el,card,action,fold,step,badge,empty,confirm:()=>true,window:{appcoreBroadcastV2:async(op)=>{calls.push(op);if(op==='capabilities'){if(fail)throw Error('offline');return {android:{all:false,version:false},web:{all:true,version:false}}}if(op==='list')return [];throw Error('Unexpected queue')}}};
+ const context={el,card,action,fold,step,badge,empty,confirm:()=>true,window:{appcoreBroadcastV2:async(op)=>{calls.push(op);if(op==='capabilities'){if(fail)throw Error('offline');return {android:{all:false,version:false},web:{all:true,version:false}}}if(op==='list')return [];if(op==='queue')return {id:'job'};if(op==='send')return {status:'requested'};throw Error('Unexpected queue')}}};
  const root=extract('function broadcastV2Panel(','function notificationWorkspace(',context,"broadcastV2Panel({id:'sona3',name:'Sona3'})");
- await flush();assert.deepEqual(calls,['capabilities','list']);assert.ok(walk(root).some(n=>n.textContent.includes('Android — لم يُعتمد')));assert.ok(walk(root).some(n=>n.textContent==='معتمد للإرسال'));
+ await flush();assert.deepEqual(calls,['capabilities','list']);assert.ok(walk(root).some(n=>n.textContent.includes('Android — الاستقبال غير مؤكد')));assert.ok(walk(root).some(n=>n.textContent==='تم التحقق من الاستقبال'));
  const title=find(root,n=>n.placeholder==='عنوان الإشعار'),body=find(root,n=>n.placeholder==='اكتب رسالة عامة بدون بيانات شخصية');title.value='Test';body.value='Fixture';button(root,'معاينة الإشعار').onclick();
- assert.equal(button(root,'إرسال الإشعار').hidden,false);assert.equal(button(root,'إرسال الإشعار').disabled,true);await button(root,'إرسال الإشعار').onclick();assert.deepEqual(calls,['capabilities','list']);
- await button(root,'تحديث سجل الإرسال').onclick();assert.deepEqual(calls,['capabilities','list','list']);
- fail=true;await button(root,'إعادة فحص الجاهزية').onclick();assert.equal(button(root,'إرسال الإشعار').disabled,true);
+ assert.equal(button(root,'إرسال الإشعار').hidden,false);assert.equal(button(root,'إرسال الإشعار').disabled,false);await button(root,'إرسال الإشعار').onclick();assert.deepEqual(calls,['capabilities','list','queue','send','list']);
+ await button(root,'تحديث سجل الإرسال').onclick();assert.deepEqual(calls,['capabilities','list','queue','send','list','list']);
+ fail=true;await button(root,'إعادة فحص الجاهزية').onclick();assert.equal(button(root,'إرسال الإشعار').disabled,false);
 });
 test('notification workspace keeps one task visible and preserves drafts across task switching',()=>{
  let made=[];
@@ -68,5 +68,5 @@ test('Sona3 single-recipient preview never dispatches and only sends selected id
 test('group test only queues explicitly selected devices, never before preview',async()=>{
  const calls=[],ctx={el,card,action,step,empty,confirm:()=>true,window:{appcoreSonaInstallations:async()=>[{id:'a',platform:'android',versionCode:62015},{id:'b',platform:'android',versionCode:62015},{id:'c',platform:'android',versionCode:62015}],appcoreSonaGroupProbe:async(...x)=>{calls.push(x);return 'job'},appcoreDispatchOperation:async(...x)=>{calls.push(x);return 'commit'}}};
  const root=extract('function sonaGroupTestPanel(','function sonaSingleNotificationPanel(',ctx,'sonaGroupTestPanel()');
- await button(root,'تحميل أجهزة الاختبار').onclick();const boxes=walk(root).filter(n=>n.type==='checkbox');boxes[0].checked=true;boxes[0].onchange();assert.equal(button(root,'معاينة الاختبار').disabled,true);boxes[1].checked=true;boxes[1].onchange();find(root,n=>n.placeholder==='عنوان الاختبار').value='Test';find(root,n=>n.placeholder==='رسالة اختبار عامة').value='Body';button(root,'معاينة الاختبار').onclick();assert.equal(calls.length,0);await button(root,'إرسال الاختبار الجماعي').onclick();assert.equal(JSON.stringify(calls[0][1].ids),'["a","b"]');assert.deepEqual(calls[1],['webnotify','job']);
+ await button(root,'تحميل أجهزة الاختبار').onclick();const boxes=walk(root).filter(n=>n.type==='checkbox');boxes[0].checked=true;boxes[0].onchange();assert.equal(button(root,'معاينة الاختبار').disabled,false);find(root,n=>n.placeholder==='عنوان الاختبار').value='Test';find(root,n=>n.placeholder==='رسالة اختبار عامة').value='Body';button(root,'معاينة الاختبار').onclick();assert.equal(calls.length,0);await button(root,'إرسال الاختبار الجماعي').onclick();assert.equal(JSON.stringify(calls[0][1].ids),'["a"]');assert.deepEqual(calls[1],['webnotify','job']);
 });

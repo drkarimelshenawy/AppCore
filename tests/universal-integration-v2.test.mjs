@@ -35,15 +35,15 @@ test('installation consent, own stable identity, throttle, privacy and absent me
  assert.throws(()=>installationReport({...base,metrics:{updatesSucceeded:1}}));
  assert.throws(()=>installationReport({...base,platform:'all'}));
 });
-test('broadcast requires verified capability, scope, explicit approval and stays separate from legacy',async()=>{
+test('broadcast permits owner-approved scope without acceptance evidence and stays separate from legacy',async()=>{
  let dispatches=0;
  const service=broadcastStore({...firebase,db,assertOwner:()=>()=>{},publicOrigin:()=>true,dispatch:async()=>{dispatches++;return 'a'.repeat(40)}});
  const input={projectId:'sona3',platform:'android',audience:'version',versionCode:62007,title:'Fixture',body:'Emulator only',confirm:true};
  assert.equal((await service('capabilities',input)).android.all,false);
- await assert.rejects(service('queue',input),/not verified/);
+ const unverified=await service('queue',input);await service('cancel',{...input,id:unverified.id});
  await assertFails(firebase.setDoc(firebase.doc(db,'simpleTrustedCapabilities','sona3_android'),{state:'verified',broadcastV2:true,versionTargetingV2:true}));
  await env.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleTrustedCapabilities','sona3_android'),{state:'verified',broadcastV2:true,versionTargetingV2:true}));
- await assert.rejects(service('queue',{...input,platform:'all'}),/not verified/);
+ await assert.rejects(service('queue',{...input,platform:'invalid'}),/Unsupported broadcast scope/);
  await assert.rejects(service('queue',{...input,confirm:false}),/approval/);
  const job=await service('queue',input);assert.equal(dispatches,0);
  await assertFails(firebase.getDoc(firebase.doc(guest,'simpleBroadcastJobs',job.id)));

@@ -20,8 +20,8 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    if(!title||title.length>80||!body||body.length>400)throw Error('Invalid notification');
    const id=uuid(),ref=doc(db,'simpleBroadcastJobs',id);
    await runTransaction(db,async tx=>{
-    const a=await tx.get(doc(db,'apps',app)),records=await Promise.all(target.capabilities.map(k=>tx.get(doc(db,'simpleTrustedCapabilities',k))));check();
-    if(!a.data()?.modules?.includes('notifications')||records.some(r=>!supportsBroadcast(r.data(),input.audience)))throw Error('Broadcast not verified');
+    const a=await tx.get(doc(db,'apps',app));check();
+    if(!a.data()?.modules?.includes('notifications'))throw Error('Notifications disabled');
     tx.set(ref,{...target.job,title,body,status:'queued',createdAt:serverTimestamp()});
    });return {id,status:'queued'};
   }

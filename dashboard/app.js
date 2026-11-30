@@ -133,7 +133,7 @@ function broadcastV2Panel(a){
  const label=(name,node)=>{const l=el('label',name);l.append(node);return l};
  const versionRow=label('رقم بناء الإصدار المستهدف',version);
  const api=(action,input={})=>window.appcoreBroadcastV2(action,{projectId,...input});
- const enabled=()=>readiness==='ready'&&(platform.value==='all'?platforms:[platform.value]).every(k=>caps[k]?.[audience.value==='all'?'all':'version']===true);
+ const enabled=()=>true;
  const scopeText=()=>platformName(platform.value)+' · '+(audience.value==='version'?'بناء '+version.value:'كل المشتركين المؤهلين');
  const gate=el('p',undefined,'notification-gate');
  function refresh(){
@@ -141,12 +141,12 @@ function broadcastV2Panel(a){
   readinessText.replaceChildren();
   for(const k of platforms){
    const ok=readiness==='ready'&&caps[k]?.[audience.value==='all'?'all':'version']===true;
-   const state=readiness==='loading'||readiness==='idle'?'جارٍ فحص الجاهزية…':readiness==='error'?'تعذر فحص الاعتماد — أعد المحاولة':ok?'معتمد للإرسال':'لم يُعتمد لهذه الفئة بعد';
+   const state=readiness==='loading'||readiness==='idle'?'جارٍ فحص الجاهزية…':readiness==='error'?'تعذر فحص الاعتماد — أعد المحاولة':ok?'تم التحقق من الاستقبال':'لم يُختبر الاستقبال لهذه الفئة بعد';
    const row=el('div',undefined,'notification-readiness-row');row.append(el('strong',platformName(k)),badge(state,ok?'good':'neutral'));readinessText.append(row);
    // Screen reader summary and compact visible explanation for unavailable platforms.
-   if(readiness==='ready'&&!ok)readinessText.append(el('small',platformName(k)+' — لم يُعتمد؛ يلزم اختبار استقبال التطبيق واعتماده.'));
+   if(readiness==='ready'&&!ok)readinessText.append(el('small',platformName(k)+' — الاستقبال غير مؤكد؛ الاختبار اختياري.'));
   }
-  gate.textContent=readiness==='loading'||readiness==='idle'?'جارٍ التحقق من صلاحية الإرسال. يمكنك كتابة الرسالة ومعاينتها.':readiness==='error'?'تعذر التحقق من الاعتماد. أعد الفحص قبل الإرسال.':enabled()?'النطاق المحدد معتمد. المعاينة لا ترسل أي إشعار.':'الإرسال لهذا النطاق غير متاح بعد. المعاينة متاحة؛ يلزم اعتماد المنصات المحددة أولًا.';
+  gate.textContent='الإرسال متاح للمالك بعد المعاينة والتأكيد. حالة اختبار الاستقبال للمعلومات فقط؛ قبول FCM لا يثبت الوصول.';
   gate.dataset.ready=String(enabled());
   load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';
  }
@@ -194,7 +194,7 @@ function broadcastV2Panel(a){
  const historyLoad=action('تحديث سجل الإرسال',loadHistory);
  const historyFold=fold('سجل الإرسال ومتابعة الطلبات',historyLoad,history);
  const scope=el('div',undefined,'notification-scope');scope.append(label('المنصة',platform),label('المستلمون',audience));
- const readinessBox=el('div',undefined,'notification-readiness-box');readinessBox.append(readinessText,gate,load);if(a.id==='sona3')readinessBox.append(el('small','الإنتاج غير المعتمد؟ اختر «اختبار جماعي» من نوع الإرسال، لاختبار مجموعة أجهزة محددة.'));
+ const readinessBox=el('div',undefined,'notification-readiness-box');readinessBox.append(readinessText,gate,load);if(a.id==='sona3')readinessBox.append(el('small','«اختبار جماعي» اختياري ويمكن استخدامه مع جهاز واحد أو أكثر.'));
  const buttons=el('div',undefined,'daily-actions');buttons.append(send,approve);
  const limits=fold('ضوابط الإرسال',el('p','Web: بحد أقصى 200 موافقة في الدفعة؛ إذا تجاوز العدد الحد يتوقف الطلب قبل الإرسال. قبول مزود الإشعارات ليس إثباتًا للاستلام.'));
  p.append(step(1,'حدد المستلمين',scope,versionRow,readinessBox),step(2,'اكتب الإشعار',label('العنوان',title),label('الرسالة',body)),step(3,'المعاينة والإرسال',buttons,preview,status),historyFold,limits);
@@ -209,7 +209,7 @@ function notificationWorkspace(a){
  const add=(key,label,description,build)=>options.push({key,label,description,build});
  if(permitted(a,'notifications')){
   if(['exmore','3al-tabloh','sona3'].includes(a.id))add('broadcast','إشعار جماعي','لكل المشتركين أو إصدار محدد',()=>broadcastV2Panel(a));
-  if(a.id==='sona3')add('group-test','اختبار جماعي','جهازان إلى خمسة أجهزة اختبار',()=>sonaGroupTestPanel());
+  if(a.id==='sona3')add('group-test','اختبار جماعي','جهاز واحد إلى خمسة أجهزة اختبار',()=>sonaGroupTestPanel());
   if(a.id==='sona3')add('individual','إشعار لجهاز واحد','اختر تثبيتًا مسجلًا',()=>sonaInstallationsPanel(true));
   else if(a.id==='3al-tabloh'&&supported(a))add('individual','إشعار لجهاز Web','اختبار لاشتراك واحد',()=>webPushPanel());
   if(a.id==='sona3'||supported(a))add('test','إشعار تجريبي','أجهزة المالك أو نطاق الاختبار',()=>a.id==='sona3'?pilotPairPanel(a):operationsNotificationPanel(a));
@@ -896,7 +896,7 @@ function sonaReleasePanel(a){
 }
 
 function sonaGroupTestPanel(){
- const p=card('اختبار جماعي معزول','رسالة V2 واحدة إلى 2–5 أجهزة اختبار تختارها بنفسك. ليس إرسالًا لكل المستخدمين ولا اعتمادًا تلقائيًا.');
+ const p=card('اختبار جماعي معزول','رسالة V2 واحدة إلى 1–5 أجهزة اختبار تختارها بنفسك. ليس إرسالًا لكل المستخدمين ولا اعتمادًا تلقائيًا.');
  const platform=el('select'),audience=el('select'),version=el('input'),title=el('input'),body=el('textarea'),devices=el('div',undefined,'notification-test-devices'),preview=el('div',undefined,'notification-preview'),out=el('p'),receipt=el('p');
  out.setAttribute('role','status');receipt.setAttribute('role','status');
  const label=(name,node)=>{const l=el('label',name);l.append(node);return l};
@@ -906,11 +906,11 @@ function sonaGroupTestPanel(){
  const vr=label('رقم بناء الإصدار',version);let rows=[],picks=[],reviewed=false,busy=false,loaded=false,jobId=null;
  const selected=()=>picks.filter(x=>x.input.checked).map(x=>x.row);
  const code=()=>audience.value==='all'?0:Number(version.value);
- const valid=()=>selected().length>=2&&selected().length<=5&&(audience.value==='all'||Number.isSafeInteger(code())&&code()>=62011&&code()<=2100000000);
+ const valid=()=>selected().length>=1&&selected().length<=5&&(audience.value==='all'||Number.isSafeInteger(code())&&code()>=62011&&code()<=2100000000);
  function refresh(){vr.hidden=audience.value!=='version';review.disabled=busy||!valid();send.hidden=!reviewed;send.disabled=busy||!reviewed||!valid();preview.hidden=!reviewed;load.disabled=busy;follow.hidden=!jobId;for(const x of [platform,audience,version,title,body,...picks.map(x=>x.input)])x.disabled=busy}
  function reset(){reviewed=false;preview.replaceChildren();out.textContent='';refresh()}
  function populate(){picks=[];devices.replaceChildren();const eligible=rows.filter(r=>r.versionCode>=62011&&(platform.value==='all'||r.platform===platform.value)&&(audience.value==='all'||r.versionCode===code()));
-  for(const [i,r] of eligible.entries()){const input=el('input');input.type='checkbox';const l=el('label',undefined,'module-option');l.append(input,el('span','جهاز '+(i+1)+' · '+(r.platform==='android'?'Android':'Web')+' · بناء '+r.versionCode+' · '+(r.lastSeen?.toDate?.()?.toLocaleString()||'وقت غير متاح')));picks.push({row:r,input});input.onchange=()=>{if(selected().length>5){input.checked=false;}reset();out.textContent=selected().length+' أجهزة مختارة (2–5)'};devices.append(l)}
+  for(const [i,r] of eligible.entries()){const input=el('input');input.type='checkbox';const l=el('label',undefined,'module-option');l.append(input,el('span','جهاز '+(i+1)+' · '+(r.platform==='android'?'Android':'Web')+' · بناء '+r.versionCode+' · '+(r.lastSeen?.toDate?.()?.toLocaleString()||'وقت غير متاح')));picks.push({row:r,input});input.onchange=()=>{if(selected().length>5){input.checked=false;}reset();out.textContent=selected().length+' أجهزة مختارة (1–5)'};devices.append(l)}
   reset();if(loaded&&!eligible.length)devices.append(empty('لا توجد أجهزة مطابقة في السجل. افتح التطبيق وسجّل موافقات V2 أولًا.'));else if(loaded)out.textContent='اختر أجهزة الاختبار التي تملكها أو المصرح بها. يتم التحقق من الموافقات على الخادم.';
  }
  const load=action('تحميل أجهزة الاختبار',async()=>{if(busy)return;busy=true;refresh();out.textContent='جارٍ التحميل…';try{rows=await window.appcoreSonaInstallations();loaded=true;populate()}catch{rows=[];loaded=false;populate();out.textContent='تعذر تحميل الأجهزة.'}finally{busy=false;refresh()}});
