@@ -1,0 +1,42 @@
+import {chromium} from 'playwright';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import assert from 'node:assert/strict';
+const root=resolve('dashboard'),server=createServer(async(req,res)=>{
+ try{const url=new URL(req.url,'http://localhost');const file=resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)));if(!file.startsWith(root+sep))throw Error('path');const body=await readFile(file);res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'})[extname(file)]||'application/octet-stream');res.end(body)}catch{res.writeHead(404);res.end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true});
+const fixture=`
+window.appcoreHealthRuns=async()=>[];
+window.appcoreCheckGateway=async id=>({ok:true,appId:id});
+window.__session=()=>window.dispatchEvent(new CustomEvent('appcore-data',{detail:{connected:true,apps:[{id:'exmore',name:'ExMore',platforms:['android']},{id:'3al-tabloh',name:'ع التابلوه',platforms:['android','web']},{id:'sona3',name:'صُنّاع الحياة',platforms:['android','web'],modules:['notifications','releases','remote']}]}}));
+document.querySelector('#login').disabled=false;
+`;
+try{
+ for(const width of [320,360,390,768,1440]){
+  const page=await browser.newPage({viewport:{width,height:800}}),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/auth.js?*',r=>r.fulfill({status:200,contentType:'text/javascript',body:fixture}));
+  await page.route(url=>!url.href.startsWith(base),r=>r.abort());
+  await page.goto(base);await page.waitForFunction(()=>typeof window.__session==='function');await page.evaluate(()=>window.__session());
+  assert.equal(await page.locator('.app-list-row').count(),3);
+  assert.equal(await page.locator('.quick-section button').count(),4);
+  assert.equal(await page.locator('.minimal-header').evaluate(e=>Math.round(e.getBoundingClientRect().height)),56);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'overflow '+width);
+  assert.equal(await page.locator('.minimal-header').evaluate(e=>[...e.children].filter(n=>getComputedStyle(n).display!=='none').every(n=>{const r=n.getBoundingClientRect(),h=e.getBoundingClientRect();return r.left>=h.left-1&&r.right<=h.right+1&&r.top>=h.top-1&&r.bottom<=h.bottom+1})),true,'header row '+width);
+  if(width<=850)assert.ok(await page.locator('#menu').evaluate(n=>n.getBoundingClientRect().width<=40));
+  assert.equal(await page.locator('#login').isVisible(),false);
+  await page.locator('#account-menu summary').click();assert.equal(await page.locator('#login').isVisible(),true);
+  await page.locator('#search-menu summary').click();await page.waitForFunction(()=>!document.querySelector('#account-menu').open);
+  await page.locator('#navigation-search').fill('الإشعارات');await page.locator('#search-results button').first().click();
+  assert.equal(await page.evaluate(()=>location.hash),'#notifications');assert.equal(await page.locator('#search-menu').evaluate(n=>n.open),false);
+  await page.locator('.brand').click();await page.waitForFunction(()=>location.hash==='#overview');
+  await page.locator('#connection-menu summary').click();assert.equal(await page.locator('#notice').isVisible(),true);
+  await page.keyboard.press('Escape');assert.equal(await page.locator('#connection-menu').evaluate(n=>n.open),false);
+  await page.locator('#theme').click();assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('light')),true);
+  await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
+  assert.deepEqual(errors,[],'browser errors '+width);await page.close();console.log('PASS MINIMAL V3 '+width+'px');
+ }
+}finally{await browser.close();server.close()}
