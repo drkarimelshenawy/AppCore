@@ -180,3 +180,14 @@ test('central distribution accepts an attested project-specific APK only, never 
  assert.equal((await service('publish',input)).url,spec.url);
  assert.equal((await firebase.getDocs(firebase.query(firebase.collection(db,'simpleApkRequests'),firebase.where('projectId','==','sona3'),firebase.limit(50)))).size,1);
 });
+
+test('release messages are bilingual, bounded and backward-compatible',async()=>{
+ const {normalizePresentation,localizedPresentation}=await import('../dashboard/release-presentation.mjs');
+ assert.throws(()=>normalizePresentation({titleAr:'x'.repeat(101)}));
+ assert.equal(localizedPresentation({notes:'عربي'},'ar').title,'إصدار جديد متاح');
+ const service=centralReleaseStore({...deps(),publicOrigin:()=>false});
+ const ref=firebase.doc(db,'simpleReleases','sona3_android_pilot'),prior=(await firebase.getDoc(ref)).data();
+ const result=await service('publish',{...input,expectedRevision:prior.revision,presentation:{titleAr:'إصدار أحدث',titleEn:'New build',messageEn:'Improvements',notesEn:'Fixes'}});
+ assert.equal(result.titleAr,'إصدار أحدث');assert.equal(localizedPresentation(result,'en').notes,'Fixes');
+ await assertFails(firebase.setDoc(ref,{...(await firebase.getDoc(ref)).data(),revision:result.revision+1,titleAr:'x'.repeat(101),updatedAt:firebase.serverTimestamp()}));
+});

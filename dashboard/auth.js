@@ -18,12 +18,17 @@ const owner = "bnPCGBPKIcT0zbMlOcd6Z6ttGr22";
 let generation = 0;
 let ready = false;
 const allowedModules = new Set(['releases','notifications','analytics','crashes','remote','alerts','web','content','database']);
-window.appcoreCreateApp = async (id,name) => {
+window.appcoreCreateApp = async (id,name,setup={}) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
  if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || typeof name !== 'string' || !name.trim() || name.length>100) throw new Error('Invalid app');
  if (canonicalProjectId(id)!==id || ['exmore','altabloh','appcore'].includes(id)) throw new Error('Reserved project identity');
+ const requestedPlatforms=Array.isArray(setup.platforms)?[...new Set(setup.platforms)]:[];
+ const requestedModules=Array.isArray(setup.modules)?[...new Set(setup.modules)]:[];
+ const repository=String(setup.repository||'').trim(),requestedApplicationId=String(setup.applicationId||'').trim();
+ if(requestedPlatforms.some(p=>!['android','web','ios'].includes(p))||requestedModules.some(m=>!allowedModules.has(m))||
+  repository&&!/^[A-Za-z0-9._-]{1,100}$/.test(repository)||requestedApplicationId&&!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(requestedApplicationId))throw Error('Invalid requested setup');
  const ticket=generation;
- await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if((await tx.get(ref)).exists()) throw new Error('App already exists');tx.set(ref,{...identityMetadata(id),name:name.trim(),connected:false,modules:[],createdAt:serverTimestamp()});});
+ await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if((await tx.get(ref)).exists()) throw new Error('App already exists');tx.set(ref,{...identityMetadata(id),name:name.trim(),connected:false,modules:[],requestedPlatforms,requestedModules,repository,requestedApplicationId,createdAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
 };
 window.appcoreSaveModules = async (id, modules) => {

@@ -1,3 +1,4 @@
+import {normalizePresentation} from './release-presentation.mjs';
 import {canonicalProjectId} from './identity.mjs';
 import {validatePolicy} from './update-policy-v2.mjs';
 import {releaseSources, verifyWebMarker} from './release-sources.mjs';
@@ -24,6 +25,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       return snapshot.exists() ? snapshot.data() : null;
     }
     const policy = validatePolicy(input.policy,platform);
+    const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
@@ -64,7 +66,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
         sha256:candidate.sha256 || '', signerSha256:candidate.signerSha256 || '', size:candidate.size || 0,
         mode:policy.mode, minimumVersion:policy.minimumVersion, availableAt:policy.availableAt || 0,
         mandatoryAt:policy.mandatoryAt || 0, stopped:policy.stopped, notes:String(input.notes || '').slice(0,2000),
-        updatedAt:serverTimestamp()
+        ...presentation,updatedAt:serverTimestamp()
       };
       // Drafts cannot hide or replace an already distributed release.
       tx.set(target,record);

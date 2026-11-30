@@ -23,3 +23,6 @@ The optional advisory `simpleCapabilityReports/{projectId}_{platform}/items/{ano
 
 ### Central APK distribution
 V2 Android clients may accept an independently verified artifact at the exact content-addressed URL `https://github.com/drkarimelshenawy/AppCore/releases/download/appcore-{projectId}-{sha256}/signed.apk`, as well as the project's approved GitHub release origin. The project, digest, package, signer and version checks remain mandatory. Central URLs are not published to v1 clients. Owner upload stages a private draft; explicit confirmation authorizes making the asset public only after independent SDK verification. Release policy publication is a separate action.
+
+### Update presentation
+Optional bounded fields on v2 release records: titleAr/titleEn (100 chars each), messageAr/messageEn (500 each), notesEn (2000). Existing notes is Arabic/default release notes. Older records remain valid. Clients use localized defaults when empty and render all values as text, never executable markup. The Web SDK returns title/message/localized notes and the raw presentation fields.

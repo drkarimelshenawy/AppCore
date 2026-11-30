@@ -66,7 +66,7 @@ service cloud.firestore {
   function simpleReleaseShape(id, state) {
     let d = request.resource.data;
     return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
-      && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
+      && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
       && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3']
       && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
       && d.state == state && d.revision is int && d.revision > 0
@@ -78,6 +78,11 @@ service cloud.firestore {
       && (d.mode != 'scheduled' || d.availableAt > 0)
       && (d.mode != 'deadline' || d.mandatoryAt > d.availableAt)
       && d.stopped is bool && d.notes is string && d.notes.size() <= 2000 && d.updatedAt == request.time
+      && d.get('titleAr','') is string && d.get('titleAr','').size() <= 100
+      && d.get('titleEn','') is string && d.get('titleEn','').size() <= 100
+      && d.get('messageAr','') is string && d.get('messageAr','').size() <= 500
+      && d.get('messageEn','') is string && d.get('messageEn','').size() <= 500
+      && d.get('notesEn','') is string && d.get('notesEn','').size() <= 2000
       && (
         (d.platform == 'android' && d.mode != 'silent'
           && ((d.projectId == 'sona3' && d.versionCode == 62007 && d.versionName == '6.2.6'
