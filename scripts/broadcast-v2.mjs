@@ -49,7 +49,11 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
   await update(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});
   let androidAccepted=false,webAccepted=0,webSkipped=0,uncertain=0,androidReceipt='',seenTokens=new Set();
   const send=async target=>{
-   const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}}});
+   // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
+   // notification metrics in the client. Do not let FCM auto-display before those checks.
+   // Other applications retain their existing transport contract.
+   const message=v.project==='sona3'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:v.project,audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'86400s'},webpush:{headers:{TTL:'86400'}}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };
   if(wantsAndroid){try{androidReceipt=await send(providerTarget(v.project,'android',v.audience,v.versionCode));androidAccepted=true}catch{uncertain++}}
