@@ -28,6 +28,9 @@ jobs:
       - name: Verify isolated rules, old and new
         run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/universal-integration-v2.test.mjs tests/smart-update-v2.test.mjs tests/sona3-pilot-rules.test.cjs tests/registry-rules.test.cjs'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Verify an existing signed APK, never publish or install it
         run: |
           set -euo pipefail

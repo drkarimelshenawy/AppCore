@@ -6,6 +6,7 @@ import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testin
 import {installationReport,summarizeInstallations} from '../dashboard/installation-contract.mjs';
 import {createInstallationReporter} from '../sdk/web/installation-v2.mjs';
 import {broadcastStore} from '../dashboard/broadcast-store.mjs';
+import {approveClient} from '../scripts/approve-client-integration.mjs';
 const rules=fs.readFileSync('firestore.rules','utf8'),owner=rules.match(/request.auth.uid == '([^']+)'/)[1];
 let env,db,guest,client;
 before(async()=>{env=await initializeTestEnvironment({projectId:'demo-appcore',firestore:{rules}});db=env.authenticatedContext(owner).firestore();guest=env.unauthenticatedContext().firestore();client=env.authenticatedContext('fixture-installation',{firebase:{sign_in_provider:'anonymous'}}).firestore();await env.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'apps','sona3'),{modules:['notifications']}))});
@@ -49,4 +50,19 @@ test('broadcast requires verified capability, scope, explicit approval and stays
  await service('cancel',{...input,id:job.id});await assert.rejects(service('send',{...input,id:job.id}),/Not queued/);
  const next=await service('queue',input);assert.equal((await service('send',{...input,id:next.id})).status,'requested');assert.equal(dispatches,1);
  await assertFails(firebase.updateDoc(firebase.doc(db,'simpleBroadcastJobs',next.id),{status:'accepted_by_fcm'}));
+});
+
+test('Sona3 production config is gated by exact trusted platform',async()=>{
+ const data=platform=>({schemaVersion:1,projectId:'sona3',platform,revision:1,expiresAt:Date.now()+3600000,maintenance:false,flags:{}});
+ await assertFails(firebase.setDoc(firebase.doc(db,'publicConfigs','sona3_web'),data('web')));
+ await env.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleTrustedCapabilities','sona3_web'),{state:'verified',remoteConfigV2:true,broadcastV2:false,versionTargetingV2:false}));
+ await firebase.setDoc(firebase.doc(db,'publicConfigs','sona3_web'),data('web'));assert.equal((await firebase.getDoc(firebase.doc(guest,'publicConfigs','sona3_web'))).data().maintenance,false);
+ await assertFails(firebase.setDoc(firebase.doc(db,'publicConfigs','sona3_android'),data('android')));
+});
+test('trusted acceptance requires exact CI evidence and explicit approval',async()=>{
+ const req={projectId:'sona3',platform:'web',versionCode:62008,runId:'123',commit:'a'.repeat(40),broadcastV2:true,versionTargetingV2:true,remoteConfigV2:true,confirm:true};let writes=0,valid=false;
+ const fetchImpl=async(url,opts)=>{if(url.startsWith('https://api.github.com/'))return Response.json({id:123,status:'completed',conclusion:'success',head_sha:req.commit,name:valid?'AppCore V2 Device Acceptance':'Unrelated workflow',head_repository:{full_name:'drkarimelshenawy/Sona3'}});
+ writes++;assert.ok(url.endsWith('/simpleTrustedCapabilities/sona3_web'));return Response.json({})};
+ await assert.rejects(approveClient({...req,confirm:false},{googleToken:'fixture',fetchImpl}));await assert.rejects(approveClient(req,{googleToken:'fixture',fetchImpl}),/Evidence not accepted/);assert.equal(writes,0);
+ valid=true;await approveClient(req,{googleToken:'fixture',fetchImpl});assert.equal(writes,1);
 });

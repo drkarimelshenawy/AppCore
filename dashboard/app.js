@@ -119,7 +119,7 @@ function universalInstallationsPanel(a,metricsOnly=false){
  }catch{out.textContent='تعذر قراءة التقارير'}finally{load.disabled=platform.disabled=false}});platform.onchange=()=>{out.replaceChildren()};p.append(platform,load,out);return p;
 }
 function broadcastV2Panel(a){
- const p=card('إشعار عام أو لإصدار محدد','يُرسل فقط إلى المنصات التي تم اعتماد تكاملها. قبول FCM ليس دليل استلام.');
+ const p=card('إشعار عام أو لإصدار محدد','يُرسل فقط إلى المنصات المعتمدة. Web: حتى 200 موافقة في الدفعة، وإلا يتوقف الإرسال. قبول FCM ليس دليل استلام.');
  const projectId=a.id==='3al-tabloh'?'altabloh':a.id,platform=el('select'),audience=el('select'),version=el('input'),title=el('input'),body=el('textarea'),status=el('p'),history=el('div'),preview=el('p');let caps={},busy=false,reviewed=false;
  for(const [k,l] of [...(a.id==='exmore'?[['android','Android']]:[['android','Android'],['web','Web'],['all','كل المنصات']])]){const o=el('option',l);o.value=k;platform.append(o)}
  for(const [k,l] of [['all','كل المشتركين المؤهلين'],['version','إصدار محدد']]){const o=el('option',l);o.value=k;audience.append(o)}

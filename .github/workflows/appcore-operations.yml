@@ -120,6 +120,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - run: sdkmanager "build-tools;35.0.0"
       - uses: google-github-actions/auth@v3
         id: auth

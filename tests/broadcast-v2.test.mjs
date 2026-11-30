@@ -1,24 +1,30 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {providerTarget,broadcastTarget} from '../dashboard/broadcast-contract.mjs';
-import {createBroadcastRunner} from '../scripts/broadcast-v2.mjs';
-test('topic targets are derived only from approved project and platform',()=>{
+import {createBroadcastRunner,WEB_BROADCAST_LIMIT} from '../scripts/broadcast-v2.mjs';
+test('Android topics only, strict scope',()=>{
  assert.equal(providerTarget('exmore','android','version',81).topic,'appcore_v2_exmore_android_v81');
- assert.equal(providerTarget('sona3','all','all',0).condition,"'appcore_v2_sona3_android_all' in topics || 'appcore_v2_sona3_web_all' in topics");
- assert.throws(()=>broadcastTarget('exmore','web','all',0));assert.throws(()=>broadcastTarget('sona3','all','version',0));
+ assert.throws(()=>providerTarget('sona3','all','all',0));assert.throws(()=>providerTarget('sona3','web','all',0));assert.throws(()=>broadcastTarget('exmore','web','all',0));
 });
-test('trusted runner checks capability and claims before FCM; provider receipt is not delivery',async()=>{
- const id='00000000-0000-4000-8000-000000000001',root='projects/appcore-2026/databases/(default)/documents',s=stringValue=>({stringValue});
- const job={projectId:s('sona3'),platform:s('all'),audience:s('all'),versionCode:{integerValue:'0'},title:s('Test'),body:s('Fixture'),status:s('queued'),createdAt:{timestampValue:new Date(100000).toISOString()}};
- let allow=false,claimed=false,sends=0;
+test('mixed runner checks consent, exact build, deduplicates and claims before sending',async()=>{
+ const id='00000000-0000-4000-8000-000000000001',root='projects/appcore-2026/databases/(default)/documents',s=stringValue=>({stringValue}),n=value=>({integerValue:String(value)});
+ const job={projectId:s('sona3'),platform:s('all'),audience:s('version'),versionCode:n(62008),title:s('Test'),body:s('Fixture'),status:s('queued'),createdAt:{timestampValue:new Date(100000).toISOString()}};
+ const reg='universalInstallations/sona3_web/items/';
+ const consent=(uid,version=62008,allowed=true)=>({name:root+'/'+reg+uid,fields:{schemaVersion:n(2),projectId:s('sona3'),platform:s('web'),versionCode:n(version),broadcastConsent:{booleanValue:allowed},pushEnabled:{booleanValue:true},lastSeen:{timestampValue:new Date(100000).toISOString()}}});
+ let allow=false,claimed=false,sends=[],overflow=false,final;
  const mock=async(url,o)=>{
   if(url.includes('/simpleBroadcastJobs/'))return Response.json({name:root+'/simpleBroadcastJobs/'+id,updateTime:'revision',fields:job});
   if(url.includes('/apps/'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
-  if(url.includes('/simpleTrustedCapabilities/'))return Response.json({name:root+'/simpleTrustedCapabilities/'+url.split('/').at(-1),fields:{state:s('verified'),broadcastV2:{booleanValue:allow}}});
-  if(url.endsWith(':commit')){claimed=true;return Response.json({});}
-  if(url.includes('fcm.googleapis.com')){assert.equal(claimed,true);sends++;const msg=JSON.parse(o.body).message;assert.ok(msg.condition.includes('sona3_web_all'));return Response.json({name:'projects/appcore-2026/messages/fixture'});}
-  throw Error('Unexpected URL');
+  if(url.includes('/simpleTrustedCapabilities/'))return Response.json({name:root+'/simpleTrustedCapabilities/'+url.split('/').at(-1),fields:{state:s('verified'),broadcastV2:{booleanValue:allow},versionTargetingV2:{booleanValue:allow}}});
+  if(url.endsWith(':runQuery'))return Response.json(overflow?Array.from({length:WEB_BROADCAST_LIMIT+1},(_,i)=>({document:consent('fixture'+i)})):[{document:consent('one')},{document:consent('wrong',62007)},{document:consent('withdrawn')},{document:consent('duplicate')}]);
+  if(url.includes('/'+reg)){const uid=url.split('/').at(-1);return Response.json(consent(uid,62008,uid!=='withdrawn'))}
+  if(url.includes('/sona3Installations/'))return Response.json({name:root+'/sona3Installations/'+url.split('/').at(-1),fields:{platform:s('web'),versionCode:n(62008),pushToken:s('fixture-token-at-least-20-chars')}});
+  if(url.endsWith(':commit')){const v=JSON.parse(o.body).writes[0];if(v.update.fields.status.stringValue==='sending')claimed=true;else final=v.update.fields;return Response.json({});}
+  if(url.includes('fcm.googleapis.com')){assert.equal(claimed,true);sends.push(JSON.parse(o.body).message);return Response.json({name:'projects/appcore-2026/messages/fixture'});}
+  throw Error('Unexpected URL '+url);
  };
  const run=createBroadcastRunner({token:'fixture',fetchImpl:mock,clock:()=>100001});
- await assert.rejects(run(id),/not verified/);assert.equal(sends,0);allow=true;
- assert.equal((await run(id)).status,'accepted_by_fcm');assert.equal(sends,1);
+ await assert.rejects(run(id),/not verified/);assert.equal(sends.length,0);allow=true;overflow=true;
+ await assert.rejects(run(id),/safe batch limit/);assert.equal(sends.length,0);assert.equal(claimed,false);assert.equal(final.status.stringValue,'blocked_capacity');overflow=false;
+ const result=await run(id);assert.equal(result.status,'accepted_by_fcm');assert.equal(result.webAccepted,1);assert.equal(result.webSkipped,2);assert.equal(sends.length,2);
+ assert.equal(sends[0].topic,'appcore_v2_sona3_android_v62008');assert.equal(sends[1].token,'fixture-token-at-least-20-chars');assert.equal(final.webAccepted.integerValue,'1');
 });
