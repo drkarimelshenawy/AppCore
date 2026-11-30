@@ -1,0 +1,76 @@
+// Android opt-in topics; Web reuses existing private tokens with explicit general-message consent.
+import {pathToFileURL} from 'node:url';
+import {broadcastTarget,providerTarget,supportsBroadcast} from '../dashboard/broadcast-contract.mjs';
+const root='projects/appcore-2026/databases/(default)/documents',fsBase='https://firestore.googleapis.com/v1/'+root;
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
+const text=(f,k)=>f?.[k]?.stringValue;
+const s=stringValue=>({stringValue}),ts=timestampValue=>({timestampValue}),n=value=>({integerValue:String(value)});
+export const WEB_BROADCAST_LIMIT=200;
+export function readBroadcast(fields,now){
+ const project=text(fields,'projectId'),platform=text(fields,'platform'),audience=text(fields,'audience'),versionCode=Number(fields?.versionCode?.integerValue),title=text(fields,'title'),body=text(fields,'body'),created=Date.parse(fields?.createdAt?.timestampValue);
+ const scope=broadcastTarget(project,platform,audience,versionCode);
+ if(text(fields,'status')!=='queued'||!title?.trim()||title.length>80||!body?.trim()||body.length>400||!Number.isFinite(created)||created>now||now-created>86400000)throw Error('Invalid or expired broadcast');
+ return {project,platform,audience,versionCode,title,body,scope};
+}
+export function eligibleWeb(fields,v,now){
+ const code=Number(fields?.versionCode?.integerValue),seen=Date.parse(fields?.lastSeen?.timestampValue);
+ return Number(fields?.schemaVersion?.integerValue)===2&&text(fields,'projectId')===v.project&&text(fields,'platform')==='web'&&fields?.broadcastConsent?.booleanValue===true&&fields?.pushEnabled?.booleanValue===true&&Number.isSafeInteger(code)&&code>0&&code<=2100000000&&Number.isFinite(seen)&&seen<=now&&seen>=now-30*86400000&&(v.audience==='all'||code===v.versionCode);
+}
+export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now()}){
+ if(!token)throw Error('Google credential required');
+ async function request(url,method='GET',body,optional=false){
+  const r=await fetchImpl(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(optional&&r.status===404){await r.body?.cancel();return null}
+  if(!r.ok){await r.body?.cancel();throw Error('Provider request failed');}return r.json();
+ }
+ const update=(name,fields,currentDocument)=>request(fsBase+':commit','POST',{writes:[{update:{name,fields},updateMask:{fieldPaths:Object.keys(fields)},currentDocument}]});
+ return async id=>{
+  if(!uuid.test(id||''))throw Error('Invalid broadcast ID');
+  const path='simpleBroadcastJobs/'+id,name=root+'/'+path,doc=await request(fsBase+'/'+path);
+  if(doc.name!==name||!doc.updateTime)throw Error('Unexpected broadcast document');
+  const v=readBroadcast(doc.fields,clock()),legacy=v.project==='altabloh'?'3al-tabloh':v.project;
+  const app=await request(fsBase+'/apps/'+legacy),modules=app.fields?.modules?.arrayValue?.values;
+  if(app.name!==root+'/apps/'+legacy||!modules?.some(m=>m.stringValue==='notifications'))throw Error('Notifications disabled');
+  for(const key of v.scope.capabilities){
+   const cap=await request(fsBase+'/simpleTrustedCapabilities/'+key);
+   if(cap.name!==root+'/simpleTrustedCapabilities/'+key||!supportsBroadcast({state:text(cap.fields,'state'),broadcastV2:cap.fields?.broadcastV2?.booleanValue,versionTargetingV2:cap.fields?.versionTargetingV2?.booleanValue},v.audience))throw Error('Broadcast capability not verified');
+  }
+  const wantsWeb=v.platform==='web'||v.platform==='all'&&v.project!=='exmore',wantsAndroid=v.platform!=='web';
+  let ids=[];const registry='universalInstallations/'+v.project+'_web/items/';
+  if(wantsWeb){
+   const rows=await request(fsBase+'/universalInstallations/'+v.project+'_web:runQuery','POST',{structuredQuery:{from:[{collectionId:'items'}],where:{fieldFilter:{field:{fieldPath:'broadcastConsent'},op:'EQUAL',value:{booleanValue:true}}},limit:WEB_BROADCAST_LIMIT+1}});
+   if(!Array.isArray(rows))throw Error('Invalid Web registry response');
+   const docs=rows.filter(r=>r.document).map(r=>r.document);
+   if(docs.length>WEB_BROADCAST_LIMIT){await update(name,{status:s('blocked_capacity'),finishedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});throw Error('Web broadcast exceeds safe batch limit; nothing sent');}
+   const prefix=root+'/'+registry;
+   ids=[...new Set(docs.filter(d=>d.name?.startsWith(prefix)&&eligibleWeb(d.fields,v,clock())).map(d=>d.name.slice(prefix.length)).filter(uid=>uidPattern.test(uid)))];
+  }
+  await update(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});
+  let androidAccepted=false,webAccepted=0,webSkipped=0,uncertain=0,androidReceipt='',seenTokens=new Set();
+  const send=async target=>{
+   const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}}});
+   if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
+  };
+  if(wantsAndroid){try{androidReceipt=await send(providerTarget(v.project,'android',v.audience,v.versionCode));androidAccepted=true}catch{uncertain++}}
+  async function sendWeb(uid){
+   try{
+    const latest=await request(fsBase+'/'+registry+uid,'GET',undefined,true);
+    if(!latest||latest.name!==root+'/'+registry+uid||!eligibleWeb(latest.fields,v,clock())){webSkipped++;return}
+    const tokenPath=v.project==='sona3'?'sona3Installations/'+uid:'webPushSubscriptions/'+uid;
+    const subscription=await request(fsBase+'/'+tokenPath,'GET',undefined,true),t=text(subscription?.fields,v.project==='sona3'?'pushToken':'token');
+    if(!subscription||subscription.name!==root+'/'+tokenPath||typeof t!=='string'||t.length<20||t.length>4096||v.project==='sona3'&&(text(subscription.fields,'platform')!=='web'||Number(subscription.fields.versionCode?.integerValue)!==Number(latest.fields.versionCode.integerValue))||seenTokens.has(t)){webSkipped++;return}
+    seenTokens.add(t);await send({token:t});webAccepted++;
+   }catch{uncertain++}
+  }
+  for(let i=0;i<ids.length;i+=8)await Promise.all(ids.slice(i,i+8).map(sendWeb));
+  const status=uncertain?'unknown_or_failed':androidAccepted||webAccepted?'accepted_by_fcm':'no_eligible_recipients';
+  await update(name,{status:s(status),androidAccepted:{booleanValue:androidAccepted},webAccepted:n(webAccepted),webSkipped:n(webSkipped),uncertain:n(uncertain),...(androidReceipt?{messageId:s(androidReceipt)}:{}),finishedAt:ts(new Date(clock()).toISOString())},{exists:true});
+  if(uncertain)throw Error('Partial or uncertain provider result; never auto-resend');
+  return {status,androidAccepted,webAccepted,webSkipped,uncertain};
+ };
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ if(process.env.OPERATIONS_CONFIRM!=='true')throw Error('Explicit approval required');
+ createBroadcastRunner({token:process.env.GOOGLE_ACCESS_TOKEN})(process.argv[2]).then(v=>console.log(JSON.stringify(v))).catch(e=>{console.error(e.message);process.exitCode=1});
+}

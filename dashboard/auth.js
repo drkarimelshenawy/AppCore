@@ -1,3 +1,5 @@
+import {broadcastStore} from './broadcast-store.mjs';
+import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
@@ -151,7 +153,7 @@ return {published:true,code:d.code};});
 
 // Explicit owner publication; local functionality is never gated by this record.
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
- if((id==='sona3'&&scope!=='pilot')||!['pilot','production'].includes(scope))throw Error('Invalid scope');
+ if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
  const {targetFor,publicConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform),ticket=generation;
@@ -160,6 +162,7 @@ window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='pr
   const draft=await tx.get(doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform)));
   const ref=doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform),old=await tx.get(ref);
   if(ticket!==generation||auth.currentUser?.uid!==owner||!app.exists()||!(app.data().modules??['remote']).includes('remote')||!draft.exists()||draft.data().revision!==expectedRevision)throw Error('Draft changed');
+  if(id==='sona3'&&scope==='production'){const cap=await tx.get(doc(db,'simpleTrustedCapabilities','sona3_'+platform));if(cap.data()?.state!=='verified'||cap.data()?.remoteConfigV2!==true)throw Error('Production remote control not verified for this platform');}
   const config=normalizeConfig(draft.data().config);
   const value=publicConfig({schemaVersion:1,...target,revision:(old.exists()?old.data().revision:0)+1,expiresAt:Date.now()+23*3600000,maintenance:config.maintenance,flags:config.flags},target);
 
@@ -639,4 +642,19 @@ window.appcoreStageApk=async(app,file,confirm)=>{
  const staged=await r.json();check();
  if(staged.sha256!==sha||staged.size!==file.size||staged.url!==spec.url||!Number.isSafeInteger(staged.releaseId)||!Number.isSafeInteger(staged.assetId))throw Error('Invalid upload receipt');
  return {...staged,confirm:true};
+};
+
+window.appcoreBroadcastV2=broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreUniversalInstallations=async(app,platform)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),target=project+'_'+platform;
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target))throw Error('Unsupported target');
+ const snap=await getDocs(query(collection(db,'universalInstallations',target,'items'),orderBy('lastSeen','desc'),limit(100)));check();
+ const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+ const aliasSnap=await getDocs(query(collection(db,'universalDeviceAliases',target,'items'),limit(100)));check();const aliases=new Map(aliasSnap.docs.map(d=>[d.id,d.data().name]));
+ return {summary:summarizeInstallations(rows),rows:rows.map(d=>({id:d.id,name:aliases.get(d.id)||'',versionCode:d.versionCode,pushEnabled:d.pushEnabled,lastSeen:d.lastSeen,features:d.features}))};
+};
+window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
+ const check=requireSimpleOwner(),target=canonicalProjectId(app)+'_'+platform;
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target)||! /^(?:[A-Za-z0-9_-]{1,128})$/.test(uid)||typeof name!=='string'||!name.trim()||name.length>60||/[\u0000-\u001f<>]/.test(name))throw Error('Invalid alias');
+ check();await setDoc(doc(db,'universalDeviceAliases',target,'items',uid),{name:name.trim(),updatedAt:serverTimestamp()});
 };

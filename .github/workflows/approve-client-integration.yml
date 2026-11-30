@@ -1,0 +1,73 @@
+name: Approve verified AppCore client integration
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        type: choice
+        options: [exmore, altabloh, sona3]
+        required: true
+      platform:
+        type: choice
+        options: [android, web]
+        required: true
+      version_code:
+        type: string
+        required: true
+      evidence_run:
+        description: Successful AppCore V2 Device Acceptance run ID in the app repository
+        type: string
+        required: true
+      client_commit:
+        type: string
+        required: true
+      broadcast:
+        description: Real consent and general notification tested
+        type: boolean
+        default: false
+      version_targeting:
+        description: Real old-version unsubscribe and new-version targeting tested
+        type: boolean
+        default: false
+      remote_config:
+        description: Real online/offline remote config recovery tested
+        type: boolean
+        default: false
+      confirm_real_device:
+        description: I verified real devices, consent, withdrawal and no private payloads; approve only selected capabilities
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  approve:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && inputs.confirm_real_device == true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Validate real acceptance reference and save selected capabilities
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          APPCORE_CLIENT_EVIDENCE_TOKEN: ${{ secrets.APPCORE_CLIENT_EVIDENCE_TOKEN }}
+          PROJECT: ${{ inputs.project }}
+          PLATFORM: ${{ inputs.platform }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          RUN_ID: ${{ inputs.evidence_run }}
+          CLIENT_COMMIT: ${{ inputs.client_commit }}
+          BROADCAST: ${{ inputs.broadcast }}
+          VERSION_TARGETING: ${{ inputs.version_targeting }}
+          REMOTE_CONFIG: ${{ inputs.remote_config }}
+          OWNER_CONFIRMS_REAL_DEVICE: ${{ inputs.confirm_real_device }}
+        run: node scripts/approve-client-integration.mjs

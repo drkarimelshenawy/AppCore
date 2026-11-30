@@ -84,10 +84,14 @@ service cloud.firestore {
    allow delete: if owner() && id in ['exmore','3al-tabloh','sona3'];
   }
   // Public configuration contains no private or device data. Publication stays gated.
+  function sona3RemoteAccepted(id) {
+    let cap = get(/databases/$(database)/documents/simpleTrustedCapabilities/$(id)).data;
+    return id in ['sona3_android','sona3_web'] && cap.state == 'verified' && cap.remoteConfigV2 == true;
+  }
   match /publicConfigs/{id} {
-   allow get: if id in ['exmore_android','altabloh_android','altabloh_web'];
+   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'];
    allow list: if owner();
-   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web']
+   allow create, update: if owner() && (id in ['exmore_android','altabloh_android','altabloh_web'] || sona3RemoteAccepted(id))
     && request.resource.data.keys().hasOnly(['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'])
     && request.resource.data.schemaVersion == 1
     && id == request.resource.data.projectId + '_' + request.resource.data.platform
@@ -156,7 +160,7 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly([
         'appId','action','createdAt'
       ])
-      && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish'])
+      && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish']) || (request.resource.data.appId == 'sona3' && request.resource.data.action == 'config.publish' && (sona3RemoteAccepted('sona3_android') || sona3RemoteAccepted('sona3_web')))
       || (request.resource.data.appId in ['exmore','3al-tabloh']
       && request.resource.data.action in [
         'release.publish',
@@ -487,6 +491,71 @@ service cloud.firestore {
     allow create: if owner() && simpleReleaseShape(id,'prepared') && request.resource.data.revision == 1;
     allow update: if owner() && simpleReleaseShape(id,'prepared')
       && request.resource.data.revision == resource.data.revision + 1;
+  }
+  // The trusted capability registry is provisioned only after actual client acceptance.
+  match /simpleTrustedCapabilities/{id} { allow get: if owner(); allow list, write: if false; }
+  function broadcastAllowed(project,platform,audience) {
+    let cap = get(/databases/$(database)/documents/simpleTrustedCapabilities/$(project + '_' + platform)).data;
+    return cap.state == 'verified' && cap.broadcastV2 == true
+      && (audience != 'version' || cap.versionTargetingV2 == true);
+  }
+  function validBroadcastScope(d) {
+    return (d.platform == 'android' && broadcastAllowed(d.projectId,'android',d.audience))
+      || (d.platform == 'web' && d.projectId in ['altabloh','sona3'] && broadcastAllowed(d.projectId,'web',d.audience))
+      || (d.platform == 'all' && broadcastAllowed(d.projectId,'android',d.audience)
+          && (d.projectId == 'exmore' || broadcastAllowed(d.projectId,'web',d.audience)));
+  }
+  match /simpleBroadcastJobs/{id} {
+    function valid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt'])
+        && d.projectId in ['exmore','altabloh','sona3'] && d.audience in ['all','version']
+        && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience == 'version' && d.versionCode > 0 && d.versionCode <= 2100000000))
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 80
+        && d.body is string && d.body.size() > 0 && d.body.size() <= 400
+        && d.status == 'queued' && d.createdAt == request.time && validBroadcastScope(d);
+    }
+    allow read: if owner();
+    allow create: if owner() && id.matches('[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}') && valid();
+    allow update: if owner() && resource.data.status == 'queued'
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'cancelled';
+    allow delete: if false;
+  }
+
+  // Unified opt-in operational metadata. No push token or hardware/account ID.
+  match /universalInstallations/{target}/items/{uid} {
+    function selfInstallation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    function validInstallation() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['schemaVersion','projectId','platform','versionCode','features','pushEnabled','broadcastConsent','metrics','lastSeen'])
+      && d.keys().hasOnly(['schemaVersion','projectId','platform','versionCode','features','pushEnabled','broadcastConsent','metrics','lastSeen'])
+      && d.schemaVersion == 2 && target in ['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web']
+      && target == d.projectId+'_'+d.platform && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
+      && d.features is list && d.features.size() <= 7 && d.features.hasOnly(['required-update-v2','safe-web-activation-v2','notification-receipts-v2','registration-v2','remote-config-v2','broadcast-v2','version-targeting-v2'])
+      && (d.platform == 'web' || !d.features.hasAny(['safe-web-activation-v2']))
+      && d.pushEnabled is bool && d.broadcastConsent is bool && (!d.broadcastConsent || d.pushEnabled) && (d.metrics == null || (d.metrics is map
+      && d.metrics.keys().hasAll(['updatesSucceeded','updatesFailed','notificationsReceived','notificationsOpened'])
+      && d.metrics.keys().hasOnly(['updatesSucceeded','updatesFailed','notificationsReceived','notificationsOpened'])
+      && d.metrics.updatesSucceeded is int && d.metrics.updatesSucceeded >= 0 && d.metrics.updatesSucceeded <= 1000000
+      && d.metrics.updatesFailed is int && d.metrics.updatesFailed >= 0 && d.metrics.updatesFailed <= 1000000
+      && d.metrics.notificationsReceived is int && d.metrics.notificationsReceived >= 0 && d.metrics.notificationsReceived <= 1000000
+      && d.metrics.notificationsOpened is int && d.metrics.notificationsOpened >= 0 && d.metrics.notificationsOpened <= d.metrics.notificationsReceived))
+      && d.lastSeen == request.time;
+    }
+    allow get: if owner() || selfInstallation();
+    allow list: if owner() && request.query.limit <= 100;
+    allow create: if selfInstallation() && validInstallation();
+    allow update: if selfInstallation() && validInstallation() && request.resource.data.projectId == resource.data.projectId && request.resource.data.platform == resource.data.platform
+      && (request.time >= resource.data.lastSeen + duration.value(1,'h') || request.resource.data.versionCode != resource.data.versionCode || request.resource.data.pushEnabled != resource.data.pushEnabled || request.resource.data.broadcastConsent != resource.data.broadcastConsent);
+    allow delete: if selfInstallation() || owner();
+  }
+  match /universalDeviceAliases/{target}/items/{uid} {
+    allow get: if owner();
+    allow list: if owner() && request.query.limit <= 100;
+    allow create, update: if owner() && target in ['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web']
+      && exists(/databases/$(database)/documents/universalInstallations/$(target)/items/$(uid))
+      && request.resource.data.keys().hasOnly(['name','updatedAt']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60 && request.resource.data.updatedAt == request.time;
+    allow delete: if owner();
   }
   match /{document=**} { allow read, write: if false; }
  }
