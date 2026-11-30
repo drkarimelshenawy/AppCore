@@ -27,6 +27,7 @@ jobs:
       - run: npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
       - name: Verify isolated rules, old and new
         run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/universal-integration-v2.test.mjs tests/smart-update-v2.test.mjs tests/sona3-pilot-rules.test.cjs tests/registry-rules.test.cjs'
+      - uses: android-actions/setup-android@v3
       - name: Verify an existing signed APK, never publish or install it
         run: |
           set -euo pipefail
@@ -35,6 +36,7 @@ jobs:
           APPCORE_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" APPCORE_PACKAGE=com.sona3.app APPCORE_SIGNER_SHA256=e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511 node scripts/releases/inspect-apk.mjs "$RUNNER_TEMP/known.apk" > "$RUNNER_TEMP/verified.json"
           node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1]));if(a.sha256!=="524ff2aa2c5750e9b597bdd40e14ccefcbb41ed88d9ba1f185414f0d5c3f0217"||a.size!==4354089||a.versionCode!==62007)throw Error("Known APK mismatch");console.log("Verified original Sona3 release, package, certificate, hash, size and version")' "$RUNNER_TEMP/verified.json"
       - name: Report deployed Web marker readiness without writing
+        if: always()
         run: |
           node --input-type=module <<'JS'
           import {verifyWebMarker} from './dashboard/release-sources.mjs';

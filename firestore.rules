@@ -84,10 +84,14 @@ service cloud.firestore {
    allow delete: if owner() && id in ['exmore','3al-tabloh','sona3'];
   }
   // Public configuration contains no private or device data. Publication stays gated.
+  function sona3RemoteAccepted(id) {
+    let cap = get(/databases/$(database)/documents/simpleTrustedCapabilities/$(id)).data;
+    return id in ['sona3_android','sona3_web'] && cap.state == 'verified' && cap.remoteConfigV2 == true;
+  }
   match /publicConfigs/{id} {
-   allow get: if id in ['exmore_android','altabloh_android','altabloh_web'];
+   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'];
    allow list: if owner();
-   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web']
+   allow create, update: if owner() && (id in ['exmore_android','altabloh_android','altabloh_web'] || sona3RemoteAccepted(id))
     && request.resource.data.keys().hasOnly(['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'])
     && request.resource.data.schemaVersion == 1
     && id == request.resource.data.projectId + '_' + request.resource.data.platform
@@ -156,7 +160,7 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly([
         'appId','action','createdAt'
       ])
-      && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish'])
+      && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish']) || (request.resource.data.appId == 'sona3' && request.resource.data.action == 'config.publish' && (sona3RemoteAccepted('sona3_android') || sona3RemoteAccepted('sona3_web')))
       || (request.resource.data.appId in ['exmore','3al-tabloh']
       && request.resource.data.action in [
         'release.publish',
