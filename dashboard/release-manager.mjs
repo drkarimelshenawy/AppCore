@@ -36,6 +36,9 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     if(published&&channel.value==='production'&&!published.stopped)onNotify(app.value,published);
   });
   notify.hidden=true;
+  const emergency=el('div'),stopNow=action(t('إيقاف توزيع V2 الآن','Stop V2 distribution now'),()=>emergencyAction('stop')),removeEnforcement=action(t('إلغاء الإلزام الآن','Remove required update now'),()=>emergencyAction('remove-enforcement'));
+  emergency.append(stopNow,removeEnforcement);emergency.hidden=true;
+  async function emergencyAction(command){if(!published||!confirm(t('تغيير سياسة الإصدار المنشور فقط؟ لن تتغير تحديثات V1.','Change the published V2 policy only? V1 is unaffected.')))return;await run(async()=>{published=await api(command,{...target(),confirm:true,expectedRevision:published.revision});invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(published);report(t('تم حفظ سياسة الإصدار المنشور.','Published policy saved.'));});void load();}
   const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
   let staged=null;
   let selected, candidates=[], published=null, draft=null, generation=0, busy=false;
@@ -56,6 +59,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     updateButtons();
     refreshSource();
     notify.hidden=!published||channel.value!=='production'||published.stopped;
+    emergency.hidden=!published;stopNow.disabled=busy||loading||!published||published.stopped;removeEnforcement.disabled=busy||loading||!published||!(published.minimumVersion||['required','deadline'].includes(published.mode));
   }
   const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode) : t('لا يوجد إصدار منشور في هذه القناة.','No published release in this channel.');
   async function load() {
@@ -83,12 +87,12 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
         if(request===generation)display(value);
       }
     } catch {if(request===generation)report(t('تعذر قراءة القناة. تحقق من اتصال الحساب وقواعد الوصول.','Could not read this channel. Check authentication and access rules.'))}
-    finally{if(request===generation){loading=false;updateButtons();refreshSource();}}
+    finally{if(request===generation){loading=false;display(selected);}}
   }
   async function run(fn) {
     if(busy||loading)return;
     busy=true;
-    for(const node of [app,platform,channel,source,assets,file,discover,verify,upload,showRequests,pending,checkUpload,mode,minimum,available,deadline,stopped,legacy,notes,...Object.values(messages),previewMessage,save,publish])node.disabled=true;
+    for(const node of [app,platform,channel,source,assets,file,discover,verify,upload,showRequests,pending,checkUpload,mode,minimum,available,deadline,stopped,legacy,notes,...Object.values(messages),previewMessage,save,publish,stopNow,removeEnforcement])node.disabled=true;
     try{await fn()}catch(error){report(error.message==='Revision conflict'?t('عُدّل السجل في جلسة أخرى. أعد تحميل القناة.','Another session changed this record. Reload the channel.'):t('تعذر إكمال الإجراء: ','Action failed: ')+error.message)}
     finally{
       busy=false;
@@ -255,7 +259,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
   const one=step(1,t('اختيار التطبيق','Choose application'),t('الاختبار هو الخيار الآمن الافتراضي.','Pilot is the safe default.'));
-  const scope=el('div',undefined,'release-scope');scope.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel));one.append(scope,current);
+  const scope=el('div',undefined,'release-scope');scope.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel));one.append(scope,current,emergency);
   const two=step(2,t('اختيار الإصدار','Choose release'),t('اختر طريقة واحدة. AppCore يفحص الملف قبل النشر.','Choose one source. AppCore verifies the file before publication.'));
   two.append(sourceRow,discover,ghRow,verify,apkRow,upload,checkUpload,status,metadata,technical,history);
   const three=step(3,t('نوع التحديث والمميزات','Update type and release notes'));

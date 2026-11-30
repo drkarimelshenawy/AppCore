@@ -24,6 +24,20 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       check();
       return snapshot.exists() ? snapshot.data() : null;
     }
+    // Emergency stop or removal of enforcement must work even when the artifact host is down.
+    if(['stop','remove-enforcement'].includes(action)){
+      if(input.confirm!==true||channel==='production'&&!publicOrigin())throw Error('Publication not permitted here');
+      return runTransaction(db,async tx=>{
+        const snapshot=await tx.get(ref);check();
+        if(!snapshot.exists())throw Error('No published V2 release');
+        const prior=snapshot.data();
+        if(prior.revision!==input.expectedRevision)throw Error('Revision conflict');
+        const record={...prior,revision:prior.revision+1,mode:action==='remove-enforcement'?'optional':prior.mode,
+          minimumVersion:action==='remove-enforcement'?0:prior.minimumVersion,mandatoryAt:action==='remove-enforcement'?0:prior.mandatoryAt,
+          stopped:action==='stop'?true:prior.stopped,updatedAt:serverTimestamp()};
+        tx.set(ref,record);return record;
+      });
+    }
     const policy = validatePolicy(input.policy,platform);
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
