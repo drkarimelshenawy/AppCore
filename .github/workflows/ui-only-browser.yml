@@ -1,0 +1,19 @@
+name: UI-only browser acceptance
+on:
+  push:
+    branches: [test/appcore-ui-only]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/ui-only-browser.mjs
+      - run: node --test tests/final-operations.test.mjs
