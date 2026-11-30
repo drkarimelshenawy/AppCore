@@ -1,6 +1,6 @@
 {
-  "operation": "verifyapk",
-  "notificationId": "sona3_683d11ab64b487b1b38d9407d549e3113d7a0f647f0c34866b2ade7ed3e5e03c",
+  "operation": "webnotify",
+  "notificationId": "0cd5f7d4-d761-4d39-ba0c-c5cffac8372f",
   "confirm": true,
-  "invocation": "5ab07310-039e-4024-89cc-45b9174512e1"
+  "invocation": "2aaf5729-dd7e-49ee-900e-3f21142bf73e"
 }
