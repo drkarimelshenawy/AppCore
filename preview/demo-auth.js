@@ -62,7 +62,7 @@ const analytics=[{day:'2026-11-29',id:'2026-11-29',activeUsers:3,sessions:4,even
 window.appcoreSona3DailyAnalytics=async()=>({android:analytics,web:analytics});
 window.appcoreCall=async name=>name==='getAnalyticsSummary'?{status:'available',rows:analytics,web:{status:'available',rows:analytics}}:{items:[],entries:[],alerts:[],issues:[],flags:{}};
 window.appcoreKeepAlive=async()=>({status:'demo',enabled:true,paused:false,lastSuccess:Date.now(),nextAt:Date.now()+28800000,dailyRequests:3,requestLimit:6,monthlyRequests:20,schedule:{mode:'interval',hours:8},history:[],alerts:[],revision:1});
-window.appcoreBulletin=async(id,mode,v)=>{const k='bulletin:'+id;return mode==='read'?read(k,{revision:0,active:false}):write(k,{...v,revision:1,active:mode==='publish'})};
+window.appcoreBulletin=async(id,mode,v)=>{const k='bulletin:'+id+':'+(v?.scope||'pilot');return mode==='read'?read(k,{revision:0,active:false}):write(k,{...v,revision:1,active:mode==='publish'})};
 window.appcoreCheckGateway=async()=>({demo:true});window.appcoreCreateApp=async(id,name,setup)=>{apps=[...apps,{id,name,requestedPlatforms:setup.platforms,modules:[],connected:false}];session()};
 window.appcoreSaveModules=async()=>{};window.appcoreOperationStatus=async commit=>({commit,status:'completed',conclusion:'success'});window.appcoreDispatchOperation=async()=> 'a'.repeat(40);
 window.appcoreExternalStatus=async()=>({github:{status:'not-configured'},sentry:{status:'not-configured'}});
