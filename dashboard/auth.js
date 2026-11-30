@@ -152,6 +152,16 @@ return {published:true,code:d.code};});
 }
 
 // Explicit owner publication; local functionality is never gated by this record.
+window.appcoreRemoteState=async(id,platform,scope)=>{
+ if(!ready||auth.currentUser?.uid!==owner||!['pilot','production'].includes(scope))throw Error('Unauthorized or invalid scope');
+ const ticket=generation,{targetFor}=await import('./integration-v1.mjs'),target=targetFor(id,platform);
+ const draft=await window.appcoreConfigDraft(id,platform,undefined,undefined,scope);
+ const published=await getDoc(doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform));
+ let allowed=true;if(id==='sona3'&&scope==='production'){const cap=await getDoc(doc(db,'simpleTrustedCapabilities','sona3_'+platform));allowed=cap.data()?.state==='verified'&&cap.data()?.remoteConfigV2===true;}
+ if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session changed');
+ const value=published.data(),valid=value&&value.expiresAt>Date.now();
+ return {draft,allowed,config:valid?{maintenance:value.maintenance,flags:value.flags}:{maintenance:false,flags:{}},expiresAt:valid?value.expiresAt:null};
+};
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
  if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
@@ -275,7 +285,7 @@ window.appcoreBulletin = async (id, action, input={}) => {
      !['exmore','3al-tabloh','sona3'].includes(id))
     throw Error('Unauthorized');
 
-  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(id==='sona3'&&scope!=='pilot'))throw Error('Invalid scope');
+  const scope=input.scope??'production';if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
   const ref=doc(db,scope==='pilot'?'pilotBulletins':'publicBulletins',id);
 
   return runTransaction(db,async tx=>{

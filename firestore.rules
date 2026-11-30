@@ -160,7 +160,7 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly([
         'appId','action','createdAt'
       ])
-      && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish']) || (request.resource.data.appId == 'sona3' && request.resource.data.action == 'config.publish' && (sona3RemoteAccepted('sona3_android') || sona3RemoteAccepted('sona3_web')))
+      && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish','bulletin.publish','bulletin.revoke']) || (request.resource.data.appId == 'sona3' && request.resource.data.action == 'config.publish' && (sona3RemoteAccepted('sona3_android') || sona3RemoteAccepted('sona3_web')))
       || (request.resource.data.appId in ['exmore','3al-tabloh']
       && request.resource.data.action in [
         'release.publish',
@@ -177,11 +177,11 @@ service cloud.firestore {
   }
 
   match /publicBulletins/{appId} {
-    allow get: if appId in ['exmore','3al-tabloh'];
+    allow get: if appId in ['exmore','3al-tabloh','sona3'];
     allow list: if owner();
 
     allow create, update: if owner()
-      && appId in ['exmore','3al-tabloh']
+      && appId in ['exmore','3al-tabloh','sona3']
       && request.resource.data.keys().hasAll([
         'appId','title','body','active','revision','updatedAt'
       ])

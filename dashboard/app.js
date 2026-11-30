@@ -62,7 +62,7 @@ function heading(title,detail,english){const n=el('div',undefined,'page-heading'
 function grid(cards,cls='card-grid'){const n=el('div',undefined,cls);n.append(...cards.filter(Boolean));return n}
 function metric(label,value,ico,detail){const n=el('section',undefined,'card metric-card'),r=el('div',undefined,'metric-icon');r.append(el('p',label),icon(ico));n.append(r,el('div',String(value),'metric'),el('small',detail));return n}
 function sectionHeading(label){const n=el('div',undefined,'section-heading');n.append(el('h2',label));main.append(n);return n}
-const dailyNav=[['overview','الرئيسية'],['apps','تطبيقاتي'],['notifications','الإشعارات'],['updates','التحديثات'],['followup','المتابعة'],['settings','الإعدادات'],['advanced','الأدوات المتقدمة']];
+const dailyNav=[['overview','الرئيسية'],['apps','تطبيقاتي'],['updates','التحديثات'],['notifications','الإشعارات'],['remote','التحكم عن بُعد'],['devices','الأجهزة'],['analytics','الإحصائيات'],['followup','المتابعة'],['content','المحتوى'],['logs','السجل'],['settings','الإعدادات'],['advanced','الأدوات المتقدمة']];
 function fold(title,...nodes){const d=el('details',undefined,'daily-fold');d.append(el('summary',title),...nodes.filter(Boolean));return d}
 function stack(nodes){const d=el('div',undefined,'daily-stack');d.append(...nodes.filter(Boolean));return d}
 function step(n,title,...nodes){const box=el('section',undefined,'daily-step'),h=el('div',undefined,'daily-step-heading');h.append(el('span',String(n),'daily-step-number'),el('h2',title));box.append(h,...nodes.filter(Boolean));return box}
@@ -235,8 +235,8 @@ function notificationWorkspace(a){
  const selectTool=key=>{for(const b of choices.children)b.setAttribute('aria-pressed',String(b.dataset.key===key));for(const [k,n] of cache)n.hidden=k!==key;
   if(!cache.has(key)){const item=options.find(x=>x.key===key);const n=item.build();cache.set(key,n);area.append(n)}cache.get(key).hidden=false;
  };
- for(const item of options){const b=action('',()=>selectTool(item.key));b.dataset.key=item.key;b.className='notification-choice';b.append(el('strong',item.label));b.title=item.description;choices.append(b)}
- root.append(el('h2','الإشعارات','notification-section-title'),choices,area);selectTool(options[0].key);return root;
+ for(const item of options){const b=action('',()=>selectTool(item.key));b.dataset.key=item.key;b.className='notification-choice';b.append(icon(({broadcast:'bell',individual:'device','group-test':'layers',test:'pulse',bulletin:'content',advanced:'settings'})[item.key]||'bell'),el('strong',item.label));b.title=item.description;choices.append(b)}
+ root.append(choices,area);selectTool(options[0].key);return root;
 }
 
 function integrationSection(a,k){
@@ -268,11 +268,11 @@ function appWorkspace(a){
  for(const [key,label] of core)t.append(tabButton(key,label==='نظرة عامة'?'نظرة عامة':label==='التحكم عن بُعد'?'التحكم':label));
  navBox.append(t);
  if(extra.length){const current=extra.find(([k])=>k===appTab),more=fold(current?'المزيد · '+current[1]:'المزيد');more.classList.add('app-more');more.open=false;
- const links=el('div',undefined,'quick-grid');for(const [key,label] of extra){const b=action(label,()=>navigate(a.id,key));b.setAttribute('aria-current',String(key===appTab));links.append(b)}more.append(links);navBox.append(more)}
+ const links=el('div',undefined,'app-more-grid');for(const [key,label] of extra){const b=action(label,()=>navigate(a.id,key));b.prepend(icon(({devices:'device',analytics:'chart',content:'database',operations:'workflow',audit:'terminal'})[key]||'layers'));b.setAttribute('aria-current',String(key===appTab));links.append(b)}more.append(links);navBox.append(more)}
  main.append(navBox);
  if(appTab==='notifications'){main.append(notificationWorkspace(a));return}
  const nodes=integrationSection(a,appTab);
- if(appTab==='summary'){main.append(fold('إعدادات الربط والخدمات',...nodes));const tasks=el('div',undefined,'quick-grid');for(const [k,label] of available.filter(([k])=>k!=='summary'))tasks.append(action(label,()=>navigate(a.id,k)));main.append(fold('جميع أدوات التطبيق',tasks))}
+ if(appTab==='summary'){main.append(...nodes.filter(Boolean).slice(0,1),fold('إعدادات الربط والخدمات',...nodes.filter(Boolean).slice(1)))}
  else if(appTab==='releases'&&['exmore','3al-tabloh','sona3'].includes(a.id))main.append(v2ReleasePanel(a.id),fold('التحديثات الأصلية V1',chooseTool(nodes)));
  else main.append(chooseTool(nodes));
 }
@@ -282,7 +282,7 @@ function closeNav(){document.querySelector('.sidebar').classList.remove('open');
 function navigate(key,tab='summary'){appTab=tab;const hash='#'+encodeURIComponent(key)+(pages.some(p=>p[0]===key)?'':'/'+encodeURIComponent(tab));if(location.hash!==hash)history.pushState(null,'',hash);show(key);closeNav();closeHeaderMenus();main.focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'})}
 function show(key){active=key;main.replaceChildren();for(const b of nav.children)b.setAttribute('aria-current',String(b.dataset.key===key||(b.dataset.key==='apps'&&apps.some(a=>a.id===key))||(b.dataset.key==='followup'&&['monitor','operations','analytics','keepalive'].includes(key))||(b.dataset.key==='settings'&&['remote','devices','content'].includes(key))));const page=pages.find(p=>p[0]===key);document.title='AppCore | '+(page?.[1]||apps.find(a=>a.id===key)?.name||'مركز التحكم');if(key==='overview'){overview();return}if(key==='apps'){applications();return}const a=apps.find(a=>a.id===key);if(a){appWorkspace(a);return}if(!page){overview();return}
  const [,,en]=page;const descriptions={operations:'اعتماد عمليات التشغيل الآمنة، وقراءة نتائج GitHub.',monitor:'فحص لحظي وسجل محفوظ؛ لا يعادل قياس التوافر المستمر.',analytics:'إحصائيات Android وWeb منفصلة، ولقطات تشخيص مجمعة.',notifications:'حدد التطبيق ونوع الرسالة، ثم راجع المستلمين والنتيجة.',content:'إدارة المسودات والنشر في نطاق الاختبار أو الإنتاج.',logs:'سجلات التحكم والتدقيق والتنبيهات الإدارية.',settings:'هوية المنصة وروابط إعداد الخدمات الخارجية.'};heading(page[1],descriptions[key],en);
- if(key==='advanced'){const p=card('الأدوات المتقدمة','الوظائف الأصلية دون تغيير');for(const [title,items] of [['الخدمات والعمليات',[['operations','العمليات'],['monitor','المراقبة والصحة'],['keepalive','الحارس الذكي']]],['البيانات والتقارير',[['analytics','التحليلات والتشخيص'],['content','المحتوى والكتالوجات'],['devices','الأجهزة'],['remote','التحكم عن بُعد']]],['الأمان والسجلات',[['logs','السجل والتدقيق']]]])p.append(fold(title,...items.map(([k,l])=>action(l,()=>navigate(k)))));main.append(p);return}
+ if(key==='advanced'){const p=card('مركز الأدوات المتقدمة','أدوات فنية واستثنائية، منفصلة عن الإدارة اليومية.');p.append(action('العمليات الفنية',()=>navigate('operations')),action('المراقبة التفصيلية',()=>navigate('monitor')),action('حارس الخدمات',()=>navigate('keepalive')));main.append(p);if(connected){const a=useAppPicker('advanced',x=>permitted(x,'remote'));if(a)main.append(advancedConfigPanel(a),fold('استيراد تقارير الفحص',healthHistoryPanel()))}return}
  if(key==='followup'){main.append(healthSummary(),publicHealthPanel(),fold('عمليات المتابعة',action('فتح العمليات',()=>navigate('operations'))),fold('الإحصائيات والتشخيص',action('فتح التحليلات',()=>navigate('analytics'))),fold('سجل الفحص والتنبيهات',action('فتح المراقبة',()=>navigate('monitor'))),fold('الحارس الذكي',action('فتح الحارس',()=>navigate('keepalive'))));return}
  if(key==='updates'||key==='devices'||key==='remote'){
   if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
@@ -292,7 +292,7 @@ function show(key){active=key;main.replaceChildren();for(const b of nav.children
  }
  if(key==='keepalive'){main.append(connected?keepAlivePanel():empty('سجل الدخول بحساب المالك.'));return;}
  if(key==='monitor'){main.append(grid([publicHealthPanel(),healthSummary(),connected?healthHistoryPanel():null,connected&&apps.some(x=>x.id==='sona3')?sona3AlertPanel():null]));return}
- if(key==='settings'){const p=card('الإعدادات','اختر المهمة المطلوبة');p.append(action('التحكم عن بُعد',()=>navigate('remote')),action('الأجهزة وأجهزتي',()=>navigate('devices')),action('المحتوى',()=>navigate('content')),fold('المظهر والتكاملات',settingsPanel(),connected?externalStatusPanel():null));main.append(p);return}
+ if(key==='settings'){main.append(settingsPanel(),connected?externalStatusPanel():empty('سجل الدخول لعرض التكاملات.'));return}
  if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
  const target=useAppPicker(key,key==='content'?x=>x.id==='sona3'||permitted(x,'content')||permitted(x,'database'):key==='analytics'?x=>x.id==='sona3'||permitted(x,'analytics')||permitted(x,'crashes'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?x=>x.id==='sona3'||supported(x):()=>true);if(!target)return;
  if(key==='notifications'){main.append(notificationWorkspace(target));return}const cards=integrationSection(target,key==='logs'?'audit':key);main.append(stack(cards))}
@@ -352,8 +352,36 @@ function servicePanel(a,kind){
  return panel;
 }
 
-function configDraftPanel(a){const p=card("إعدادات التحكم عن بُعد","النشر اختياري ومؤقت ولا يعطل الوظائف المحلية. إنتاج صُنّاع الحياة يتطلب اعتماد المنصة أولًا.");const scope=el("select");for(const [v,t] of [["pilot","اختبار — منفصل"],["production","إنتاج — للمستخدمين"]]){const o=el("option",t);o.value=v;scope.append(o)}const platform=el("select"),editor=el("textarea"),load=el("button","تحميل المسودة"),save=el("button","حفظ المسودة"),publish=el("button","نشر المسودة المحفوظة"),status=el("p","");for(const k of (a.id==="exmore"?["android"]:["android","web"])){const o=el("option",k);o.value=k;platform.append(o);}let revision=null,busy=false;function refresh(){load.disabled=busy;platform.disabled=scope.disabled=busy;save.disabled=busy||revision===null;publish.disabled=busy||!revision||!(["exmore","3al-tabloh","sona3"].includes(a.id));}function reset(){revision=null;editor.value="{}";refresh();}platform.onchange=scope.onchange=reset;reset();async function act(fn){if(busy)return;busy=true;refresh();try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;refresh();}}load.onclick=()=>act(async()=>{const d=await window.appcoreConfigDraft(a.id,platform.value,undefined,undefined,scope.value);revision=d.revision;editor.value=JSON.stringify(d.config,null,2);status.textContent="تم التحميل";});save.onclick=()=>act(async()=>{const d=await window.appcoreConfigDraft(a.id,platform.value,JSON.parse(editor.value),revision,scope.value);revision=d.revision;editor.value=JSON.stringify(d.config,null,2);status.textContent="تم حفظ المسودة";});publish.onclick=()=>{if(!confirm(scope.value==="production"?"تأكيد تغيير إعدادات الإنتاج للمستخدمين؟":"نشر إعدادات الاختبار المعزولة؟"))return;return act(async()=>{const d=await window.appcorePublishConfig(a.id,platform.value,revision,true,scope.value);status.textContent="تم حفظ الإعداد المنشور — الإصدار "+d.revision+"؛ وصوله للأجهزة غير متحقق بعد.";});};p.append(step(1,'اختيار المنصة والبيئة',scope,platform,load),step(2,'تعديل المسودة',editor,save),step(3,'اعتماد النشر',publish,status));return p;}
+function configDraftPanel(a){
+ const p=card('التحكم عن بُعد','الإعدادات المنشورة مؤقتة؛ الوظائف المحلية تبقى متاحة.'),scope=el('select'),platform=el('select'),status=el('p'),fields=el('div',undefined,'remote-fields');
+ scope.setAttribute('aria-label','بيئة التحكم');platform.setAttribute('aria-label','المنصة');
+ for(const [v,t] of [['production','المستخدمون'],['pilot','اختبار منفصل']]){const o=el('option',t);o.value=v;scope.append(o)}
+ for(const k of a.id==='exmore'?['android']:['android','web']){const o=el('option',k==='android'?'Android':'Web');o.value=k;platform.append(o)}
+ let state=null,busy=false,controls=[];
+ const reload=action('تحديث الإعدادات',()=>load()),apply=action('حفظ وتطبيق',()=>commit(),true),reset=action('استعادة الافتراضي',()=>{for(const [key,i] of controls)i.checked=false;status.textContent='تم اختيار القيم الافتراضية؛ اضغط حفظ وتطبيق لاعتمادها.'});
+ status.setAttribute('role','status');
+ function lock(){scope.disabled=platform.disabled=reload.disabled=busy;apply.disabled=busy||!state||!state.allowed;reset.disabled=apply.disabled;for(const [,i] of controls)i.disabled=apply.disabled}
+ function toggle(key,title,description,value){const l=el('label',undefined,'remote-toggle'),box=el('span',undefined,'remote-copy'),i=el('input');i.type='checkbox';i.checked=value===true;box.append(el('strong',title),el('small',description));l.append(box,i);fields.append(l);controls.push([key,i])}
+ async function load(){if(busy)return;busy=true;state=null;controls=[];fields.replaceChildren();lock();status.textContent='جارٍ تحميل الإعدادات…';try{
+  state=await window.appcoreRemoteState(a.id,platform.value,scope.value);
+  const cfg=state.config;
+  toggle('maintenance','وضع الصيانة',a.id==='sona3'?'عرض تنبيه الصيانة دون تعطيل الوظائف المحلية.':'التحكم في وضع الصيانة وفق الوظائف المدعومة داخل التطبيق.',cfg.maintenance);
+  toggle('disable_bulletins','إيقاف الإعلانات الداخلية','إخفاء الإعلانات داخل التطبيق عند تفعيل هذا الخيار.',cfg.flags?.disable_bulletins);
+  if(a.id==='sona3')toggle('service_notice','تنبيه تأخر الخدمات','إظهار تنبيه داخل التطبيق.',cfg.flags?.service_notice);
+  status.textContent=!state.allowed?'النشر العام غير معتمد لهذه المنصة؛ اختر الاختبار أو راجع التكامل.':state.expiresAt?'الإعداد المنشور ينتهي: '+new Date(state.expiresAt).toLocaleString():'لا توجد إعدادات منشورة سارية؛ القيم الافتراضية معروضة.';
+  }catch(e){status.textContent='تعذر تحميل الإعدادات. حاول مجددًا. '+e.message;}finally{busy=false;lock()}}
+ async function commit(){if(busy||!state?.allowed)return;if(!confirm(scope.value==='production'?'تطبيق الإعدادات على المستخدمين؟':'تطبيق إعدادات الاختبار؟'))return;
+  busy=true;lock();status.textContent='جارٍ التطبيق…';
+  try{const cfg={...state.draft.config,...state.config,flags:{...state.draft.config.flags,...state.config.flags}};for(const [key,i] of controls){if(key==='maintenance')cfg.maintenance=i.checked;else cfg.flags[key]=i.checked}
+   const draft=await window.appcoreConfigDraft(a.id,platform.value,cfg,state.draft.revision,scope.value);
+   state.draft=draft;const result=await window.appcorePublishConfig(a.id,platform.value,draft.revision,true,scope.value);
+   state.config={maintenance:result.maintenance,flags:result.flags};state.expiresAt=result.expiresAt;
+   status.textContent='تم النشر · صالح حتى '+new Date(result.expiresAt).toLocaleString()+' · وصول الأجهزة غير مؤكد بعد.';
+  }catch(e){status.textContent='تعذر إتمام التطبيق. حدّث الإعدادات قبل إعادة المحاولة. '+e.message;state=null;}finally{busy=false;lock()}}
+ scope.onchange=platform.onchange=load;const row=el('div',undefined,'remote-scope');row.append(scope,platform);const actions=el('div',undefined,'daily-actions');actions.append(apply,reset);p.append(row,fields,status,actions,reload);lock();void load();return p
+}
 
+function advancedConfigPanel(a){const p=card("إعدادات التحكم عن بُعد","النشر اختياري ومؤقت ولا يعطل الوظائف المحلية. إنتاج صُنّاع الحياة يتطلب اعتماد المنصة أولًا.");const scope=el("select");for(const [v,t] of [["pilot","اختبار — منفصل"],["production","إنتاج — للمستخدمين"]]){const o=el("option",t);o.value=v;scope.append(o)}const platform=el("select"),editor=el("textarea"),load=el("button","تحميل المسودة"),save=el("button","حفظ المسودة"),publish=el("button","نشر المسودة المحفوظة"),status=el("p","");for(const k of (a.id==="exmore"?["android"]:["android","web"])){const o=el("option",k);o.value=k;platform.append(o);}let revision=null,busy=false;function refresh(){load.disabled=busy;platform.disabled=scope.disabled=busy;save.disabled=busy||revision===null;publish.disabled=busy||!revision||!(["exmore","3al-tabloh","sona3"].includes(a.id));}function reset(){revision=null;editor.value="{}";refresh();}platform.onchange=scope.onchange=reset;reset();async function act(fn){if(busy)return;busy=true;refresh();try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;refresh();}}load.onclick=()=>act(async()=>{const d=await window.appcoreConfigDraft(a.id,platform.value,undefined,undefined,scope.value);revision=d.revision;editor.value=JSON.stringify(d.config,null,2);status.textContent="تم التحميل";});save.onclick=()=>act(async()=>{const d=await window.appcoreConfigDraft(a.id,platform.value,JSON.parse(editor.value),revision,scope.value);revision=d.revision;editor.value=JSON.stringify(d.config,null,2);status.textContent="تم حفظ المسودة";});publish.onclick=()=>{if(!confirm(scope.value==="production"?"تأكيد تغيير إعدادات الإنتاج للمستخدمين؟":"نشر إعدادات الاختبار المعزولة؟"))return;return act(async()=>{const d=await window.appcorePublishConfig(a.id,platform.value,revision,true,scope.value);status.textContent="تم حفظ الإعداد المنشور — الإصدار "+d.revision+"؛ وصوله للأجهزة غير متحقق بعد.";});};p.append(step(1,'اختيار المنصة والبيئة',scope,platform,load),step(2,'تعديل المسودة',editor,save),step(3,'اعتماد النشر',publish,status));return p;}
 
 // APPCORE_DEVICE_REGISTRY_V1
 function deviceRegistryPanel(a) {
@@ -478,89 +506,18 @@ function deviceRegistryPanel(a) {
 // APPCORE_CONTROL_V2
 
 function bulletinPanel(a){
-  const panel=card(
-    "الإعلانات المركزية",
-    "نشر إعلان قابل للقراءة من التطبيق"
-  );
-
-  const scope=el("select");for(const [v,t] of [["pilot","اختبار — منفصل"],["production","إنتاج — للمستخدمين"]]){const o=el("option",t);o.value=v;scope.append(o)}
-  const title=el("input");
-  title.placeholder="عنوان الإعلان";
-  title.maxLength=100;
-
-  const body=el("textarea");
-  body.placeholder="محتوى الإعلان";
-  body.maxLength=1000;
-
-  const load=el("button","تحميل الإعلان");
-  const publish=el("button","نشر الإعلان");
-  const revoke=el("button","إلغاء الإعلان");
-  const status=el("p","");
-
-  let revision=null,busy=false;
-
-  async function refresh(){
-    const d=await window.appcoreBulletin(a.id,'read',{scope:scope.value});
-
-    revision=d?.revision||0;
-    title.value=d?.title||"";
-    body.value=d?.body||"";
-
-    status.textContent=d?.active
-      ?"إعلان منشور — "+revision
-      :"لا يوجد إعلان نشط";
-  }
-
-  async function act(fn){
-    if(busy)return;
-
-    busy=true;
-    scope.disabled=load.disabled=publish.disabled=revoke.disabled=true;
-
-    try{
-      await fn();
-      await refresh();
-    }catch(e){
-      status.textContent=e.message;
-    }finally{
-      busy=false;
-      scope.disabled=load.disabled=false;
-      publish.disabled=revoke.disabled=revision===null;
-    }
-  }
-
-  load.onclick=()=>act(async()=>{});
-  scope.onchange=()=>{revision=null;title.value=body.value='';publish.disabled=revoke.disabled=true;load.onclick()};
-
-  publish.onclick=()=>{
-    if(!confirm(scope.value==="production"?"نشر إعلان للمستخدمين؟":"نشر إعلان اختبار معزول؟"))return;
-
-    return act(()=>window.appcoreBulletin(
-      a.id,'publish',{
-        title:title.value,
-        body:body.value,
-        revision,
-        scope:scope.value,
-        confirm:true
-      }
-    ));
-  };
-
-  revoke.onclick=()=>{
-    if(!confirm(scope.value==="production"?"إلغاء إعلان الإنتاج؟":"إلغاء إعلان الاختبار؟"))return;
-
-    return act(()=>window.appcoreBulletin(
-      a.id,'revoke',{revision,scope:scope.value,confirm:true}
-    ));
-  };
-
-  publish.disabled=revoke.disabled=true;
-
-  panel.append(step(1,'اختيار القناة',scope,load),step(2,'كتابة الإعلان',title,body),step(3,'النشر والإلغاء',publish,revoke,status));
-
-  load.onclick();
-
-  return panel;
+ const p=card('إعلان داخل التطبيق','رسالة تظهر داخل التطبيق، وليست إشعارًا في شريط الهاتف.'),scope=el('select'),title=el('input'),body=el('textarea'),status=el('p'),preview=el('div',undefined,'bulletin-preview');
+ for(const [v,t] of [['production','المستخدمون'],['pilot','اختبار منفصل']]){const o=el('option',t);o.value=v;scope.append(o)}
+ scope.setAttribute('aria-label','مستلمو الإعلان');title.placeholder='عنوان الإعلان';title.maxLength=100;body.placeholder='محتوى الإعلان';body.maxLength=1000;status.setAttribute('role','status');preview.hidden=true;
+ let revision=null,busy=false,active=false,reviewed=false;
+ const reload=action('تحديث الإعلان',()=>load()),review=action('معاينة',()=>{preview.replaceChildren(el('strong',title.value.trim()),el('p',body.value.trim()));reviewed=true;preview.hidden=false;lock()}),publish=action('نشر الإعلان',()=>write('publish'),true),revoke=action('إلغاء الإعلان المنشور',()=>write('revoke'));revoke.classList.add('danger');
+ function lock(){scope.disabled=reload.disabled=title.disabled=body.disabled=busy;review.disabled=busy||revision===null||!title.value.trim()||!body.value.trim();publish.disabled=review.disabled||!reviewed;revoke.disabled=busy||revision===null||!active}
+ function invalidate(){reviewed=false;preview.hidden=true;lock()}
+ title.oninput=body.oninput=invalidate;
+ async function read(){const d=await window.appcoreBulletin(a.id,'read',{scope:scope.value});revision=d?.revision||0;active=d?.active===true;title.value=d?.title||'';body.value=d?.body||'';invalidate();status.textContent=active?'إعلان منشور — ظهور الإعلان يتطلب نسخة داعمة.':'لا يوجد إعلان نشط.'}
+ async function load(){if(busy)return;busy=true;revision=null;active=false;title.value=body.value='';invalidate();status.textContent='جارٍ التحميل…';try{await read()}catch(e){status.textContent='تعذر تحميل الإعلان: '+e.message}finally{busy=false;lock()}}
+ async function write(op){if(busy||revision===null||(op==='publish'&&!reviewed)||(op==='revoke'&&!active))return;if(!confirm(op==='publish'?(scope.value==='production'?'نشر الإعلان للمستخدمين؟':'نشر إعلان الاختبار فقط؟'):'إلغاء الإعلان الحالي؟'))return;busy=true;lock();try{await window.appcoreBulletin(a.id,op,{scope:scope.value,revision,title:title.value,body:body.value,confirm:true});await read()}catch(e){status.textContent='تعذر التنفيذ: '+e.message;revision=null;invalidate()}finally{busy=false;lock()}}
+ scope.onchange=load;const actions=el('div',undefined,'daily-actions');actions.append(review,publish);p.append(scope,status,title,body,preview,actions,revoke,fold('خيارات إضافية',reload));lock();void load();return p
 }
 
 function controlAuditPanel(a){
@@ -817,7 +774,7 @@ function renderServiceResult(kind,result){
  const box=el('div');
  function analyticsGroup(label,group){const p=el('section');p.append(el('h3',label));const rows=Array.isArray(group?.rows)?group.rows:[];if(!rows.length){p.append(empty('لا توجد بيانات مستوردة مؤكدة لهذه المنصة.'));return p}const metrics=el('div',undefined,'inline-metrics');for(const [key,title] of [['sessions','الجلسات'],['eventCount','الأحداث']]){const values=rows.map(r=>r[key]);const n=el('div');n.append(el('strong',values.every(v=>Number.isSafeInteger(v)&&v>=0)?String(values.reduce((s,v)=>s+v,0)):'—'),el('small',title+' / الأيام المستوردة'));metrics.append(n)}p.append(metrics,el('p','المستخدمون النشطون يوميًا — لا تجمع القيم لاحتساب مستخدمين فريدين.'));const data=rows.filter(r=>Number.isSafeInteger(r.activeUsers)&&r.activeUsers>=0),max=Math.max(1,...data.map(r=>r.activeUsers));const chart=el('div',undefined,'chart');for(const r of data){const row=el('div',undefined,'chart-row'),track=el('div',undefined,'bar-track'),fill=el('div',undefined,'bar-fill');fill.style.width=r.activeUsers/max*100+'%';track.append(fill);row.append(el('span',String(r.id||r.day||'—')),track,el('span',String(r.activeUsers)));chart.append(row)}p.append(chart);return p}
  if(kind==='analytics'){box.append(analyticsGroup('Android',result));if(result?.web)box.append(analyticsGroup('Web',result.web))}
- else if(kind==='crashes'){const rows=result?.issues||[];box.append(rows.length?badge(rows.length+' سجلات في العينة','info'):empty('لا توجد سجلات أعطال مستوردة مؤكدة. لا يعني ذلك عدم وجود أعطال.'))}
+ else if(kind==='crashes'){const rows=result?.issues||[];box.append(rows.length?badge(rows.length+' سجلات في العينة','info'):empty('لا توجد سجلات أعطال مستوردة مؤكدة. لا يعني ذلك عدم وجود أعطال.'));for(const r of rows){const c=card(String(r.title||r.name||r.id||'عطل'),String(r.status||''));if(r.count!==undefined)c.append(el('p','العدد: '+r.count));if(r.lastSeen?.toDate)c.append(el('small',r.lastSeen.toDate().toLocaleString()));box.append(c)}}
  else if(kind==='web'){box.append(el('p','نتيجة الفحص المباشر — راجع الاستجابة أدناه.'))}
  else if(kind==='audit'||kind==='alerts'||kind==='content'||kind==='database'){const rows=result?.entries||result?.alerts||result?.rows||result?.items||result?.drafts||[];if(Array.isArray(rows)){box.append(el('p',rows.length+' سجلات في الاستجابة'));for(const r of rows){const c=card(String(r.title||r.action||r.id||'سجل'),String(r.id||''));if(r.status)c.append(badge(r.status,'neutral'));if(r.revision!==undefined)c.append(el('span','Revision '+r.revision,'tag'));if(r.body)c.append(el('p',String(r.body).slice(0,600)));if(r.createdAt?.toDate)c.append(el('small',r.createdAt.toDate().toLocaleString()));box.append(c)}}}
  box.append(rawDetails(result));return box
@@ -856,7 +813,7 @@ function keepAlivePanel(){
    el('p','آخر نجاح · '+fmt(state.lastSuccess)+' | التالي · '+fmt(state.nextAt)),
    el('p','طلبات اليوم · '+state.dailyRequests+' / '+state.requestLimit+' | الشهر · '+state.monthlyRequests),
    el('p',state.inspection?'آخر تحقق · '+state.inspection.result+' · '+fmt(state.inspection.at):''),
-   el('p','الجدولة · '+JSON.stringify(state.schedule)+(state.blocked?' | سبب التوقف · '+state.blocked:''))
+   el('p','الجدولة · '+(state.schedule.mode==='custom'?state.schedule.times.join('، '):state.schedule.mode==='frequency'?state.schedule.frequency+' مرات يوميًا':'كل '+state.schedule.hours+' ساعة')+(state.blocked?' | سبب التوقف · '+state.blocked:''))
   );
   alerts.replaceChildren(...(state.alerts??[]).map(alert=>el('li',fmt(alert.at)+' · '+alert.severity+' · '+alert.reason+' · '+(alert.delivery??'local'))));
   history.replaceChildren(...state.history.map(run=>el('li',fmt(run.completedAt)+' · '+run.status+' · '+run.attempts+' محاولة'+(run.code?' · '+run.code:''))));
