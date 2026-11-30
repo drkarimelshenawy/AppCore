@@ -2,7 +2,7 @@
 // The deployment tool substitutes the exact GitHub commit and demo auth text.
 const REVISION='__PINNED_COMMIT__';
 const DEMO_AUTH=/*__DEMO_AUTH__*/null;
-const files=new Set(["index.html","app.js","style.css","brand.svg","app-logos/exmore.png","app-logos/3al-tabloh.png","apk-trust.mjs","capability-summary.mjs","central-operations.mjs","central-release.mjs","config-contract.mjs","device-directory.mjs","gateway-client.mjs","health-contract.mjs","identity.mjs","integration-v1.mjs","maintenance-operations.mjs","public-health.mjs","release-manager.mjs","release-presentation.mjs","release-sources.mjs","sona3-metrics.mjs","update-policy-v2.mjs","verified-apks.mjs"]);
+const files=new Set(["index.html","app.js","style.css","brand.svg","app-logos/exmore.png","app-logos/3al-tabloh.png","apk-trust.mjs","broadcast-contract.mjs","capability-summary.mjs","central-operations.mjs","central-release.mjs","config-contract.mjs","device-directory.mjs","gateway-client.mjs","health-contract.mjs","identity.mjs","integration-v1.mjs","maintenance-operations.mjs","public-health.mjs","release-manager.mjs","release-presentation.mjs","release-sources.mjs","sona3-metrics.mjs","update-policy-v2.mjs","verified-apks.mjs"]);
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"};
 export default {async fetch(request){
  const url=new URL(request.url),path=url.pathname==='/'?'index.html':url.pathname.slice(1);

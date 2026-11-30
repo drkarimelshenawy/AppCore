@@ -26,3 +26,6 @@ V2 Android clients may accept an independently verified artifact at the exact co
 
 ### Update presentation
 Optional bounded fields on v2 release records: titleAr/titleEn (100 chars each), messageAr/messageEn (500 each), notesEn (2000). Existing notes is Arabic/default release notes. Older records remain valid. Clients use localized defaults when empty and render all values as text, never executable markup. The Web SDK returns title/message/localized notes and the raw presentation fields.
+
+### General notifications V2
+General broadcast and exact-version targeting use derived opt-in FCM topics: appcore_v2_{projectId}_{platform}_all and appcore_v2_{projectId}_{platform}_v{versionCode}. Android/Web clients must support consent, unsubscribe and version membership changes; Web requires a trusted subscription service, not a fabricated client topic API. A trusted server-only capability record simpleTrustedCapabilities/{projectId}_{platform} must independently verify broadcastV2 and versionTargetingV2 before a broadcast can be queued. All-platform requests require every selected platform verified. No private payloads, arbitrary topic names, estimated audience counts or delivery claims. No actual capability grants or live broadcasts were performed in this branch. Scheduling and older-version range targeting remain distinct future work.

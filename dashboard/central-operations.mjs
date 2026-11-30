@@ -1,3 +1,4 @@
+import {broadcastTarget,supportsBroadcast} from './broadcast-contract.mjs';
 import {canonicalProjectId} from './identity.mjs';
 export function notificationTarget(app, platform, target) {
   const project = canonicalProjectId(app);
@@ -10,7 +11,7 @@ export function notificationTarget(app, platform, target) {
 
 export function centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,assertOwner,dispatch}) {
   const terminal = new Set(['accepted_by_fcm','unknown_or_failed','cancelled']);
-  const jobs = ['operationsNotifications','webPushJobs'];
+  const jobs = ['operationsNotifications','webPushJobs','simpleBroadcastJobs'];
   const refFor = id => doc(db,'simpleOperations',id);
   const lock = doc(db,'simpleOperationLocks','notification');
   function jobRef(entry,id) {
@@ -40,7 +41,7 @@ export function centralNotifications({db,doc,getDoc,getDocs,query,collection,ord
     });
     if (!entry) return id;
     try {
-      const commit = await dispatch(entry.jobCollection === 'webPushJobs' ? 'webnotify' : 'notify',id,id);
+      const commit = await dispatch(entry.jobCollection === 'simpleBroadcastJobs' ? 'broadcast' : entry.jobCollection === 'webPushJobs' ? 'webnotify' : 'notify',id,id);
       check();
       await runTransaction(db,async tx => {
         const ref = refFor(id), current = await tx.get(ref);
@@ -61,16 +62,19 @@ export function centralNotifications({db,doc,getDoc,getDocs,query,collection,ord
   return {
     async submit(input) {
       const check = assertOwner();
-      const {app,platform,target} = input;
+      const {app,platform} = input;
       const title = typeof input.title === 'string' ? input.title.trim() : '';
       const body = typeof input.body === 'string' ? input.body.trim() : '';
       if (input.confirm !== true || !title || title.length > 80 || !body || body.length > 400) throw Error('Invalid notification');
-      const destination = notificationTarget(app,platform,target);
-      const id = crypto.randomUUID(), projectId = canonicalProjectId(app);
+      const projectId=canonicalProjectId(app),group=input.audience==='all'||input.audience==='version';
+      const destination=group?broadcastTarget(projectId,platform,input.audience,input.versionCode||0):notificationTarget(app,platform,input.target);
+      const target=group?destination.target:input.target;
+      const id = crypto.randomUUID();
       const queued = await runTransaction(db,async tx => {
         const active = await tx.get(lock);
         const application = await tx.get(doc(db,'apps',app));
         const device = destination.device ? await tx.get(doc(db,...destination.device)) : null;
+        const capabilities=group?await Promise.all(destination.capabilities.map(key=>tx.get(doc(db,'simpleTrustedCapabilities',key)))):[];
         if (active.exists()) {
           const previousId = active.data().operationId;
           const prior = (await tx.get(refFor(previousId))).data();
@@ -83,7 +87,7 @@ export function centralNotifications({db,doc,getDoc,getDocs,query,collection,ord
         check();
         if (!application.exists() || !(application.data().modules ?? ['notifications']).includes('notifications') ||
             device && !device.exists() ||
-            projectId === 'sona3' && (device.data().platform !== platform || !(device.data().versionCode >= 62007))) throw Error('Target not available');
+            !group&&projectId === 'sona3' && (device.data().platform !== platform || !(device.data().versionCode >= 62007)) || group&&capabilities.some(c=>!c.exists()||!supportsBroadcast(c.data(),input.audience))) throw Error('Target not available');
         tx.set(doc(db,destination.collection,id),{...destination.job,title,body,status:'queued',createdAt:serverTimestamp()});
         tx.set(refFor(id),{projectId,platform,target,jobCollection:destination.collection,phase:'queued',commit:'',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
         tx.set(lock,{operationId:id});

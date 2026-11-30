@@ -232,6 +232,7 @@ function simpleNotifications(){heading('إرسال إشعار','اختر تطب�
  }
  if(updateNotice){title.value=updateNotice.title;body.value=updateNotice.body;updateNotice=null}
  platforms();void reload();
+ if(typeof window.appcoreBroadcastCapabilities==='function')main.append(simpleBroadcastPanel());
 }
 function simpleUpdates(){
  const english=document.documentElement.lang==='en';
@@ -1069,4 +1070,35 @@ function simpleMaintenancePanel(){
   });panel.append(button);
  }
  panel.append(refresh,out,history);return panel;
+}
+
+function simpleBroadcastPanel(){
+ const en=document.documentElement.lang==='en',t=(a,b)=>en?b:a,p=card(t('إشعارات عامة','General notifications'),t('للأجهزة المشتركة في الإشعارات العامة فقط. لا تُرسل أي بيانات خاصة.','Only opted-in general notification subscriptions. Never send private data.'));
+ const app=simpleAppSelect(a=>simpleOptions(a).length&&permitted(a,'notifications')),platform=simpleSelect([],'المنصة'),audience=simpleSelect([['all',t('جميع المشتركين المؤهلين','All eligible subscriptions')],['version',t('إصدار معين','Specific version')]],t('المستلمون','Audience')),version=el('input'),title=el('input'),body=el('textarea'),out=el('p'),preview=el('div',undefined,'simple-preview');
+ version.type='number';version.min='1';version.step='1';title.maxLength=80;body.maxLength=400;
+ const label=(name,node)=>{const l=el('label',name);l.append(node);return l};
+ const versionRow=label(t('رقم الإصدار المستهدف','Target version code'),version);
+ let caps={},generation=0,ready=false;
+ const send=action(t('معاينة الإشعار العام','Preview general notification'),async()=>{
+  if(!platform.value||!title.value.trim()||!body.value.trim())return;
+  const code=audience.value==='version'?Number(version.value):0;
+  if(audience.value==='version'&&(!Number.isSafeInteger(code)||code<1)){out.textContent=t('حدد رقم الإصدار الصحيح.','Enter a valid version code.');return}
+  if(!ready){preview.replaceChildren(el('strong',title.value),el('p',body.value),el('p',app.selectedOptions[0].textContent+' · '+platform.selectedOptions[0].textContent+' · '+audience.selectedOptions[0].textContent+(code?' · '+code:'')));ready=true;send.textContent=t('تأكيد الإرسال العام','Confirm general send');return}
+  if(!confirm(t('إرسال رسالة عامة لكل المشتركين المحددين؟','Send this general message to all selected subscriptions?')))return;
+  send.disabled=true;
+  try{await window.appcoreSimpleNotifications.submit({app:app.value,platform:platform.value,audience:audience.value,versionCode:code,title:title.value,body:body.value,confirm:true});out.textContent=t('حُفظ الطلب. افتح سجل الإشعارات للتحقق من النتيجة.','Request saved. Check notification history.');}
+  catch(e){out.textContent=friendlyError(e)}
+  finally{reset()}
+ },true);
+ function reset(){ready=false;preview.replaceChildren();send.textContent=t('معاينة الإشعار العام','Preview general notification');send.disabled=!platform.value}
+ function options(){
+  platform.replaceChildren();const candidates=simpleOptions(apps.find(a=>a.id===app.value)),available=candidates.filter(k=>caps[k]?.[audience.value]);
+  for(const k of available){const o=el('option',k==='web'?'Web':'Android');o.value=k;platform.append(o)}
+  if(candidates.length>1&&available.length===candidates.length){const o=el('option',t('جميع المنصات','All platforms'));o.value='all';platform.append(o)}
+  versionRow.hidden=audience.value!=='version';reset();out.textContent=available.length?t('القدرة متحققة لهذه المنصات. لا يمكن تأكيد عدد المستلمين من المواضيع.','Verified capability on listed platforms. Topic membership totals are unavailable.'):t('الإرسال العام ينتظر اعتماد تكامل التطبيق والمنصة.','General sends await verified app integration.');
+ }
+ async function load(){const g=++generation;caps={};options();try{const v=await window.appcoreBroadcastCapabilities(app.value);if(g===generation){caps=v;options()}}catch{if(g===generation)out.textContent=t('تعذر التحقق من القدرات.','Capabilities unavailable.')}}
+ app.onchange=load;audience.onchange=options;platform.onchange=title.oninput=body.oninput=version.oninput=reset;
+ p.append(label('التطبيق',app),label(t('المستلمون','Audience'),audience),label('المنصة',platform),versionRow,label('العنوان',title),label('المحتوى',body),preview,send,out);
+ void load();return p;
 }

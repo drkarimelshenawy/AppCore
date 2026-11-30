@@ -191,3 +191,23 @@ test('release messages are bilingual, bounded and backward-compatible',async()=>
  assert.equal(result.titleAr,'إصدار أحدث');assert.equal(localizedPresentation(result,'en').notes,'Fixes');
  await assertFails(firebase.setDoc(ref,{...(await firebase.getDoc(ref)).data(),revision:result.revision+1,titleAr:'x'.repeat(101),updatedAt:firebase.serverTimestamp()}));
 });
+
+test('general broadcast is denied without verified capabilities, and all platforms require both',async()=>{
+ const service=centralNotifications({...deps(),dispatch:async(op)=>{assert.equal(op,'broadcast');return 'a'.repeat(40)}});
+ const target={app:'sona3',platform:'all',audience:'all',versionCode:0,title:'General fixture',body:'Emulator only',confirm:true};
+ await environment.withSecurityRulesDisabled(async c=>{
+  const store=c.firestore();await firebase.setDoc(firebase.doc(store,'apps','sona3'),{modules:['notifications']});
+  const lock=await firebase.getDoc(firebase.doc(store,'simpleOperationLocks','notification'));
+  if(lock.exists()){const id=lock.data().operationId,op=(await firebase.getDoc(firebase.doc(store,'simpleOperations',id))).data();await firebase.updateDoc(firebase.doc(store,op.jobCollection,id),{status:'cancelled'});}
+ });
+ await assert.rejects(service.submit(target),/not available/);
+ const cap={state:'verified',broadcastV2:true,versionTargetingV2:true};
+ await assertFails(firebase.setDoc(firebase.doc(db,'simpleTrustedCapabilities','sona3_android'),cap));
+ await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleTrustedCapabilities','sona3_android'),cap));
+ await assert.rejects(service.submit(target),/not available/);
+ await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleTrustedCapabilities','sona3_web'),cap));
+ const id=await service.submit(target);
+ const job=(await firebase.getDoc(firebase.doc(db,'simpleBroadcastJobs',id))).data();
+ assert.equal(job.platform,'all');assert.equal(job.audience,'all');
+ await service.cancel(id);
+});

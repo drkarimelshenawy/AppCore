@@ -118,12 +118,45 @@ service cloud.firestore {
       && request.resource.data.name is string && request.resource.data.name.size() > 0
       && request.resource.data.name.size() <= 60 && request.resource.data.updatedAt == request.time;
   }
+  // The trusted capability registry is provisioned only after actual client acceptance.
+  match /simpleTrustedCapabilities/{id} { allow get: if owner(); allow list, write: if false; }
+  function broadcastAllowed(project,platform,audience) {
+    let cap = get(/databases/$(database)/documents/simpleTrustedCapabilities/$(project + '_' + platform)).data;
+    return cap.state == 'verified' && cap.broadcastV2 == true
+      && (audience != 'version' || cap.versionTargetingV2 == true);
+  }
+  function validBroadcastScope(d) {
+    return (d.platform == 'android' && broadcastAllowed(d.projectId,'android',d.audience))
+      || (d.platform == 'web' && d.projectId in ['altabloh','sona3'] && broadcastAllowed(d.projectId,'web',d.audience))
+      || (d.platform == 'all' && broadcastAllowed(d.projectId,'android',d.audience)
+          && (d.projectId == 'exmore' || broadcastAllowed(d.projectId,'web',d.audience)));
+  }
+  match /simpleBroadcastJobs/{id} {
+    function valid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt'])
+        && d.projectId in ['exmore','altabloh','sona3'] && d.audience in ['all','version']
+        && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience == 'version' && d.versionCode > 0 && d.versionCode <= 2100000000))
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 80
+        && d.body is string && d.body.size() > 0 && d.body.size() <= 400
+        && d.status == 'queued' && d.createdAt == request.time && validBroadcastScope(d)
+        && getAfter(/databases/$(database)/documents/simpleOperations/$(id)).data.jobCollection == 'simpleBroadcastJobs';
+    }
+    allow read: if owner();
+    allow create: if owner() && id.matches('[a-f0-9-]{36}') && valid();
+    allow update: if owner() && resource.data.status == 'queued'
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status == 'cancelled';
+    allow delete: if false;
+  }
   match /simpleOperations/{id} {
     function validOperationId() { return id.matches('[a-f0-9-]{36}'); }
     function validJob(d) {
       return (d.jobCollection == 'operationsNotifications'
         && d.platform == 'android' && d.target == 'test' && d.projectId in ['exmore','altabloh']
         && getAfter(/databases/$(database)/documents/operationsNotifications/$(id)).data.appId == d.projectId)
+        || (d.jobCollection == 'simpleBroadcastJobs'
+          && getAfter(/databases/$(database)/documents/simpleBroadcastJobs/$(id)).data.projectId == d.projectId
+          && getAfter(/databases/$(database)/documents/simpleBroadcastJobs/$(id)).data.platform == d.platform)
         || (d.jobCollection == 'webPushJobs' && (
           (d.projectId == 'altabloh' && d.platform == 'web'
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.uid == d.target)
@@ -188,7 +221,9 @@ service cloud.firestore {
       return (op.jobCollection == 'webPushJobs'
          && get(/databases/$(database)/documents/webPushJobs/$(id)).data.status in ['accepted_by_fcm','unknown_or_failed','cancelled'])
         || (op.jobCollection == 'operationsNotifications'
-         && get(/databases/$(database)/documents/operationsNotifications/$(id)).data.status in ['accepted_by_fcm','unknown_or_failed','cancelled']);
+         && get(/databases/$(database)/documents/operationsNotifications/$(id)).data.status in ['accepted_by_fcm','unknown_or_failed','cancelled'])
+        || (op.jobCollection == 'simpleBroadcastJobs'
+         && get(/databases/$(database)/documents/simpleBroadcastJobs/$(id)).data.status in ['accepted_by_fcm','unknown_or_failed','cancelled']);
     }
     function validLock() {
       let id = request.resource.data.operationId;

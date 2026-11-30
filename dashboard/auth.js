@@ -1,5 +1,6 @@
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
+import {broadcastPlatforms,supportsBroadcast} from './broadcast-contract.mjs';
 import {centralNotifications} from './central-operations.mjs';
 import {maintenanceOperations} from './maintenance-operations.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
@@ -653,6 +654,11 @@ window.appcoreStageApk=async(app,file,confirm)=>{
  const staged=await r.json();check();
  if(staged.sha256!==sha||staged.size!==file.size||staged.url!==spec.url||!Number.isSafeInteger(staged.releaseId)||!Number.isSafeInteger(staged.assetId))throw Error('Invalid upload receipt');
  return {...staged,confirm:true};
+};
+window.appcoreBroadcastCapabilities=async(app)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),platforms=broadcastPlatforms(project,'all');
+ const rows=await Promise.all(platforms.map(p=>getDoc(doc(db,'simpleTrustedCapabilities',project+'_'+p))));
+ check();return Object.fromEntries(platforms.map((p,i)=>[p,{all:supportsBroadcast(rows[i].data(),'all'),version:supportsBroadcast(rows[i].data(),'version')}]));
 };
 window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
  assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});

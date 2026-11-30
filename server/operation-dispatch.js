@@ -2,7 +2,7 @@
 const repo='https://api.github.com/repos/drkarimelshenawy/AppCore';
 const branch='feat/appcore-command-center';
 const path='.appcore/operation-request.json';
-const operations=new Set(['notify','webnotify','health','analytics','diagnostics','cycle','verifyapk']);
+const operations=new Set(['notify','webnotify','health','analytics','diagnostics','cycle','verifyapk','broadcast']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 class UpstreamError extends Error { constructor(stage,status=null){super('GitHub request failed');this.stage=stage;this.upstreamStatus=status} }
 async function githubRequest(fetchImpl,url,options,stage){
@@ -12,7 +12,7 @@ async function githubRequest(fetchImpl,url,options,stage){
 }
 export function operationRequest(input,invocation=crypto.randomUUID()){
  if(!input||input.confirm!==true||!operations.has(input.operation))throw Error('Invalid operation');
- const notify=['notify','webnotify'].includes(input.operation);
+ const notify=['notify','webnotify','broadcast'].includes(input.operation);
  if(notify&&!uuid.test(input.notificationId??''))throw Error('Invalid job ID');
  const verify=input.operation==='verifyapk';
  if(verify&&!/^(exmore|altabloh|sona3)_[a-f0-9]{64}$/.test(input.notificationId??''))throw Error('Invalid verification ID');
