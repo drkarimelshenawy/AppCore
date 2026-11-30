@@ -7,7 +7,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [notify, webnotify, sonanotify, analytics, diagnostics, health, cycle, verifyapk]
+        options: [notify, webnotify, sonanotify, analytics, diagnostics, health, cycle, verifyapk, broadcast]
         required: true
       notification_id:
         description: Owner-created single-device queue ID
@@ -51,8 +51,8 @@ jobs:
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           const v=process.env.EVENT==='push'?JSON.parse(fs.readFileSync('.appcore/operation-request.json','utf8')):{operation:process.env.INPUT_OPERATION,notificationId:process.env.INPUT_ID,confirm:process.env.INPUT_CONFIRM==='true'};
-          if(v.confirm!==true||!['notify','webnotify','sonanotify','analytics','diagnostics','health','cycle','verifyapk'].includes(v.operation))throw Error('Explicit approval required');
-          const notification=['notify','webnotify','sonanotify'].includes(v.operation);
+          if(v.confirm!==true||!['notify','webnotify','sonanotify','analytics','diagnostics','health','cycle','verifyapk','broadcast'].includes(v.operation))throw Error('Explicit approval required');
+          const notification=['notify','webnotify','sonanotify','broadcast'].includes(v.operation);
           if(notification&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v.notificationId??''))throw Error('Invalid notification ID');
           const verify=v.operation==='verifyapk';
           if(verify&&!/^(exmore|altabloh|sona3)_[a-f0-9]{64}$/.test(v.notificationId??''))throw Error('Invalid verification ID');
@@ -90,6 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$OPERATION" in
+            broadcast) node scripts/broadcast-v2.mjs "$NOTIFICATION_ID";;
             webnotify|sonanotify|diagnostics) node scripts/appcore-final-operations.mjs "$OPERATION";;
             health|analytics|notify) node scripts/appcore-operations.mjs "$OPERATION";;
             cycle)

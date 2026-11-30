@@ -1,3 +1,5 @@
+import {broadcastStore} from './broadcast-store.mjs';
+import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
@@ -639,4 +641,19 @@ window.appcoreStageApk=async(app,file,confirm)=>{
  const staged=await r.json();check();
  if(staged.sha256!==sha||staged.size!==file.size||staged.url!==spec.url||!Number.isSafeInteger(staged.releaseId)||!Number.isSafeInteger(staged.assetId))throw Error('Invalid upload receipt');
  return {...staged,confirm:true};
+};
+
+window.appcoreBroadcastV2=broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreUniversalInstallations=async(app,platform)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),target=project+'_'+platform;
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target))throw Error('Unsupported target');
+ const snap=await getDocs(query(collection(db,'universalInstallations',target,'items'),orderBy('lastSeen','desc'),limit(100)));check();
+ const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+ const aliases=await Promise.all(rows.map(d=>getDoc(doc(db,'universalDeviceAliases',target,'items',d.id))));check();
+ return {summary:summarizeInstallations(rows),rows:rows.map((d,i)=>({id:d.id,name:aliases[i].data()?.name||'',versionCode:d.versionCode,pushEnabled:d.pushEnabled,lastSeen:d.lastSeen,features:d.features}))};
+};
+window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
+ const check=requireSimpleOwner(),target=canonicalProjectId(app)+'_'+platform;
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target)||! /^(?:[A-Za-z0-9_-]{1,128})$/.test(uid)||typeof name!=='string'||!name.trim()||name.length>60||/[\u0000-\u001f<>]/.test(name))throw Error('Invalid alias');
+ check();await setDoc(doc(db,'universalDeviceAliases',target,'items',uid),{name:name.trim(),updatedAt:serverTimestamp()});
 };
