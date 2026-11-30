@@ -119,10 +119,10 @@ function universalInstallationsPanel(a,metricsOnly=false){
  }catch{out.textContent='تعذر قراءة التقارير'}finally{load.disabled=platform.disabled=false}});platform.onchange=()=>{out.replaceChildren()};p.append(platform,load,out);return p;
 }
 function broadcastV2Panel(a){
- const p=card('إشعار جماعي','إرسال رسالة إلى المشتركين المؤهلين فقط، وليس إلى كل من ثبّت التطبيق.');
+ const p=card('إشعار جماعي','أرسل إشعارًا للمشتركين المؤهلين.');
  p.classList.add('notification-composer');
  const projectId=a.id==='3al-tabloh'?'altabloh':a.id,platform=el('select'),audience=el('select'),version=el('input'),title=el('input'),body=el('textarea'),status=el('p'),history=el('div'),preview=el('div',undefined,'notification-preview'),readinessText=el('div',undefined,'notification-readiness');
- let caps={},busy=false,reviewed=false,readiness='loading',historyBusy=false,activeJobs=new Set();
+ let caps={},busy=false,reviewed=false,readiness='loading',historyBusy=false,activeJobs=new Set(),latestJob=null;
  const platforms=a.id==='exmore'?['android']:['android','web'];
  const platformName=k=>({android:'Android',web:'Web',all:'كل المنصات'})[k]||k;
  for(const k of [...platforms,...(platforms.length>1?['all']:[])]){const o=el('option',platformName(k));o.value=k;platform.append(o)}
@@ -137,7 +137,7 @@ function broadcastV2Panel(a){
  const scopeText=()=>platformName(platform.value)+' · '+(audience.value==='version'?'بناء '+version.value:'كل المشتركين المؤهلين');
  const gate=el('p',undefined,'notification-gate');
  function refresh(){
-  versionRow.hidden=audience.value!=='version';version.hidden=versionRow.hidden;send.disabled=busy;approve.hidden=!reviewed;approve.disabled=busy||!enabled();preview.hidden=!reviewed;
+  versionRow.hidden=audience.value!=='version';version.hidden=versionRow.hidden;send.disabled=busy;send.hidden=reviewed;approve.hidden=!reviewed;approve.disabled=busy||!enabled();preview.hidden=!reviewed;edit.hidden=!reviewed;edit.disabled=busy;
   readinessText.replaceChildren();
   for(const k of platforms){
    const ok=readiness==='ready'&&caps[k]?.[audience.value==='all'?'all':'version']===true;
@@ -150,29 +150,29 @@ function broadcastV2Panel(a){
   gate.dataset.ready=String(enabled());
   load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';
  }
- function reset(){reviewed=false;preview.replaceChildren();status.textContent='';refresh()}
+ function reset(){reviewed=false;preview.replaceChildren();latestJob=null;status.textContent='';delete status.dataset.state;refresh()}
  const send=action('معاينة الإشعار',()=>{
   if(busy)return;const code=audience.value==='version'?Number(version.value):0;
   if(!title.value.trim()||!body.value.trim()||audience.value==='version'&&(!Number.isSafeInteger(code)||code<1||code>2100000000)){status.textContent='أكمل العنوان والرسالة ورقم البناء عند استهداف إصدار.';return}
   preview.replaceChildren(el('small',a.name+' • '+scopeText()),el('strong',title.value.trim()),el('p',body.value.trim()));reviewed=true;
-  status.textContent='المعاينة جاهزة — لم يُرسل شيء.';refresh();
+  status.textContent='راجع الرسالة قبل الإرسال.';refresh();
  });
  const approve=action('إرسال الإشعار',async()=>{
   if(busy||!reviewed||!enabled())return;const code=audience.value==='version'?Number(version.value):0;
   if(!confirm('إرسال الإشعار إلى المستلمين المحددين؟'))return;
   busy=true;for(const n of [platform,audience,version,title,body])n.disabled=true;refresh();
   let queued;
-  try{queued=await api('queue',{platform:platform.value,audience:audience.value,versionCode:code,title:title.value,body:body.value,confirm:true});reviewed=false;preview.replaceChildren();activeJobs.add(queued.id);status.textContent='تم حفظ الطلب؛ جارٍ طلب التشغيل…';const result=await api('send',{id:queued.id,confirm:true});status.textContent=result.status==='requested'?'تم طلب الإرسال. تابع الحالة في السجل.':'لم يتأكد التشغيل. تابع السجل ولا تكرر الطلب.';historyFold.open=true;await loadHistory()}
+  try{queued=await api('queue',{platform:platform.value,audience:audience.value,versionCode:code,title:title.value,body:body.value,confirm:true});reviewed=false;preview.replaceChildren();activeJobs.add(queued.id);latestJob=queued.id;status.dataset.state='sending';status.textContent='جارٍ إرسال الطلب…';const result=await api('send',{id:queued.id,confirm:true});status.textContent=result.status==='requested'?'تم طلب الإرسال. تابع الحالة في السجل.':'لم يتأكد التشغيل. تابع السجل ولا تكرر الطلب.';await loadHistory();followLatest(queued.id)}
   catch(e){status.textContent=queued?'تم حفظ الطلب؛ لم يتأكد تشغيله. تابع السجل دون تكرار.':'تعذر حفظ الطلب: '+e.message}
   finally{busy=false;for(const n of [platform,audience,version,title,body])n.disabled=false;refresh()}
  },true);
- const states={queued:'بانتظار تشغيل الإرسال',sending:'جارٍ الإرسال',accepted_by_fcm:'قبله مزود الإشعارات — الاستلام غير مؤكد',cancelled:'أُلغي الطلب',unknown_or_failed:'نتيجة غير مؤكدة أو فشل جزئي — لا تكرر الطلب',no_eligible_recipients:'لا يوجد مستلمون مؤهلون',blocked_capacity:'توقف قبل الإرسال بسبب حد الدفعة'};
+ const states={queued:'قيد الانتظار',sending:'جارٍ الإرسال',accepted_by_fcm:'أُرسل للمزود — الوصول غير مؤكد',cancelled:'ملغى',unknown_or_failed:'إرسال غير مؤكد — لا تكرر',no_eligible_recipients:'لا يوجد مستلمون مؤهلون',blocked_capacity:'تجاوز حد الدفعة'};
  async function loadHistory(){
   if(historyBusy)return;historyBusy=true;historyLoad.disabled=true;historyLoad.textContent='جارٍ تحميل السجل…';
   try{const rows=await api('list');history.replaceChildren();if(!rows.length)history.append(empty('لا توجد طلبات في العينة الأخيرة.'));
    for(const d of rows){
     const c=card(d.title,platformName(d.platform)+' · '+(d.audience==='version'?'بناء '+d.versionCode:'كل المشتركين المؤهلين'));
-    c.classList.add('notification-history-item');c.append(el('p',d.body||''),badge(states[d.status]||'حالة غير مؤكدة',d.status==='accepted_by_fcm'?'good':d.status==='queued'||d.status==='sending'?'warn':'neutral'));
+    if(d.id===latestJob){status.textContent=states[d.status]||'حالة غير مؤكدة';status.dataset.state=d.status;}c.classList.add('notification-history-item');c.append(el('p',d.body||''),badge(states[d.status]||'حالة غير مؤكدة',d.status==='accepted_by_fcm'?'good':d.status==='queued'||d.status==='sending'?'warn':'neutral'));
     if(d.createdAt?.toDate)c.append(el('small',d.createdAt.toDate().toLocaleString()));
     if(d.status==='queued'){
      const result=el('p');result.setAttribute('role','status');
@@ -183,7 +183,7 @@ function broadcastV2Panel(a){
       // Keep this request locked in the current panel until a fresh history read confirms a different state.
      },true);
      const cancel=action('إلغاء الطلب',async()=>{if(activeJobs.has(d.id)||!confirm('إلغاء هذا الطلب؟'))return;activeJobs.add(d.id);run.disabled=cancel.disabled=true;try{await api('cancel',{id:d.id,confirm:true});activeJobs.delete(d.id);await loadHistory()}catch(e){result.textContent='تعذر الإلغاء؛ حدّث السجل للتحقق.'}});
-     run.disabled=cancel.disabled=activeJobs.has(d.id);if(activeJobs.has(d.id))result.textContent='طُلب التشغيل أو الإلغاء من هذه الصفحة. تابع الحالة ولا تكرر الطلب.';const actions=el('div',undefined,'daily-actions');actions.append(run,cancel);c.append(actions,result);
+     run.disabled=cancel.disabled=activeJobs.has(d.id);if(!activeJobs.has(d.id)){cancel.classList.add('danger');const actions=el('div',undefined,'daily-actions');actions.append(run,cancel);c.append(fold('إدارة الطلب المعلّق',actions,result));}
     }else activeJobs.delete(d.id);
     history.append(c);
    }
@@ -191,13 +191,14 @@ function broadcastV2Panel(a){
   finally{historyBusy=false;historyLoad.disabled=false;historyLoad.textContent='تحديث سجل الإرسال'}
  }
  const load=action('إعادة فحص الجاهزية',async()=>{if(load.disabled)return;readiness='loading';caps={};refresh();try{caps=await api('capabilities');readiness='ready'}catch{readiness='error'}finally{refresh()}});
+ function followLatest(id,attempt=0){if(typeof window.setTimeout!=='function'||attempt>=15)return;window.setTimeout(async()=>{if(latestJob!==id||!p.isConnected)return;await loadHistory();if(['queued','sending',undefined].includes(status.dataset.state))followLatest(id,attempt+1)},4000)}
  const historyLoad=action('تحديث سجل الإرسال',loadHistory);
- const historyFold=fold('سجل الإرسال ومتابعة الطلبات',historyLoad,history);
+ const historyFold=fold('سجل الإرسال',historyLoad,history);
  const scope=el('div',undefined,'notification-scope');scope.append(label('المنصة',platform),label('المستلمون',audience));
  const readinessBox=el('div',undefined,'notification-readiness-box');readinessBox.append(readinessText,gate,load);if(a.id==='sona3')readinessBox.append(el('small','«اختبار جماعي» اختياري ويمكن استخدامه مع جهاز واحد أو أكثر.'));
- const buttons=el('div',undefined,'daily-actions');buttons.append(send,approve);
- const limits=fold('ضوابط الإرسال',el('p','Web: بحد أقصى 200 موافقة في الدفعة؛ إذا تجاوز العدد الحد يتوقف الطلب قبل الإرسال. قبول مزود الإشعارات ليس إثباتًا للاستلام.'));
- p.append(step(1,'حدد المستلمين',scope,versionRow,readinessBox),step(2,'اكتب الإشعار',label('العنوان',title),label('الرسالة',body)),step(3,'المعاينة والإرسال',buttons,preview,status),historyFold,limits);
+ const buttons=el('div',undefined,'daily-actions notification-actions');buttons.append(send);const edit=action('تعديل الرسالة',()=>{reset()});edit.classList.add('notification-edit');const confirmActions=el('div',undefined,'daily-actions notification-actions');confirmActions.append(approve,edit);
+ const limits=fold('معلومات وإعدادات إضافية',readinessBox,el('small','حد Web: 200 موافقة لكل دفعة. قبول المزود لا يثبت الوصول.'));
+ status.classList.add('notification-result');p.append(step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status),historyFold,limits);
  for(const n of [platform,audience,version,title,body])n.addEventListener('input',reset);
  // Allow first read even though readiness is initially loading.
  readiness='idle';refresh();void load.onclick();void loadHistory();return p;
@@ -231,7 +232,7 @@ function notificationWorkspace(a){
   if(!cache.has(key)){const item=options.find(x=>x.key===key);const n=item.build();cache.set(key,n);area.append(n)}cache.get(key).hidden=false;
  };
  for(const item of options){const b=action('',()=>selectTool(item.key));b.dataset.key=item.key;b.className='notification-choice';b.append(el('strong',item.label));b.title=item.description;choices.append(b)}
- root.append(el('h2','اختر نوع الإرسال','notification-section-title'),choices,area);selectTool(options[0].key);return root;
+ root.append(el('h2','الإشعارات','notification-section-title'),choices,area);selectTool(options[0].key);return root;
 }
 
 function integrationSection(a,k){
@@ -896,7 +897,7 @@ function sonaReleasePanel(a){
 }
 
 function sonaGroupTestPanel(){
- const p=card('اختبار جماعي معزول','رسالة V2 واحدة إلى 1–5 أجهزة اختبار تختارها بنفسك. ليس إرسالًا لكل المستخدمين ولا اعتمادًا تلقائيًا.');
+ const p=card('اختبار جماعي معزول','إرسال تجريبي إلى 1–5 أجهزة تختارها.');
  const platform=el('select'),audience=el('select'),version=el('input'),title=el('input'),body=el('textarea'),devices=el('div',undefined,'notification-test-devices'),preview=el('div',undefined,'notification-preview'),out=el('p'),receipt=el('p');
  out.setAttribute('role','status');receipt.setAttribute('role','status');
  const label=(name,node)=>{const l=el('label',name);l.append(node);return l};
@@ -922,7 +923,7 @@ function sonaGroupTestPanel(){
  p.append(step(1,'اختيار مجموعة الاختبار',scope,vr,load,devices),step(2,'كتابة رسالة الاختبار',label('العنوان',title),label('الرسالة',body)),step(3,'المعاينة والإرسال',review,preview,send,out,follow,receipt));refresh();return p;
 }
 function sonaSingleNotificationPanel(){
- const p=card('إشعار لجهاز واحد','اختر تثبيتًا من سجل صُنّاع الحياة. لا يتطلب هذا المسار اعتماد الإرسال الجماعي.');
+ const p=card('إشعار لجهاز واحد','أرسل رسالة إلى جهاز محدد.');
  const platform=el('select'),recipient=el('select'),title=el('input'),body=el('textarea'),preview=el('div',undefined,'notification-preview'),out=el('p');
  const label=(name,node)=>{const l=el('label',name);l.append(node);return l};out.setAttribute('role','status');preview.hidden=true;
  let rows=[],selectedRows=[],reviewed=false,busy=false,loaded=false;
@@ -942,7 +943,7 @@ function sonaSingleNotificationPanel(){
   finally{busy=false;refresh()}
  },true);
  const receipt=el('div');platform.onchange=populate;recipient.onchange=reset;for(const n of [title,body,probe])n.addEventListener('input',reset);
- p.classList.add('notification-composer');p.append(step(1,'اختيار الجهاز',label('المنصة',platform),load,label('التثبيت',recipient),probeLabel,el('small','اختبار V2 يتطلب نسخة 6.2.10 أو أحدث وموافقة الإشعارات الجماعية في التطبيق. نجاح الاختبار لا يفتح الإرسال الجماعي تلقائيًا.')),step(2,'كتابة الإشعار',label('العنوان',title),label('الرسالة',body)),step(3,'المعاينة والإرسال',review,preview,send,out,receipt));populate();return p;
+ p.classList.add('notification-composer');p.append(step(1,'اختيار الجهاز',label('المنصة',platform),load,label('التثبيت',recipient),fold('اختبار استقبال V2 (اختياري)',probeLabel,el('small','يتطلب نسخة 6.2.10 أو أحدث وموافقة الإشعارات الجماعية.'))),step(2,'كتابة الإشعار',label('العنوان',title),label('الرسالة',body)),step(3,'المعاينة والإرسال',review,preview,send,out,receipt));populate();return p;
 }
 function sonaInstallationsPanel(single=false){
  if(single)return sonaSingleNotificationPanel();

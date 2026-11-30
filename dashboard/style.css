@@ -40,3 +40,32 @@ label{display:grid;gap:6px;margin:12px 0;color:var(--muted);font-size:13px}input
 
 /* Compact notification navigation: simple text tabs, no repeated descriptions. */
 .notification-choices.notification-choices-compact{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.notification-choices-compact .notification-choice{min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;flex:0 1 auto;border-radius:9px}.notification-test-devices{max-height:300px;overflow:auto;margin-block:8px;min-width:0}.notification-test-devices .module-option{overflow-wrap:anywhere;align-items:flex-start}.notification-readiness-box{padding:9px}.notification-readiness-row{padding:4px 0}.notification-composer .daily-step{padding-block:10px}.notification-composer .daily-step-heading{margin-bottom:5px}@media(max-width:600px){.notification-choices-compact .notification-choice{flex:1 1 calc(50% - 6px);min-height:40px}.notification-test-devices{max-height:230px}}
+
+/* AppCore design system v1 — shared geometry, semantic actions and quiet surfaces. */
+:root{--ds-space-1:4px;--ds-space-2:8px;--ds-space-3:12px;--ds-space-4:16px;--ds-space-5:24px;--ds-control:44px;--ds-radius-control:10px;--ds-radius-card:16px;--ds-primary:#086995;--ds-primary-text:#fff}
+button{min-height:var(--ds-control);border-radius:var(--ds-radius-control);padding:9px 14px;font-weight:600;line-height:1.45}
+button.primary{background:var(--ds-primary);color:var(--ds-primary-text);border-color:var(--ds-primary)}
+button:disabled{opacity:.62}
+input,select,textarea{min-height:var(--ds-control);border-radius:var(--ds-radius-control);padding:9px 12px;line-height:1.5}
+input[type=checkbox],input[type=radio]{min-height:0;padding:0}
+.card{border-radius:var(--ds-radius-card);padding:var(--ds-space-4);box-shadow:none}
+.card button{margin:4px 0}.card-actions,.daily-actions{gap:var(--ds-space-2)}.card-actions button,.daily-actions button{margin:0}
+.status-pill{white-space:normal;line-height:1.4;max-width:100%;overflow-wrap:anywhere}.status-pill:before{flex-shrink:0}
+.daily-fold{padding:12px;background:var(--card);border-radius:var(--ds-radius-control)}
+.notification-choices.notification-choices-compact{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.notification-choices-compact .notification-choice{min-height:var(--ds-control);padding:8px;text-align:center;white-space:normal;border-radius:var(--ds-radius-control);font-size:13px}
+.notification-choice[aria-pressed=true]{color:var(--ds-primary-text);background:var(--ds-primary);border-color:var(--ds-primary);box-shadow:none}
+.notification-composer .daily-step{padding:12px 0}.notification-composer .daily-step-heading{margin-bottom:8px}
+.notification-composer .daily-step-heading h2{font-size:16px}.notification-composer .daily-step-number{background:var(--ds-primary);color:white;border:0;width:26px;height:26px;border-radius:8px}
+.notification-composer label{margin:4px 0 10px;gap:4px;color:var(--text);font-weight:550}
+.notification-composer textarea{min-height:88px}.notification-scope{gap:8px}
+.notification-composer .notification-preview{margin:8px 0;padding:12px;gap:6px;background:var(--card-deep)}
+.notification-preview:empty,.notification-actions:has(>button:only-child[hidden]),.notification-actions:has(>button[hidden]):not(:has(>button:not([hidden]))){display:none}
+.notification-composer .notification-actions button{margin:0;flex:1 1 130px}.notification-actions{margin-block:8px}
+.notification-result:not(:empty){padding:10px 12px;margin:10px 0 0;border:1px solid var(--border);border-radius:10px;color:var(--text);background:var(--card-deep);font-size:13px}
+.notification-result[data-state=accepted_by_fcm]{color:var(--success)}.notification-result[data-state=unknown_or_failed]{color:var(--danger)}
+.notification-composer .daily-fold{margin:8px 0;padding:10px 12px;background:transparent}.notification-composer .daily-fold>summary{font-size:13px;font-weight:600}
+.notification-history-item{padding:10px!important}.notification-history-item h2{font-size:15px}.notification-history-item>p{margin-bottom:5px!important}.notification-history-item>small{display:block;margin-top:6px}
+.notification-readiness-box{background:transparent;border:0;padding:0;margin:0}
+@media(max-width:600px){.notification-choices.notification-choices-compact{grid-template-columns:repeat(2,minmax(0,1fr))}.notification-composer .notification-actions button{flex:1 1 100%}.notification-composer{padding:12px}.notification-scope{grid-template-columns:1fr 1fr}.notification-scope label{min-width:0}.notification-scope select{padding-inline:8px;font-size:13px}}
+@media(max-width:340px){.notification-scope{grid-template-columns:1fr}}
