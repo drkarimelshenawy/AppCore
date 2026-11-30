@@ -27,4 +27,5 @@ test('mixed runner checks consent, exact build, deduplicates and claims before s
  await assert.rejects(run(id),/safe batch limit/);assert.equal(sends.length,0);assert.equal(claimed,false);assert.equal(final.status.stringValue,'blocked_capacity');overflow=false;
  const result=await run(id);assert.equal(result.status,'accepted_by_fcm');assert.equal(result.webAccepted,1);assert.equal(result.webSkipped,2);assert.equal(sends.length,2);
  assert.equal(sends[0].topic,'appcore_v2_sona3_android_v62008');assert.equal(sends[1].token,'fixture-token-at-least-20-chars');assert.equal(final.webAccepted.integerValue,'1');
+ for(const message of sends){assert.equal(message.notification,undefined);assert.equal(message.data.type,'appcore_broadcast_v2');assert.equal(message.data.audience,'version');assert.equal(message.data.versionCode,'62008');assert.equal(message.data.title,'Test');assert.equal(message.data.appcoreNotificationId,id);}
 });
