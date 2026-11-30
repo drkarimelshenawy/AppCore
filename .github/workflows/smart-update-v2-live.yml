@@ -1,0 +1,54 @@
+name: Smart Update V2 live read-only acceptance
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/smart-update-v2-live.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify deployed dashboard modules
+        run: |
+          set -euo pipefail
+          base=https://appcore-2026.web.app
+          for file in index.html app.js auth.js release-manager.mjs central-release.mjs update-policy-v2.mjs release-presentation.mjs apk-trust.mjs release-sources.mjs; do
+            matched=false
+            for attempt in $(seq 1 8); do
+              if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "$base/$file?revision=${GITHUB_SHA}&attempt=$attempt" -o /tmp/appcore-live && cmp -s "dashboard/$file" /tmp/appcore-live; then matched=true; break; fi
+              sleep 3
+            done
+            test "$matched" = true || { echo "::error::Live asset mismatch $file"; exit 1; }
+            echo "PASS $file"
+          done
+      - name: Verify V2 public reads and legacy availability, without writes
+        run: |
+          set -euo pipefail
+          fs=https://firestore.googleapis.com/v1/projects/appcore-2026/databases/'(default)'/documents
+          for key in exmore_android_production altabloh_android_production altabloh_web_production sona3_android_production sona3_web_production; do
+            code=$(curl -sS --max-time 20 -o /tmp/v2 -w '%{http_code}' "$fs/simpleReleases/$key")
+            case "$code" in
+              404) echo "PASS $key: no V2 release (legacy fallback available)";;
+              200) node -e 'const f=JSON.parse(require("fs").readFileSync("/tmp/v2")).fields;if(f.schemaVersion.integerValue!=="2"||f.state.stringValue!=="published"||f.channel.stringValue!=="production")process.exit(1)'; echo "PASS $key: valid existing V2 record";;
+              *) echo "::error::Unexpected public V2 status $key $code"; exit 1;;
+            esac
+          done
+          for path in simpleReleaseDrafts/sona3_android_production simpleReleases/sona3_android_pilot simpleApkAttestations/test; do
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$fs/$path")
+            test "$code" = 403 || { echo "::error::Unexpected private status $path $code"; exit 1; }
+          done
+          test "$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$fs/publishedReleases/sona3")" = 200
+          echo "PASS V1 Sona3 public record and V2 private boundaries"
+      - name: Verify gateway route and unauthenticated rejection
+        run: |
+          set -euo pipefail
+          base=https://appcore-poc.dr-karimelshenawy.workers.dev
+          route="$base/api/admin/apk-upload?project=sona3&size=3&sha=$(printf 'a%.0s' {1..64})"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: https://appcore-2026.web.app' "$route")" = 204
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Origin: https://appcore-2026.web.app' "$route")" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/apps/altabloh/website")" = 401
+          echo "PASS new route and existing authorization boundary; no upload performed"
