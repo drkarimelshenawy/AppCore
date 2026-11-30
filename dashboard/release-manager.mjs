@@ -214,7 +214,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const publish=action(t('اعتماد ونشر الإصدار','Approve and publish'),()=>write('publish'),true);
   const apkRow=wrap(t('اختيار ملف APK من الجهاز','Signed APK from a verified release'),file);
   const ghRow=wrap(t('ملفات GitHub','GitHub assets'),assets);
-  const legacyRow=wrap(t('نشر اختيارياً أيضًا لتطبيق Android الحالي','Also publish an optional update to the current Android client'),legacy);
+  const legacyRow=wrap(t('نشر اختياري أيضًا للنسخ القديمة V1 (سجل مستقل)','Also publish optional update to legacy Android clients (independent V1 record)'),legacy);
   const sourceRow=wrap(t('طريقة اختيار الإصدار','Choose release source'),source);
   const deadlineRow=wrap(t('موعد بدء الإلزام','Required from'),deadline);
   const availableRow=wrap(t('موعد الإتاحة','Available from'),available);
@@ -262,7 +262,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   notes.placeholder=t('اكتب المميزات والتحسينات الجديدة (اختياري)','New features and improvements (optional)');
   three.append(wrap(t('سياسة التحديث','Update policy'),mode),deadlineRow,timing,wrap(t('ملاحظات الإصدار','Release notes'),notes));
   advanced.append(wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),moreTiming,wrap(t('إيقاف التوزيع','Stop distribution'),stopped),messageFields,legacyRow);
-  const four=step(4,t('المعاينة والنشر','Review and publish'),t('راجع النطاق والسياسة قبل النشر. حفظ المسودة لا ينشر التحديث.','Review scope and policy before publishing. Saving a draft does not publish.'));
+  const four=step(4,t('المعاينة والنشر','Review and publish'),t('راجع النطاق والسياسة. الحفظ لا ينشر التحديث. سياسات V2 لا تتحكم في إصدارات V1 القديمة.','Review scope and policy before publishing. Saving a draft does not publish.'));
   const buttons=el('div',undefined,'release-actions');buttons.append(save,publish,notify);four.append(previewMessage,preview,buttons,finalStatus);
   panel.append(one,two,three,advanced,four);
   app.onchange();

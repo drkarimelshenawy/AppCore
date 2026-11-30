@@ -1,4 +1,6 @@
 import {normalizePresentation,localizedPresentation} from '../../dashboard/release-presentation.mjs';
+import {validAsset,shaPattern} from '../../dashboard/apk-trust.mjs';
+import {releaseSources} from '../../dashboard/release-sources.mjs';
 import {evaluateUpdate,validatePolicy} from '../../dashboard/update-policy-v2.mjs';
 
 const projects={exmore:['android'],altabloh:['android','web'],sona3:['android','web']};
@@ -9,7 +11,8 @@ export async function resolveReleasePolicy(projectId,platform,currentVersion,{ca
   try{
     const key=projectId+'_'+platform+'_production';
     const r=await fetchImpl(endpoint+key,{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)});
-    if(!r.ok)return {state:'unavailable',localAccess:true};
+    if(r.status===404)return {state:'no-v2-record',localAccess:true,legacyFallback:true};
+    if(!r.ok)return {state:'unavailable',localAccess:true,legacyFallback:false};
     const d=(await r.json()).fields;
     const string=key=>d[key]?.stringValue;
     const int=key=>Number(d[key]?.integerValue);
@@ -19,12 +22,14 @@ export async function resolveReleasePolicy(projectId,platform,currentVersion,{ca
       mandatoryAt:int('mandatoryAt'),stopped:d.stopped?.booleanValue},platform);
     const versionCode=int('versionCode'),versionName=string('versionName');
     if(!versionName||!Number.isSafeInteger(versionCode)||versionCode<1||policy.minimumVersion>versionCode)throw Error('Invalid release version');
+    if(platform==='android'&&(!validAsset(projectId,string('url'),int('size'),string('sha256'))||!shaPattern.test(string('signerSha256')||'')))throw Error('Invalid APK release');
+    if(platform==='web'&&string('url')!==releaseSources[projectId].web+'/version.json')throw Error('Invalid web origin');
     const outcome=evaluateUpdate({policy,platform,currentVersion,newVersion:versionCode,capabilities,unsavedChanges,now});
     const presentation=normalizePresentation(Object.fromEntries(['titleAr','titleEn','messageAr','messageEn','notesEn'].map(k=>[k,string(k)||''])));
     const localized=localizedPresentation({...presentation,notes:string('notes')||''},language);
-    return {...outcome,release:{versionCode,versionName,notes:localized.notes,title:localized.title,message:localized.message,presentation,url:string('url'),
+    return {...outcome,legacyFallback:false,release:{versionCode,versionName,notes:localized.notes,title:localized.title,message:localized.message,presentation,url:string('url'),
       sha256:string('sha256'),signerSha256:string('signerSha256'),size:int('size')}};
   }catch{
-    return {state:'unavailable',localAccess:true};
+    return {state:'unavailable',localAccess:true,legacyFallback:false};
   }
 }
