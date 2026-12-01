@@ -56,7 +56,7 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   await commit([patch(name,{status:s('sending')},{updateTime:job.updateTime})]);
   try{
    const result=await req('https://fcm.googleapis.com/v1/projects/'+project+'/messages:send','POST',{
-    message:{token:target,data:{projectId:'exmore',appcoreNotificationId:id,title,body},android:{ttl:'300s',priority:'high'}}
+    message:{token:target,data:{projectId:'exmore',appcoreNotificationId:id,title,body},android:{ttl:'300s',priority:'HIGH'}}
    });
    if(!result.name?.startsWith('projects/'+project+'/messages/'))throw Error('No receipt');
    await commit([patch(name,{status:s('accepted_by_fcm')},{exists:true})]);
