@@ -52,7 +52,9 @@ jobs:
               import re
               flags=f['flags']['mapValue'].get('fields',{})
               assert len(flags)<=50 and all(re.fullmatch('[a-z][a-z0-9_]{0,39}',k) and k not in ('constructor','prototype') and isinstance(v.get('booleanValue'),bool) for k,v in flags.items())
-              if int(f['expiresAt']['integerValue'])>now+21600000:
+              expiry=int(f['expiresAt']['integerValue'])
+              print(key,'revision',rev,'remaining_seconds',(expiry-now)//1000)
+              if expiry>now+21600000:
                   print(key,'healthy')
                   continue
               writes.append({'update':{'name':d['name'],'fields':{'revision':{'integerValue':str(rev+1)},'expiresAt':{'integerValue':str(now+82800000)}}},'updateMask':{'fieldPaths':['revision','expiresAt']},'currentDocument':{'updateTime':d['updateTime']}})
@@ -62,8 +64,14 @@ jobs:
           PY
       - name: Verify public configuration endpoints
         run: |
-          set -e
+          set -euo pipefail
+          failed=0
           for target in exmore/android altabloh/android altabloh/web; do
-            curl --fail --silent --show-error --max-time 20 "https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/$target/config" >/dev/null
-            echo "$target OK"
+            key="${target//\//_}"
+            origin="https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/publicConfigs/$key"
+            upstream=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$origin") || upstream=transport-error
+            worker=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/$target/config") || worker=transport-error
+            echo "$target public_firestore=$upstream worker=$worker"
+            [[ "$upstream" == 200 && "$worker" == 200 ]] || failed=1
           done
+          exit "$failed"

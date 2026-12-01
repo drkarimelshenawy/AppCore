@@ -1,7 +1,7 @@
 name: AppCore checks
 on:
   push:
-    branches: [feat/appcore-command-center]
+    branches: [feat/appcore-command-center, feat/universal-registered-accounts-20261201]
     paths-ignore: ['.appcore/operation-request.json']
   pull_request:
   workflow_dispatch:
