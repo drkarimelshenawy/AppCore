@@ -154,11 +154,11 @@ function appWorkspace(a){scopeApp=a.id;const h=heading(a.name||a.id,'إدارة 
   if(permitted(a,'releases')&&k==='web')abilities.push('مسار إصدار Web باشتراط التحقق');
   for(const ability of abilities)row.append(badge(ability,'info'));
   if(!abilities.length)row.append(badge('لا توجد قدرات مفعلة','neutral'));
-  body.append(row)}};s.onchange();const tasks=el('div',undefined,'quick-grid');if(permitted(a,'notifications'))tasks.append(action('إرسال إشعار',()=>{scopeApp=a.id;navigate('notifications')},true));if(permitted(a,'releases'))tasks.append(action('التحديثات',()=>{scopeApp=a.id;navigate('updates')}));if(permitted(a,'remote'))tasks.append(action('إعدادات التطبيق',()=>{scopeApp=a.id;settingsTask='remote';navigate('settings')}));if(simpleOptions(a).length)tasks.append(action('الأجهزة وأجهزتي',()=>{scopeApp=a.id;settingsTask='devices';navigate('settings')}),action('المتابعة',()=>{scopeApp=a.id;navigate('followup')}));if(permitted(a,'content')||permitted(a,'database')||a.id==='sona3')tasks.append(action('المحتوى',()=>{scopeApp=a.id;settingsTask='content';navigate('settings')}));p.querySelector('h2').textContent=tr('إجراءات التطبيق');p.querySelector('p').textContent=tr('اختر ما تريد عمله.');p.append(tasks,disclosure('تفاصيل المنصات والتكامل',s,body,capabilityPanel(a,s)));main.append(p);return}const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';const t=el('div',undefined,'tabs');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');for(const [key,label] of available){const b=action(label,()=>navigate(a.id,key));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));t.append(b)}main.append(t,grid(appSection(a,appTab)))}
+  body.append(row)}};s.onchange();const tasks=el('div',undefined,'quick-grid');if(permitted(a,'notifications'))tasks.append(action('إرسال إشعار',()=>{scopeApp=a.id;navigate('notifications')},true));if(permitted(a,'releases'))tasks.append(action('التحديثات',()=>{scopeApp=a.id;navigate('updates')}));if(permitted(a,'remote'))tasks.append(action('إعدادات التطبيق',()=>{scopeApp=a.id;settingsTask='remote';navigate('settings')}));if(simpleOptions(a).length)tasks.append(action('الأجهزة وأجهزتي',()=>{scopeApp=a.id;settingsTask='devices';navigate('settings')}),action('المتابعة',()=>{scopeApp=a.id;navigate('followup')}));if(permitted(a,'content')||permitted(a,'database')||['sona3','hatchtracker'].includes(a.id))tasks.append(action('المحتوى',()=>{scopeApp=a.id;settingsTask='content';navigate('settings')}));p.querySelector('h2').textContent=tr('إجراءات التطبيق');p.querySelector('p').textContent=tr('اختر ما تريد عمله.');p.append(tasks,disclosure('تفاصيل المنصات والتكامل',s,body,capabilityPanel(a,s)));main.append(p);return}const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';const t=el('div',undefined,'tabs');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');for(const [key,label] of available){const b=action(label,()=>navigate(a.id,key));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));t.append(b)}main.append(t,grid(appSection(a,appTab)))}
 function settingsPanel(){const p=card('بيئة العمل والتكاملات','إعدادات العرض فقط؛ لا تتغير صلاحيات الخدمات أو مفاتيحها من هذا القسم.'),r=el('div',undefined,'service-row');r.append(el('strong','المظهر'),action('تبديل فاتح / داكن',()=>toggleTheme()));p.append(r);for(const [name,url] of [['Firebase','https://console.firebase.google.com/project/appcore-2026/overview'],['Cloudflare','https://dash.cloudflare.com/'],['GitHub','https://github.com/drkarimelshenawy/AppCore/actions'],['Google Cloud','https://console.cloud.google.com/'],['Sentry','https://sentry.io/']]){const row=el('div',undefined,'service-row'),a=el('a','فتح '+name);a.href=url;a.target='_blank';a.rel='noopener noreferrer';row.append(el('strong',name),a);p.append(row)}const links=Array.from(p.querySelectorAll('.service-row')).slice(1);p.append(disclosure('روابط الخدمات الخارجية',...links));return p}
 // All simple controls call the existing owner-only operations. A displayed capability
 // describes an observed client path; it does not assert delivery or device adoption.
-const simplePlatforms={exmore:['android'],'3al-tabloh':['android','web'],sona3:['android','web']};
+const simplePlatforms={exmore:['android'],'3al-tabloh':['android','web'],sona3:['android','web'],hatchtracker:['android']};
 function simpleOptions(a){return a?simplePlatforms[a.id]||[]:[]}
 function simpleSelect(options,aria){const s=el('select');s.setAttribute('aria-label',tr(aria));for(const [value,label] of options){const o=el('option',label);o.value=value;s.append(o)}return s}
 function simpleAppSelect(eligible=()=>true){const s=simpleSelect(apps.filter(eligible).map(a=>[a.id,a.name||a.id]),'التطبيق');if([...s.options].some(o=>o.value===scopeApp))s.value=scopeApp;return s}
@@ -182,11 +182,11 @@ function simpleNotifications(){heading('إرسال إشعار','اختر تطب�
    }else{
     const web=a.id==='3al-tabloh';
     const [rows,aliases]=await Promise.all([
-     web?window.appcoreWebPush('list'):window.appcoreSonaInstallations(),
+     web?window.appcoreWebPush('list'):a.id==='hatchtracker'?window.appcoreHatchtrackerRecipients():window.appcoreSonaInstallations(),
      window.appcoreSimpleAliases(a.id).catch(()=>({}))
     ]);
     targets=rows.filter(r=>web||r.platform===k).map((r,i)=>{
-     const name=aliases[(web?'subscription:':'installation:')+r.id];
+     const name=aliases[(web?'subscription:':a.id==='hatchtracker'?'registered:':'installation:')+r.id];
      const last=(web?r.updatedAt:r.lastSeen)?.toDate?.()?.toLocaleString();
      return [r.id,(name||(web?'اشتراك ':'جهاز ')+(i+1))+(r.versionCode?' · '+r.versionCode:'')+(last?' · '+last:'')];
     });
@@ -271,12 +271,12 @@ function simpleRemote(){
  function resetReview(){reviewed=false;review.replaceChildren();buttons()}
  function changed(){dirty=true;resetReview();out.textContent=tr('تغييرات غير محفوظة.');}
  function value(){return {...original,maintenance:maintenance.checked,message:original.message||'',minimumVersion:original.minimumVersion||0,flags:Object.fromEntries([...flags.querySelectorAll('input')].map(i=>[i.dataset.flag,i.checked]))}}
- function choose(){platform.replaceChildren();for(const k of simpleOptions(apps.find(a=>a.id===app.value))){const o=el('option',k==='android'?'Android':'Web');o.value=k;platform.append(o)}scope.value='pilot';scope.disabled=app.value==='sona3';void read()}
+ function choose(){platform.replaceChildren();for(const k of simpleOptions(apps.find(a=>a.id===app.value))){const o=el('option',k==='android'?'Android':'Web');o.value=k;platform.append(o)}scope.value='pilot';scope.disabled=['sona3','hatchtracker'].includes(app.value);void read()}
  async function read(){const g=++generation;revision=null;dirty=false;resetReview();out.textContent=tr('جارٍ التحميل...');if(!app.value||!platform.value){busy=false;buttons();out.textContent=tr('لا توجد تطبيقات مطابقة.');return}busy=true;buttons();
   try{const d=await window.appcoreConfigDraft(app.value,platform.value,undefined,undefined,scope.value);if(g!==generation)return;revision=d.revision;original=d.config;maintenance.checked=!!original.maintenance;flags.replaceChildren();for(const [name,on] of Object.entries(original.flags||{})){const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=!!on;checkbox.dataset.flag=name;checkbox.onchange=changed;const l=dailyField(name,checkbox);l.classList.add('daily-switch');flags.append(l)}out.textContent=tr('تم تحميل المسودة. راجع القيم قبل الحفظ.')}
   catch(e){if(g===generation)out.textContent=friendlyError(e)}finally{if(g===generation){busy=false;buttons()}}
  }
- async function run(fn){if(busy||revision===null)return;busy=true;app.disabled=platform.disabled=scope.disabled=true;buttons();try{await fn()}catch(e){out.textContent=friendlyError(e);resetReview()}finally{busy=false;app.disabled=platform.disabled=false;scope.disabled=app.value==='sona3';buttons()}}
+ async function run(fn){if(busy||revision===null)return;busy=true;app.disabled=platform.disabled=scope.disabled=true;buttons();try{await fn()}catch(e){out.textContent=friendlyError(e);resetReview()}finally{busy=false;app.disabled=platform.disabled=false;scope.disabled=['sona3','hatchtracker'].includes(app.value);buttons()}}
  async function persist(){const d=await window.appcoreConfigDraft(app.value,platform.value,value(),revision,scope.value);revision=d.revision;original=d.config||value();dirty=false;}
  load.onclick=()=>void read();app.onchange=choose;platform.onchange=scope.onchange=()=>void read();maintenance.onchange=changed;
  save.onclick=()=>run(async()=>{await persist();resetReview();out.textContent=tr('حُفظت المسودة؛ لم تُنشر بعد.')});
@@ -498,7 +498,7 @@ function bulletinPanel(a){
     "نشر إعلان قابل للقراءة من التطبيق"
   );
 
-  const scope=el("select");for(const [v,t] of [["pilot","اختبار — منفصل"],["production","إنتاج — للمستخدمين"]]){const o=el("option",t);o.value=v;scope.append(o)}
+  const scope=el("select");for(const [v,t] of (a.id==="hatchtracker"?[["pilot","اختبار — منفصل"]]:[["pilot","اختبار — منفصل"],["production","إنتاج — للمستخدمين"]])){const o=el("option",t);o.value=v;scope.append(o)}
   const title=el("input");
   title.placeholder="عنوان الإعلان";
   title.maxLength=100;
@@ -981,7 +981,7 @@ function simpleDeviceDirectory(){
    app.disabled=true;
    if(app.value==='sona3')rows=directoryRows(app.value,'installation',await window.appcoreSonaInstallations());
    else {const result=await window.appcoreRegisteredDevices(app.value);rows=directoryRows(app.value,'registered',result.rows);if(app.value==='3al-tabloh')rows.push(...directoryRows(app.value,'subscription',(await window.appcoreWebPush('list')).map(r=>({...r,platform:'web'}))))}
-   const legacy=await window.appcoreSimpleLegacyDevices(app.value);
+   const legacy=app.value==='hatchtracker'?{paired:[],registrations:[]}:await window.appcoreSimpleLegacyDevices(app.value);
    rows.push(...directoryRows(app.value,'paired',legacy.paired),...directoryRows(app.value,'administrative',legacy.registrations));
    const aliases=await window.appcoreSimpleAliases(app.value);
    out.replaceChildren();for(const r of mergeDirectory(rows)){const row=el('div',undefined,'service-row'),name=el('input');name.maxLength=60;name.placeholder='اسم الجهاز في أجهزتي';name.setAttribute('aria-label','اسم الجهاز');const sourceKey=r.key.slice(r.key.indexOf(':')+1);

@@ -112,8 +112,8 @@ service cloud.firestore {
       && request.resource.data.revision == resource.data.revision + 1;
   }
   match /simpleDeviceAliases/{project}/items/{id} {
-    allow read: if owner() && project in ['exmore','altabloh','sona3'];
-    allow create,update: if owner() && project in ['exmore','altabloh','sona3']
+    allow read: if owner() && project in ['exmore','altabloh','sona3','hatchtracker'];
+    allow create,update: if owner() && project in ['exmore','altabloh','sona3','hatchtracker']
       && id.matches('(registered|installation|subscription|paired|administrative):[A-Za-z0-9_-]{1,128}')
       && request.resource.data.keys().hasOnly(['name','updatedAt'])
       && request.resource.data.name is string && request.resource.data.name.size() > 0
@@ -256,7 +256,7 @@ service cloud.firestore {
    allow read: if owner();
    allow create, update: if owner()
     && request.resource.data.keys().hasOnly(['appId','platform','revision','config','updatedAt'])
-    && request.resource.data.appId is string
+    && request.resource.data.appId is string && request.resource.data.appId != 'hatchtracker'
     && request.resource.data.platform in ['android','web']
     && id == request.resource.data.appId + '_' + request.resource.data.platform
     && request.resource.data.revision is int
@@ -274,6 +274,7 @@ service cloud.firestore {
     && request.resource.data.revision is int
     && request.resource.data.revision > 0
     && request.resource.data.config is map
+    && (request.resource.data.appId != 'hatchtracker' || (request.resource.data.platform == 'android' && request.resource.data.config.flags.size() == 0 && request.resource.data.config.minimumVersion == 0 && request.resource.data.config.message == ''))
     && exists(/databases/$(database)/documents/apps/$(request.resource.data.appId));
   }
   match /analyticsDaily/{appId}/days/{day} { allow read: if owner(); }
