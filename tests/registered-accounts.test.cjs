@@ -1,0 +1,21 @@
+const {test,before,after}=require('node:test');
+const fs=require('node:fs');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {doc,collection,query,limit,getDocs,setDoc,updateDoc,getDoc,deleteDoc,serverTimestamp}=require('firebase/firestore');
+let env;
+const rules=fs.readFileSync('firestore.rules','utf8'),owner=rules.match(/request.auth.uid == '([^']+)'/)[1];
+before(async()=>{env=await initializeTestEnvironment({projectId:'demo-appcore',firestore:{rules}})});
+after(async()=>env?.cleanup());
+const ref=(db,id='google-a',app='hatchtracker')=>doc(db,'registeredAccounts',app,'items',id);
+const data=()=>({email:'qa@example.test',displayName:'QA Engineer',platform:'android',versionCode:1,firstSeen:serverTimestamp(),lastSeen:serverTimestamp()});
+const identity={email:'qa@example.test',email_verified:true,name:'QA Engineer',firebase:{sign_in_provider:'google.com'}};
+test('verified Google account registry, immutable firstSeen, owner-only list, self deletion',async()=>{
+ const a=env.authenticatedContext('google-a',identity).firestore(),b=env.authenticatedContext('google-b',identity).firestore(),anon=env.authenticatedContext('google-a',{firebase:{sign_in_provider:'anonymous'}}).firestore(),unverified=env.authenticatedContext('google-a',{...identity,email_verified:false}).firestore(),guest=env.unauthenticatedContext().firestore(),o=env.authenticatedContext(owner).firestore();
+ await assertFails(setDoc(ref(guest),data()));await assertFails(setDoc(ref(anon),data()));await assertFails(setDoc(ref(unverified),data()));
+ await assertFails(setDoc(ref(b),data()));await assertFails(setDoc(ref(a,'google-a','sona3'),data()));await assertFails(setDoc(ref(a),{...data(),email:'fake@example.test'}));await assertFails(setDoc(ref(a),{...data(),displayName:'Forged'}));await assertFails(setDoc(ref(a),{...data(),token:'private'}));
+ await assertSucceeds(setDoc(ref(a),data()));const first=(await assertSucceeds(getDoc(ref(a)))).data().firstSeen;
+ await assertFails(getDoc(ref(b)));await assertFails(getDocs(query(collection(a,'registeredAccounts','hatchtracker','items'),limit(50))));await assertSucceeds(getDoc(ref(o)));await assertSucceeds(getDocs(query(collection(o,'registeredAccounts','hatchtracker','items'),limit(50))));
+ await assertFails(getDocs(collection(o,'registeredAccounts','hatchtracker','items')));
+ await assertSucceeds(updateDoc(ref(a),{versionCode:2,lastSeen:serverTimestamp()}));const record=(await getDoc(ref(o))).data();if(!record.firstSeen.isEqual(first))throw Error('firstSeen changed');
+ await assertFails(updateDoc(ref(a),{firstSeen:serverTimestamp(),lastSeen:serverTimestamp()}));await assertFails(deleteDoc(ref(b)));await assertSucceeds(deleteDoc(ref(a)));await assertSucceeds(setDoc(ref(a),data()));await assertSucceeds(deleteDoc(ref(o)));
+});
