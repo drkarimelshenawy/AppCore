@@ -66,10 +66,15 @@ jobs:
           assert len(matching)==1 and matching[0]['client_info']['mobilesdk_app_id']=='1:316863421809:android:8cf0f94e76cdba984f2ad0'
           print('Official Firebase configuration identity verified.')
           PY
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Prepare Android SDK and validate release inputs
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test "$(git rev-parse HEAD)" = b749327e128f9ba112f92d274c38a9eb9d14a9b3
           for asset in ka_light ka_dark hatch_logo_light hatch_logo_dark hatch_icon_light hatch_icon_dark; do
             test -s "app/src/main/res/drawable-nodpi/$asset.png"
