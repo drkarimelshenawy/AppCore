@@ -51,7 +51,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.project==='sona3'?sona3BroadcastMessage(target,id,v):{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const message=v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
    const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };

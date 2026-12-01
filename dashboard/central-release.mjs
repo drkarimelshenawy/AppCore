@@ -42,6 +42,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
+    if (projectId==='exmore' && (policy.mode!=='optional'||policy.minimumVersion||policy.availableAt||policy.mandatoryAt)) throw Error('ExMore SIMPLE accepts immediate optional policies only');
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
     let candidate;
     if (platform === 'android') {
