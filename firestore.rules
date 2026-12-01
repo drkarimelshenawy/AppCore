@@ -542,19 +542,30 @@ service cloud.firestore {
             || (d.projectId == 'altabloh' && d.url == 'https://al-tabloh.web.app/version.json')))
       );
   }
+  function simpleExmorePolicy() {
+    let d = request.resource.data;
+    return d.projectId != 'exmore' || (d.platform == 'android' && d.mode == 'optional'
+      && d.minimumVersion == 0 && d.availableAt == 0 && d.mandatoryAt == 0);
+  }
+  function existingExmoreEmergencyStop() {
+    return resource.data.projectId == 'exmore' && resource.data.platform == 'android'
+      && request.resource.data.stopped == true
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt']);
+  }
   match /simpleReleases/{id} {
     allow get: if owner() || (id in ['exmore_android_production','altabloh_android_production','altabloh_web_production','sona3_android_production','sona3_web_production'] && (!exists(/databases/$(database)/documents/simpleReleases/$(id)) || (resource.data.state == 'published' && resource.data.channel == 'production')));
     allow list: if owner();
-    allow create: if owner() && simpleReleaseShape(id,'published') && request.resource.data.revision == 1;
+    allow create: if owner() && simpleReleaseShape(id,'published') && simpleExmorePolicy() && request.resource.data.revision == 1;
     allow update: if owner() && simpleReleaseShape(id,'published')
+      && (simpleExmorePolicy() || existingExmoreEmergencyStop())
       && request.resource.data.revision == resource.data.revision + 1
       && request.resource.data.versionCode >= resource.data.versionCode
       && (request.resource.data.platform != 'android' || request.resource.data.versionCode > resource.data.versionCode || request.resource.data.sha256 == resource.data.sha256);
   }
   match /simpleReleaseDrafts/{id} {
     allow read: if owner();
-    allow create: if owner() && simpleReleaseShape(id,'prepared') && request.resource.data.revision == 1;
-    allow update: if owner() && simpleReleaseShape(id,'prepared')
+    allow create: if owner() && simpleReleaseShape(id,'prepared') && simpleExmorePolicy() && request.resource.data.revision == 1;
+    allow update: if owner() && simpleReleaseShape(id,'prepared') && simpleExmorePolicy()
       && request.resource.data.revision == resource.data.revision + 1;
   }
   // The trusted capability registry is provisioned only after actual client acceptance.
