@@ -587,10 +587,23 @@ service cloud.firestore {
   }
   // Google identities are separate from anonymous installation records.
   // Explicit allowlist per app: extend only after its consent and identity integration are approved.
+  match /registeredAccountSettings/{appId} {
+    function knownApp(){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
+    allow get: if owner() && knownApp();
+    allow create, update: if owner() && knownApp()
+      && request.resource.data.keys().hasAll(['enabled','updatedAt'])
+      && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
+      && request.resource.data.enabled is bool && request.resource.data.updatedAt==request.time;
+    allow list, delete: if false;
+  }
   match /registeredAccounts/{appId}/items/{uid} {
-    function enabledApp(){return appId == 'hatchtracker';}
+    function knownApp(){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
+    // Only the reviewed pilot contract may write; configuring a future app does not approve it.
+    function enabledApp(){return appId == 'hatchtracker'
+      && exists(/databases/$(database)/documents/registeredAccountSettings/$(appId))
+      && get(/databases/$(database)/documents/registeredAccountSettings/$(appId)).data.enabled == true;}
     function selfGoogle(){
-      return enabledApp() && request.auth != null && request.auth.uid == uid
+      return knownApp() && request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
         && request.auth.token.email is string;
@@ -605,11 +618,11 @@ service cloud.firestore {
         && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
         && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
     }
-    allow get: if enabledApp() && (owner() || selfGoogle());
-    allow list: if enabledApp() && owner() && request.query.limit<=50;
-    allow create: if selfGoogle() && validAccount() && request.resource.data.firstSeen==request.time;
-    allow update: if selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
-    allow delete: if enabledApp() && (owner() || selfGoogle());
+    allow get: if knownApp() && (owner() || selfGoogle());
+    allow list: if knownApp() && owner() && request.query.limit<=50;
+    allow create: if enabledApp() && selfGoogle() && validAccount() && request.resource.data.firstSeen==request.time;
+    allow update: if enabledApp() && selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
+    allow delete: if knownApp() && (owner() || selfGoogle());
   }
   // Anonymous, self-reported, opt-in installations. Not app attestation.
   match /registeredDevices/{appId}/items/{uid} {

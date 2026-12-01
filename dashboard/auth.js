@@ -731,8 +731,22 @@ window.appcoreSimpleLegacyDevices=async app=>{
 };
 
 /** Owner-only account directory. No tokens, device joins or data exports. */
+const accountProjects=new Set(['hatchtracker','exmore','altabloh','sona3']);
+function requireAccountOwner(project){if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');}
+window.appcoreAccountSetting=async(project)=>{
+ requireAccountOwner(project);const ticket=generation;
+ const snap=await getDoc(doc(db,'registeredAccountSettings',project));
+ requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended');
+ return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists()};
+};
+window.appcoreSetAccountSetting=async(project,enabled)=>{
+ requireAccountOwner(project);if(typeof enabled!=='boolean')throw Error('Invalid setting');const ticket=generation;
+ await setDoc(doc(db,'registeredAccountSettings',project),{enabled,updatedAt:serverTimestamp()});
+ requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended; verify setting');
+ return window.appcoreAccountSetting(project);
+};
 window.appcoreRegisteredAccounts=async(project,cursor=null)=>{
- if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker')throw Error('Unauthorized');
+ if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');
  if(cursor!==null&&(typeof cursor!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(cursor)))throw Error('Invalid cursor');
  const ticket=generation,ref=collection(db,'registeredAccounts',project,'items');
  const constraints=[orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(50)];
@@ -741,7 +755,7 @@ window.appcoreRegisteredAccounts=async(project,cursor=null)=>{
  return {rows:snap.docs.map(d=>{const r=d.data();return {id:d.id,email:r.email,displayName:r.displayName,platform:r.platform,versionCode:r.versionCode,firstSeen:r.firstSeen,lastSeen:r.lastSeen}}),next:snap.size===50?snap.docs.at(-1).id:null};
 };
 window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
- if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker'||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
+ if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project)||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
  const ticket=generation;
  await deleteDoc(doc(db,'registeredAccounts',project,'items',uid));
  if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended; verify deletion');

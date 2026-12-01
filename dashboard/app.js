@@ -1155,19 +1155,30 @@ function registeredAccounts(){
  const t=(ar,en)=>document.documentElement.lang==='en'?en:ar;
  heading(t('الحسابات المسجلة','Registered Accounts'),t('حسابات Google الموثقة، منفصلة عن الأجهزة.','Verified Google identities, separate from installations.'),'Registered Accounts');
  if(!connected){main.append(empty(t('سجل الدخول بحساب المالك.','Sign in as owner.')));return}
- const panel=card('HatchTracker',t('البيانات خاصة بالإدارة. الإصدار والمنصة معلنان من التطبيق وليسا إثباتًا للجهاز.','Owner-only data. Platform and version are client-reported, not device attestation.'));
- const out=el('div'),status=el('p'),search=el('input'),load=action(t('تحميل الحسابات','Load accounts'),()=>fetchPage(null),true),next=action(t('الصفحة التالية','Next page'),()=>fetchPage(cursor));
+ const projects=[['exmore','ExMore',true],['altabloh','3al-Tabloh',true],['hatchtracker','HatchTracker',true],['sona3','Sona3',false]];
+ const config=card(t('التحكم المركزي','Central controls'),t('التكوين المطلوب لكل تطبيق؛ حفظ الإعداد لا يعني اعتماد التكامل أو النشر.','Requested configuration per app; saving does not approve integration or deployment.'));
+ for(const [id,name,proposed] of projects){
+  const row=el('div',undefined,'accounts-toggle-row'),labels=el('div'),state=el('small',t('جارٍ التحقق…','Checking…')),toggle=el('button',undefined,'accounts-toggle');
+  labels.append(el('strong',name),state);toggle.type='button';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label',name+' Registered Accounts');toggle.setAttribute('aria-checked','false');toggle.disabled=true;row.append(labels,toggle);config.append(row);
+  let enabled=false;
+  function showState(v){enabled=v.enabled;toggle.setAttribute('aria-checked',String(enabled));const base=v.configured?(enabled?t('مطلوب التفعيل','Requested on'):t('متوقف','Off')):t('لم يُضبط بعد','Not configured');state.textContent=base+' · '+(id==='hatchtracker'?t('عقد تجريبي؛ يحتاج اعتمادًا','Pilot contract; approval required'):t('التكامل غير معتمد','Integration not approved'))+(v.configured?'':' · '+(proposed?t('المقترح: تشغيل','Proposed: on'):t('المقترح: إيقاف','Proposed: off')));}
+  async function refresh(){toggle.disabled=true;try{const v=await window.appcoreAccountSetting(id);if(!config.isConnected||!connected)return;showState(v);toggle.disabled=false}catch{state.textContent=t('تعذر التحقق من الإعداد','Setting unavailable');toggle.disabled=true}}
+  toggle.onclick=async()=>{if(toggle.disabled)return;const target=!enabled;if(!confirm(target?t('حفظ طلب تفعيل رصد الحسابات لهذا التطبيق؟ لا ينشر هذا التغيير أي كود.','Save the requested account registration setting? This does not deploy code.'):t('إيقاف طلب التسجيل؟ تظل السجلات السابقة متاحة للحذف.','Disable registration request? Existing records remain available for deletion.')))return;toggle.disabled=true;try{const v=await window.appcoreSetAccountSetting(id,target);if(config.isConnected&&connected)showState(v)}catch{state.textContent=t('لم يتأكد الحفظ؛ أعد فتح الصفحة.','Save not confirmed; reopen this page.');return}finally{if(config.isConnected&&connected&&state.textContent!==t('لم يتأكد الحفظ؛ أعد فتح الصفحة.','Save not confirmed; reopen this page.'))toggle.disabled=false}};
+  queueMicrotask(refresh);
+ }
+ main.append(config);
+ const panel=card(t('دليل الحسابات','Account directory'),t('بيانات خاصة بالمالك. المنصة والإصدار معلنان من العميل.','Owner-only data. Platform and version are client-reported.'));
+ const select=el('select'),out=el('div'),status=el('p'),search=el('input');
+ select.setAttribute('aria-label',t('التطبيق','Application'));for(const [id,name] of projects){const opt=el('option',name);opt.value=id;select.append(opt)}select.value='hatchtracker';
+ const load=action(t('تحميل الحسابات','Load accounts'),()=>fetchPage(null),true),next=action(t('الصفحة التالية','Next page'),()=>fetchPage(cursor));next.disabled=true;
  status.setAttribute('role','status');search.type='search';search.placeholder=t('بحث في الصفحة الحالية','Search current page');search.setAttribute('aria-label',search.placeholder);
- let cursor=null,current=null,rows=[],busy=false;
- next.disabled=true;
- function render(){out.replaceChildren();const q=search.value.trim().toLowerCase();const matches=rows.filter(r=>String(r.displayName||'').toLowerCase().includes(q)||String(r.email||'').toLowerCase().includes(q));if(!matches.length)out.append(empty(t('لا توجد حسابات مطابقة في الصفحة.','No matching accounts on this page.')));
- const date=v=>v?.toDate?.()?.toLocaleString()||'—';
- for(const r of matches){
-  const item=el('section',undefined,'card');const name=el('h3');name.textContent=r.displayName||'—';const email=el('p');email.textContent=r.email||'—';email.dir='ltr';
-  item.append(name,email,el('p','HatchTracker · '+r.platform+' · v'+r.versionCode),el('p',t('أول دخول: ','First sign-in: ')+date(r.firstSeen)),el('p',t('آخر دخول: ','Last sign-in: ')+date(r.lastSeen)));
-  const remove=action(t('حذف سجل الحساب','Delete account record'),async()=>{if(busy||!confirm(t('حذف سجل الحساب بناءً على طلب صاحبه؟ لن تحذف بيانات العمل المحلية أو حساب Google.','Delete this registry record at the account holder’s request? This will not delete local workspace data or the Google account.')))return;remove.disabled=true;try{await window.appcoreDeleteRegisteredAccount('hatchtracker',r.id,true);await fetchPage(current)}catch{status.textContent=t('تعذر تأكيد الحذف.','Deletion not confirmed.')}finally{remove.disabled=false}});
-  item.append(remove);out.append(item)
- }}
- async function fetchPage(after){if(busy)return;busy=true;load.disabled=next.disabled=true;out.replaceChildren();rows=[];status.textContent=t('جارٍ التحميل...','Loading…');try{const result=await window.appcoreRegisteredAccounts('hatchtracker',after);if(!panel.isConnected||!connected)return;rows=result.rows;current=after;cursor=result.next;status.textContent=t('عدد الحسابات في الصفحة: ','Accounts on page: ')+rows.length;render()}catch{cursor=null;status.textContent=t('تعذر قراءة الحسابات؛ تحقق من الصلاحيات ونشر القواعد.','Could not read accounts; verify permissions and deployed rules.')}finally{busy=false;load.disabled=false;next.disabled=!cursor}}
- search.oninput=render;panel.append(search,load,next,status,out);main.append(panel)
+ let cursor=null,current=null,rows=[],busy=false,sequence=0;
+ const date=v=>v?.toDate?v.toDate().toLocaleString(): '—';
+ function render(){out.replaceChildren();const q=search.value.trim().toLocaleLowerCase();const matches=rows.filter(r=>[r.email,r.displayName].some(x=>String(x||'').toLocaleLowerCase().includes(q)));
+ if(!matches.length){out.append(empty(t('لا توجد نتائج في الصفحة الحالية','No matching accounts on this page')));return}
+ for(const r of matches){const item=el('section',undefined,'card'),name=el('h3',r.displayName||'—'),email=el('p',r.email||'—');email.dir='ltr';
+ item.append(name,email,el('p',projects.find(p=>p[0]===r.project)?.[1]+' · '+r.platform+' · v'+r.versionCode),el('p',t('أول دخول: ','First sign-in: ')+date(r.firstSeen)),el('p',t('آخر دخول: ','Last sign-in: ')+date(r.lastSeen)));
+ const remove=action(t('حذف سجل الحساب','Delete account record'),async()=>{if(busy||!confirm(t('حذف السجل بناءً على طلب صاحبه؟ لا يحذف حساب Google أو بيانات العمل.','Delete at the account holder’s request? Does not delete Google or workspace data.')))return;remove.disabled=true;busy=true;try{await window.appcoreDeleteRegisteredAccount(r.project,r.id,true);busy=false;await fetchPage(current)}catch{status.textContent=t('تعذر تأكيد الحذف.','Deletion not confirmed.')}finally{busy=false;remove.disabled=false}});item.append(remove);out.append(item)}}
+ async function fetchPage(after){if(busy)return;const ticket=++sequence,project=select.value;busy=true;select.disabled=load.disabled=next.disabled=true;out.replaceChildren();rows=[];status.textContent=t('جارٍ التحميل…','Loading…');try{const result=await window.appcoreRegisteredAccounts(project,after);if(ticket!==sequence||!panel.isConnected||!connected)return;rows=result.rows.map(r=>({...r,project}));current=after;cursor=result.next;status.textContent=t('عدد الحسابات في الصفحة: ','Accounts on page: ')+rows.length;render()}catch{cursor=null;status.textContent=t('تعذر قراءة الحسابات؛ تحقق من الصلاحيات والقواعد.','Could not read accounts; verify permissions and rules.')}finally{busy=false;select.disabled=load.disabled=false;next.disabled=!cursor}}
+ select.onchange=()=>{sequence++;cursor=current=null;rows=[];out.replaceChildren();next.disabled=true;status.textContent='';};search.oninput=render;panel.append(select,search,load,next,status,out);main.append(panel)
 }
