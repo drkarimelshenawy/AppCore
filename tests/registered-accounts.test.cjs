@@ -18,10 +18,13 @@ test('gateway-only writes, separate approval, immutable firstSeen, atomic deleti
  await env.withSecurityRulesDisabled(async ctx=>{await setDoc(approval(ctx.firestore()),{approved:true,mode:'attested-gateway',gatewayUid:'gateway',androidAppId:'1:316863421809:android:aa'})});
  await assertFails(setDoc(ref(a),data()));await assertFails(setDoc(ref(guest),data()));await assertFails(setDoc(ref(fake),data()));await assertFails(setDoc(ref(g,'google-a','sona3'),data()));await assertFails(setDoc(ref(g,'google-a','exmore'),data()));await assertFails(setDoc(ref(g),{...data(),token:'private'}));
  await assertSucceeds(getDoc(setting(g)));await assertSucceeds(getDoc(approval(g)));await assertFails(getDocs(query(collection(g,'registeredAccounts','hatchtracker','items'),limit(50))));
- await assertSucceeds(setDoc(ref(g),data()));const first=(await getDoc(ref(o))).data().firstSeen;await assertSucceeds(getDoc(ref(a)));await assertFails(getDoc(ref(b)));await assertFails(getDocs(query(collection(a,'registeredAccounts','hatchtracker','items'),limit(50))));await assertSucceeds(getDocs(query(collection(o,'registeredAccounts','hatchtracker','items'),limit(50))));await assertFails(getDocs(collection(o,'registeredAccounts','hatchtracker','items')));
+ await assertSucceeds(setDoc(ref(g),data()));const first=(await getDoc(ref(o))).data().firstSeen;await assertFails(getDoc(ref(a)));await assertFails(getDoc(ref(b)));await assertFails(getDocs(query(collection(a,'registeredAccounts','hatchtracker','items'),limit(50))));await assertSucceeds(getDocs(query(collection(o,'registeredAccounts','hatchtracker','items'),limit(50))));await assertFails(getDocs(collection(o,'registeredAccounts','hatchtracker','items')));
  await assertSucceeds(updateDoc(ref(g),{versionCode:2,lastSeen:serverTimestamp()}));if(!(await getDoc(ref(o))).data().firstSeen.isEqual(first))throw Error('firstSeen changed');await assertFails(updateDoc(ref(g),{firstSeen:serverTimestamp(),lastSeen:serverTimestamp()}));
  await assertFails(deleteDoc(ref(o)));await assertFails(deleteDoc(ref(a)));await assertFails(setDoc(marker(a),{deletedAt:serverTimestamp()}));
- const batch=writeBatch(a);batch.set(marker(a),{deletedAt:serverTimestamp()});batch.delete(ref(a));await assertSucceeds(batch.commit());
+ const batch=writeBatch(a);batch.set(marker(a),{deletedAt:serverTimestamp()});batch.delete(ref(a));await assertFails(batch.commit());
+ if(!(await getDoc(ref(o))).exists())throw Error('Client deletion changed existing record');
+ await assertFails(getDoc(marker(a)));
+ const ownerDelete=writeBatch(o);ownerDelete.set(marker(o),{deletedAt:serverTimestamp()});ownerDelete.delete(ref(o));await assertSucceeds(ownerDelete.commit());
  await assertSucceeds(getDoc(marker(g)));await assertFails(getDoc(marker(b)));await assertFails(deleteDoc(marker(o)));await assertFails(deleteDoc(marker(g)));await assertFails(setDoc(ref(a),data()));
  const restore=writeBatch(g);restore.set(ref(g),data());restore.delete(marker(g));await assertSucceeds(restore.commit());
  if((await getDoc(marker(o))).exists())throw Error('Deletion marker not removed on approved new registration');

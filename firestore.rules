@@ -662,11 +662,6 @@ service cloud.firestore {
     return appId in ['hatchtracker','exmore','altabloh']
       && accountGatewayIdentity(get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data);
   }
-  function accountSelf(uid){
-    return request.auth != null && request.auth.uid == uid
-      && request.auth.token.firebase.sign_in_provider == 'google.com'
-      && request.auth.token.email_verified == true;
-  }
   match /registeredAccountSettings/{appId} {
     allow get: if accountProject(appId) && (owner() || accountGateway(appId));
     allow create, update: if owner() && accountProject(appId)
@@ -681,13 +676,13 @@ service cloud.firestore {
   }
   match /registeredAccountDeletionMarkers/{appId}/items/{uid} {
     // Minimal pseudonymous deletion marker; no email, name or token.
-    allow get: if accountProject(appId) && (owner() || accountSelf(uid) || accountGateway(appId));
+    allow get: if accountProject(appId) && (owner() || accountGateway(appId));
     allow list: if false;
     // Only a trusted gateway may remove a marker in the same atomic fresh registration.
     allow delete: if accountGateway(appId)
       && !exists(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid))
       && getAfter(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid)).data.firstSeen == request.time;
-    allow create, update: if accountProject(appId) && (owner() || accountSelf(uid))
+    allow create, update: if accountProject(appId) && owner()
       && request.resource.data.keys().hasOnly(['deletedAt'])
       && request.resource.data.deletedAt == request.time
       && !existsAfter(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid));
@@ -705,11 +700,11 @@ service cloud.firestore {
         && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
         && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
     }
-    allow get: if accountProject(appId) && (owner() || accountSelf(uid) || accountGateway(appId));
+    allow get: if accountProject(appId) && (owner() || accountGateway(appId));
     allow list: if accountProject(appId) && owner() && request.query.limit<=50;
     allow create: if enabledApp() && validAccount() && request.resource.data.firstSeen==request.time;
     allow update: if enabledApp() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
-    allow delete: if accountProject(appId) && (owner() || accountSelf(uid))
+    allow delete: if accountProject(appId) && owner()
       && getAfter(/databases/$(database)/documents/registeredAccountDeletionMarkers/$(appId)/items/$(uid)).data.deletedAt == request.time;
   }
   // HatchTracker isolated essential pilot; preserve all existing application rules.
