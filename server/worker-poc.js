@@ -42,7 +42,7 @@ export default {
   const pilotConfig=/^\/api\/v1\/pilot\/apps\/([a-z0-9-]+)\/([a-z]+)\/config$/.exec(path);
   if(pilotConfig&&request.method==='GET')return readPublicConfig(pilotConfig[1],pilotConfig[2],undefined,'pilot');
   const config=/^\/api\/v1\/apps\/([a-z0-9-]+)\/([a-z]+)\/config$/.exec(path);
-  if(config&&request.method==='GET')return readPublicConfig(config[1],config[2]);
+  if(config&&request.method==='GET')return readPublicConfig(config[1],config[2],undefined,'production',new URL(request.url).searchParams.get('persistent')==='1');
   if(path==='/internal/github-connection-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return githubConnectionProof(request,env);
   if(path==='/internal/delegated-proof'&&request.method==='POST'&&!request.headers.has('Origin'))return delegatedProof(request);
   const match=/^\/api\/apps\/(exmore|altabloh|sona3)(\/website)?$/.exec(path);
@@ -81,11 +81,10 @@ export default {
   try{const result=await scheduledOperations(controller,env);if(result)console.log(JSON.stringify({event:'operations-cycle',...result}));}catch{console.log(JSON.stringify({event:'operations-cycle',status:'unconfirmed'}));}
   for(const [project,platform] of [['exmore','android'],['altabloh','android'],['altabloh','web']]){
    try{
-    const response=await readPublicConfig(project,platform);
+    const response=await readPublicConfig(project,platform,undefined,'production',true);
     const config=response.ok?await response.json():null;
-    const remainingMs=config?config.expiresAt-Date.now():null;
-    console.log(JSON.stringify({event:'config-guardian',project,platform,status:response.status,remainingMs,state:!config?'unavailable':remainingMs<=21600000?'renewal-required':'healthy'}));
-   }catch{console.log(JSON.stringify({event:'config-guardian',project,platform,state:'unavailable'}));}
+    console.log(JSON.stringify({event:'config-health',project,platform,status:response.status,state:!config?'unavailable':'healthy'}));
+   }catch{console.log(JSON.stringify({event:'config-health',project,platform,state:'unavailable'}));}
   }
   console.log(JSON.stringify({event:'website-monitor',appId:'altabloh',legacyStorageId:'3al-tabloh',...await checkWebsite()}));for(const result of await run())console.log(JSON.stringify({event:'google-connectivity-v2',...result}));}
 };

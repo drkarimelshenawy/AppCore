@@ -1,0 +1,85 @@
+name: Persistent Remote Config live rollout
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/persistent-config-live-rollout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-persistent-config-rollout
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact previously accepted source and live gateway
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor db4098ba49696b2da42604cb9958e8814958f7ee HEAD
+          git diff --exit-code db4098ba49696b2da42604cb9958e8814958f7ee HEAD -- dashboard/ server/ firestore.rules sdk/ tests/
+          node --test server/google-integration-v1.test.js server/pilot-config.test.js server/google-config-contract.test.js tests/final-operations.test.mjs
+          python3 - <<'PY'
+          import json,subprocess
+          for target in ('exmore/android','altabloh/android','altabloh/web'):
+              u='https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/'+target+'/config'
+              def get(url): return json.loads(subprocess.check_output(['curl','-fsS','--max-time','20',url]))
+              a,b=get(u),get(u+'?persistent=1')
+              assert b['expiresAt']==0 and {**a,'expiresAt':0}==b
+              print(target,'durable verified')
+          PY
+      - uses: google-github-actions/auth@v3
+        id: google
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+      - name: Ensure live rules and dashboard are reviewed baselines, never overwrite newer work
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,pathlib
+          def get(url,auth=False):
+              args=['curl','-fsS','--max-time','30']
+              if auth:args+=['-H','Authorization: Bearer '+os.environ['TOKEN']]
+              return subprocess.check_output(args+[url])
+          release=json.loads(get('https://firebaserules.googleapis.com/v1/projects/appcore-2026/releases/cloud.firestore',True))
+          rule=json.loads(get('https://firebaserules.googleapis.com/v1/'+release['rulesetName'],True))
+          files=rule['source']['files']
+          assert len(files)==1
+          def previous(p):return subprocess.check_output(['git','show','8487868ec4615990bcfb922f506c81a361edc414:'+p])
+          def norm(b):return b.replace(b'\r\n',b'\n').strip()
+          live=files[0]['content'].encode()
+          assert norm(live) in (norm(previous('firestore.rules')),norm(pathlib.Path('firestore.rules').read_bytes())), 'Live rules differ from reviewed baseline; refusing overwrite'
+          for name in ('app.js','auth.js','index.html','style.css','release-manager.mjs','integration-v1.mjs'):
+              p='dashboard/'+name
+              live=get('https://appcore-2026.web.app/'+name+'?verify='+os.environ['GITHUB_SHA'])
+              assert norm(live) in (norm(previous(p)),norm(pathlib.Path(p).read_bytes())), 'Live dashboard differs: '+name
+              print('Live baseline verified:',name)
+          PY
+      - name: Deploy only reviewed Firestore rules and dashboard
+        run: npx --yes firebase-tools@14.27.0 deploy --only firestore:rules,hosting --project appcore-2026 --non-interactive
+      - name: Verify published persistent config UI
+        run: |
+          set -euo pipefail
+          for file in app.js auth.js integration-v1.mjs; do
+            matched=false
+            for attempt in $(seq 1 8); do
+              if curl -fsS --max-time 20 "https://appcore-2026.web.app/$file?revision=${GITHUB_SHA}&attempt=$attempt" -o "/tmp/$file" && cmp -s "dashboard/$file" "/tmp/$file"; then matched=true; break; fi
+              sleep 3
+            done
+            test "$matched" = true
+          done
+          echo 'Persistent decisions deployed; no account or update distribution changed.'

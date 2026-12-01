@@ -155,18 +155,18 @@ return {published:true,code:d.code};});
 // Explicit owner publication; local functionality is never gated by this record.
 window.appcoreRemoteState=async(id,platform,scope)=>{
  if(!ready||auth.currentUser?.uid!==owner||!['pilot','production'].includes(scope))throw Error('Unauthorized or invalid scope');
- const ticket=generation,{targetFor}=await import('./integration-v1.mjs'),target=targetFor(id,platform);
+ const ticket=generation,{targetFor,publicConfig,persistentConfig}=await import('./integration-v1.mjs'),target=targetFor(id,platform);
  const draft=await window.appcoreConfigDraft(id,platform,undefined,undefined,scope);
  const published=await getDoc(doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform));
  let allowed=true;if(id==='sona3'&&scope==='production'){const cap=await getDoc(doc(db,'simpleTrustedCapabilities','sona3_'+platform));allowed=cap.data()?.state==='verified'&&cap.data()?.remoteConfigV2===true;}
  if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session changed');
- const value=published.data(),valid=value&&value.expiresAt>Date.now();
- return {draft,allowed,config:valid?{maintenance:value.maintenance,flags:value.flags}:{maintenance:false,flags:{}},expiresAt:valid?value.expiresAt:null};
+ let value=null;try{if(published.exists())value=scope==='production'?persistentConfig(published.data(),target):publicConfig(published.data(),target)}catch{}
+ return {draft,allowed,config:value?{maintenance:value.maintenance,flags:value.flags}:{maintenance:false,flags:{}},published:!!value,expiresAt:value?.expiresAt??null};
 };
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
  if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
- const {targetFor,publicConfig}=await import('./integration-v1.mjs');
+ const {targetFor,publicConfig,persistentConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform),ticket=generation;
  return runTransaction(db,async tx=>{
   const app=await tx.get(doc(db,'apps',id));
@@ -175,7 +175,7 @@ window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='pr
   if(ticket!==generation||auth.currentUser?.uid!==owner||!app.exists()||!(app.data().modules??['remote']).includes('remote')||!draft.exists()||draft.data().revision!==expectedRevision)throw Error('Draft changed');
   if(id==='sona3'&&scope==='production'){const cap=await tx.get(doc(db,'simpleTrustedCapabilities','sona3_'+platform));if(cap.data()?.state!=='verified'||cap.data()?.remoteConfigV2!==true)throw Error('Production remote control not verified for this platform');}
   const config=normalizeConfig(id==='exmore'?{...draft.data().config,flags:{}}:draft.data().config);
-  const value=publicConfig({schemaVersion:1,...target,revision:(old.exists()?old.data().revision:0)+1,expiresAt:Date.now()+23*3600000,maintenance:config.maintenance,flags:config.flags},target);
+  const value=(scope==='production'?persistentConfig:publicConfig)({schemaVersion:1,...target,revision:(old.exists()?old.data().revision:0)+1,expiresAt:scope==='production'?0:Date.now()+23*3600000,maintenance:config.maintenance,flags:config.flags},target);
 
 tx.set(ref,value);
 tx.set(doc(collection(db,'controlAudit')),{
@@ -436,14 +436,14 @@ window.appcoreCatalogPublish=async(kind,key,active,confirmed,scope='pilot')=>{
 window.appcoreOmegaRenew=async(id,platform)=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
- const {targetFor,publicConfig}=await import('./integration-v1.mjs');
+ const {targetFor,publicConfig,persistentConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform);
  return runTransaction(db,async tx=>{
   const app=await tx.get(doc(db,'apps',id));
   const ref=doc(db,'publicConfigs',target.projectId+'_'+platform),old=await tx.get(ref);
   if(ticket!==generation||auth.currentUser!==user||!app.exists()||!old.exists()||!(app.data().modules??['remote']).includes('remote'))throw Error('Unavailable');
   const d=old.data();
-  const value=publicConfig({schemaVersion:1,...target,revision:d.revision+1,expiresAt:Date.now()+23*3600000,maintenance:d.maintenance,flags:d.flags},target);
+  const value=persistentConfig({schemaVersion:1,...target,revision:d.revision+1,expiresAt:0,maintenance:d.maintenance,flags:d.flags},target);
   tx.set(ref,value);tx.set(doc(collection(db,'controlAudit')),{appId:id,action:'config.publish',createdAt:serverTimestamp()});return value.revision;
  });
 };
