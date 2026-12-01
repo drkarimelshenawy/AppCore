@@ -126,6 +126,8 @@ test('dynamic attestation is trusted only from privileged runner and matches eve
   const service=centralReleaseStore({...deps(),publicOrigin:()=>false});
   const request={app:'exmore',platform:'android',channel:'pilot',versionCode:att.versionCode,url:att.url,sha256:sha,policy:{mode:'optional',minimumVersion:0,stopped:false},confirm:true,expectedRevision:0};
   await assert.rejects(service('publish',request),/Verified release/);
+  await assert.rejects(service('publish',{...request,policy:{mode:'scheduled',availableAt:Date.now()+3600000,minimumVersion:0,stopped:false}}),/ExMore SIMPLE/);
+  await assert.rejects(service('publish',{...request,policy:{mode:'required',minimumVersion:0,stopped:false}}),/ExMore SIMPLE/);
   await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleApkAttestations',key),att));
   await assertFails(firebase.getDoc(firebase.doc(guest,'simpleApkAttestations',key)));
   const published=await service('publish',request);
