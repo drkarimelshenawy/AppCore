@@ -9,6 +9,7 @@ export function releaseKey(app, platform, channel) {
   const project = canonicalProjectId(app);
   if (!Object.hasOwn(releaseSources,project) || !['android','web'].includes(platform) ||
       !['pilot','production'].includes(channel) || platform === 'web' && !releaseSources[project].web) throw Error('Unsupported release target');
+  if(project==='hatchtracker'&&(platform!=='android'||channel!=='pilot'))throw Error('HatchTracker pilot Android only');
   return [project,platform,channel].join('_');
 }
 
@@ -24,11 +25,26 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       check();
       return snapshot.exists() ? snapshot.data() : null;
     }
+    // Stopping a published HatchTracker release must not depend on APK re-verification.
+    // Restarting distribution still requires the normal verified publication path.
+    if(action==='stop'){
+      if(key!=='hatchtracker_android_pilot'||input.confirm!==true)throw Error('Stop not permitted');
+      return runTransaction(db,async tx=>{
+        const snap=await tx.get(ref);check();
+        const previous=snap.exists()?snap.data():null;
+        if(!previous||previous.state!=='published'||previous.projectId!=='hatchtracker'||previous.platform!=='android'||previous.channel!=='pilot')throw Error('Published release unavailable');
+        if(previous.revision!==input.expectedRevision)throw Error('Revision conflict');
+        if(previous.stopped)return previous;
+        const record={...previous,stopped:true,revision:previous.revision+1,updatedAt:serverTimestamp()};
+        tx.update(ref,{stopped:record.stopped,revision:record.revision,updatedAt:record.updatedAt});
+        return record;
+      });
+    }
     const policy = validatePolicy(input.policy,platform);
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
-    if(projectId==='hatchtracker' && (channel!=='pilot'||platform!=='android'||policy.mode!=='optional'||policy.minimumVersion!==0||input.legacy===true))throw Error('HatchTracker pilot only; no production or legacy writes');
+    if(projectId==='hatchtracker' && (channel!=='pilot'||platform!=='android'||policy.mode!=='optional'||policy.minimumVersion!==0||policy.availableAt||policy.mandatoryAt||input.legacy===true))throw Error('HatchTracker pilot only; no production or legacy writes');
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
     let candidate;
     if (platform === 'android') {

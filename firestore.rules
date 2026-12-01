@@ -68,7 +68,7 @@ service cloud.firestore {
     return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
       && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
       && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3','hatchtracker']
-      && (d.projectId != 'hatchtracker' || (d.platform == 'android' && d.channel == 'pilot' && d.mode == 'optional' && d.minimumVersion == 0))
+      && (d.projectId != 'hatchtracker' || (d.platform == 'android' && d.channel == 'pilot' && d.mode == 'optional' && d.minimumVersion == 0 && d.availableAt == 0 && d.mandatoryAt == 0))
       && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
       && d.state == state && d.revision is int && d.revision > 0
       && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
@@ -100,6 +100,11 @@ service cloud.firestore {
     allow get: if owner() || (resource.data.state == 'published' && (resource.data.channel == 'production' || (id=='hatchtracker_android_pilot' && resource.data.projectId=='hatchtracker' && resource.data.channel=='pilot')));
     allow list: if owner();
     allow create: if owner() && simpleReleaseShape(id,'published') && request.resource.data.revision == 1;
+    allow update: if owner() && id == 'hatchtracker_android_pilot' && resource.data.state == 'published'
+      && resource.data.projectId == 'hatchtracker' && resource.data.platform == 'android' && resource.data.channel == 'pilot'
+      && resource.data.stopped == false && request.resource.data.stopped == true
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt'])
+      && request.resource.data.revision == resource.data.revision + 1 && request.resource.data.updatedAt == request.time;
     allow update: if owner() && simpleReleaseShape(id,'published')
       && request.resource.data.revision == resource.data.revision + 1
       && request.resource.data.versionCode >= resource.data.versionCode

@@ -40,14 +40,16 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   let staged=null;
   let selected, candidates=[], published=null, draft=null, generation=0, busy=false;
   const target = () => ({app:app.value,platform:platform.value,channel:channel.value});
+  const hatch = () => canonicalProjectId(app.value)==='hatchtracker';
   let dynamic=[];
   const pins = () => [...approvedApks,...dynamic].filter(a=>a.projectId===canonicalProjectId(app.value));
   const option = (s,value,label) => {const node=el('option',label);node.value=value;s.append(node)};
   const report = message => { (writing?finalStatus:status).textContent=message; };
   function invalidate(){reviewed=false;preview.hidden=true;finalStatus.textContent='';publish.disabled=true;}
-  function updateButtons(){save.disabled=busy||loading||!selected;publish.disabled=busy||loading||!selected||!reviewed;previewMessage.disabled=busy||loading||!selected;}
+  function updateButtons(){save.disabled=busy||loading||!selected;publish.disabled=busy||loading||!selected||!reviewed;previewMessage.disabled=busy||loading||!selected;stopNow.hidden=!hatch()||!published||published.stopped;stopNow.disabled=busy||loading;}
   function display(value) {
     if(selected!==value)invalidate();
+    channel.disabled=busy||loading||hatch();
     selected=value;
     metadata.textContent=value ? value.versionName+' ('+value.versionCode+')'+(value.size ? ' · '+(value.size/1048576).toFixed(2)+' MB · '+t('تم التحقق من الملف والتوقيع','APK and signature verified') : ' · '+t('تم التحقق من الإصدار','Version verified')) : '';
     technical.hidden=!value;technical.open=false;
@@ -224,17 +226,20 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const timing=el('div');
   function refreshSource(){
     const web=platform.value==='web',github=source.value==='github';
+    channel.disabled=busy||loading||hatch();
     sourceRow.hidden=web;discover.hidden=!web&&!github;
     for(const node of [source,discover,assets,file,verify,upload,showRequests,pending,checkUpload,mode,minimum,available,deadline,stopped,notes,...Object.values(messages)])node.disabled=busy||loading;
     ghRow.hidden=web||!github||!candidates.length;verify.hidden=web||!github||!assets.value||!!selected||!/^sha256:[a-f0-9]{64}$/.test(candidates[Number(assets.value)]?.digest||'');
     apkRow.hidden=web||github;upload.hidden=web||github||!production||!stageApk||!file.files.length||!!selected||!!staged;
+    if(hatch()){minimum.value='0';available.value=deadline.value='';legacy.checked=false;minimum.disabled=available.disabled=deadline.disabled=legacy.disabled=true;}
     history.hidden=web||!listRequests;pending.hidden=!savedRequests.length;checkUpload.hidden=!staged||!!selected;
   }
   function policyChanged(reset=true){
     if(reset){if(mode.value!=='deadline')deadline.value='';invalidate();}
-    deadlineRow.hidden=mode.value!=='deadline'&&!deadline.value;
+    deadlineRow.hidden=hatch()||mode.value!=='deadline'&&!deadline.value;
     if(mode.value==='scheduled'){timing.append(availableRow);moreTiming.hidden=true;}
     else{moreTiming.append(availableRow);moreTiming.hidden=false;}
+    if(hatch()){moreTiming.hidden=true;availableRow.hidden=true;}else availableRow.hidden=false;
     if(available.value&&mode.value!=='scheduled'){advanced.open=true;moreTiming.open=true;}
   }
   function clearSource(){candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
@@ -243,16 +248,16 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   function step(number,title,description){const section=el('section',undefined,'release-step');const heading=el('div',undefined,'release-step-heading');heading.append(el('span',String(number),'release-step-number'),el('h3',title));section.append(heading);if(description)section.append(el('p',description,'release-step-description'));return section;}
   function platformChanged(){
     mode.replaceChildren();
-    for(const [key,label] of [['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')],
+    for(const [key,label] of [['optional',t('اختياري','Optional')],...(!hatch()?[['required',t('إجباري للخدمات المتصلة','Required for online services')],
       ['deadline',t('اختياري ثم إجباري','Optional until deadline')],['scheduled',t('مجدول','Scheduled')],
-      ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])])option(mode,key,label);
+      ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])]:[])])option(mode,key,label);
     candidates=[];assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
     pending.replaceChildren();savedRequests=[];advanced.open=false;history.open=false;messageFields.open=false;moreTiming.open=false;
     legacyRow.hidden=channel.value!=='production'||platform.value!=='android';
     discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
     refreshSource();policyChanged(false);void load();
   }
-  app.onchange=()=>{platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
+  app.onchange=()=>{const previous=channel.value;channel.replaceChildren();option(channel,'pilot',t('اختبار','Pilot'));if(production&&!hatch())option(channel,'production',t('إنتاج','Production'));channel.value=!hatch()&&production&&previous==='production'?'production':'pilot';platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
   const one=step(1,t('اختيار التطبيق','Choose application'),t('الاختبار هو الخيار الآمن الافتراضي.','Pilot is the safe default.'));
   const scope=el('div',undefined,'release-scope');scope.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel));one.append(scope,current);
@@ -263,7 +268,12 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   three.append(wrap(t('سياسة التحديث','Update policy'),mode),deadlineRow,timing,wrap(t('ملاحظات الإصدار','Release notes'),notes));
   advanced.append(wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum),moreTiming,wrap(t('إيقاف التوزيع','Stop distribution'),stopped),messageFields,legacyRow);
   const four=step(4,t('المعاينة والنشر','Review and publish'),t('راجع النطاق والسياسة قبل النشر. حفظ المسودة لا ينشر التحديث.','Review scope and policy before publishing. Saving a draft does not publish.'));
-  const buttons=el('div',undefined,'release-actions');buttons.append(save,publish,notify);four.append(previewMessage,preview,buttons,finalStatus);
+  const stopNow=action(t('إيقاف التوزيع الآن','Stop distribution now'),()=>run(async()=>{
+    if(!hatch()||!published||published.stopped||!confirm(t('إيقاف توزيع الإصدار المنشور؟','Stop the published release distribution?')))return;
+    published=await api('stop',{...target(),expectedRevision:published.revision,confirm:true});
+    current.textContent=t('الإصدار المنشور: ','Published: ')+describe(published);stopped.checked=true;invalidate();report(t('تم إيقاف التوزيع.','Distribution stopped.'));
+  }));stopNow.hidden=true;
+  const buttons=el('div',undefined,'release-actions');buttons.append(save,publish,notify,stopNow);four.append(previewMessage,preview,buttons,finalStatus);
   panel.append(one,two,three,advanced,four);
   app.onchange();
   return panel;
