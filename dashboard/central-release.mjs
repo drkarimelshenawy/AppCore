@@ -8,7 +8,7 @@ import {apkKey,candidateFromRecord,isCentralAsset} from './apk-trust.mjs';
 export function releaseKey(app, platform, channel) {
   const project = canonicalProjectId(app);
   if (!Object.hasOwn(releaseSources,project) || !['android','web'].includes(platform) ||
-      !['pilot','production'].includes(channel) || platform === 'web' && !releaseSources[project].web) throw Error('Unsupported release target');
+      !['pilot','production'].includes(channel) || platform === 'web' && !releaseSources[project].web || project==='hatchtracker' && channel!=='production') throw Error('Unsupported release target');
   return [project,platform,channel].join('_');
 }
 
@@ -43,7 +43,8 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
-    if (projectId==='exmore' && (policy.mode!=='optional'||policy.minimumVersion||policy.availableAt||policy.mandatoryAt)) throw Error('ExMore SIMPLE accepts immediate optional policies only');
+    if (['exmore','hatchtracker'].includes(projectId) && (policy.mode!=='optional'||policy.minimumVersion||policy.availableAt||policy.mandatoryAt)) throw Error('SIMPLE accepts immediate optional policies only');
+    if(projectId==='hatchtracker'&&input.legacy===true)throw Error('Legacy distribution is not supported for HatchTracker');
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
     let candidate;
     if (platform === 'android') {
