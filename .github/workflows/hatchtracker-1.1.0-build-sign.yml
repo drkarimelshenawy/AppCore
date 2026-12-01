@@ -1,0 +1,158 @@
+name: HatchTracker 1.1.0 verified build and signing
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/hatchtracker-1.1.0-build-sign.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hatchtracker-official-closure
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-1.1.0-signing]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      artifact_id: ${{ steps.official_package.outputs.artifact-id }}
+      artifact_digest: ${{ steps.official_package.outputs.artifact-digest }}
+      source_commit: ${{ steps.receipt.outputs.source_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: drkarimelshenawy/HatchTracker
+          ref: bfe79a443089e2a564a863885bfc3a61edf32e75
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare exact official Firebase configuration (read only)
+        uses: google-github-actions/auth@v3
+        id: firebase
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform.read-only
+      - name: Retrieve configuration without logging or committing it
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.firebase.outputs.access_token }}
+          CONFIG_B64: ${{ secrets.HATCHTRACKER_GOOGLE_SERVICES_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -n "${CONFIG_B64:-}" ]]; then
+            printf '%s' "$CONFIG_B64" | base64 --decode > app/google-services.json
+          else
+            curl --fail --silent --show-error --max-time 30 --retry 2 -H "Authorization: Bearer $GOOGLE_ACCESS_TOKEN" 'https://firebase.googleapis.com/v1beta1/projects/appcore-2026/androidApps/1:316863421809:android:8cf0f94e76cdba984f2ad0/config' -o "$RUNNER_TEMP/hatch-config-response.json"
+            python -c 'import json,base64,pathlib,os; r=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"hatch-config-response.json").read_text()); assert r["configFilename"]=="google-services.json"; pathlib.Path("app/google-services.json").write_bytes(base64.b64decode(r["configFileContents"],validate=True))'
+            rm -f "$RUNNER_TEMP/hatch-config-response.json"
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          d=json.loads(Path('app/google-services.json').read_bytes())
+          assert d['project_info']['project_id']=='appcore-2026'
+          assert str(d['project_info']['project_number'])=='316863421809'
+          matching=[x for x in d['client'] if x['client_info']['android_client_info']['package_name']=='com.hatchtracker.app']
+          assert len(matching)==1 and matching[0]['client_info']['mobilesdk_app_id']=='1:316863421809:android:8cf0f94e76cdba984f2ad0'
+          print('Official Firebase configuration identity verified.')
+          PY
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Prepare Android SDK and validate release inputs
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test "$(git rev-parse HEAD)" = bfe79a443089e2a564a863885bfc3a61edf32e75
+          for asset in ka_light ka_dark hatch_logo_light hatch_logo_dark hatch_icon_light hatch_icon_dark; do
+            test -s "app/src/main/res/drawable-nodpi/$asset.png"
+          done
+          test -s docs/PRIVACY.md
+      - name: Official connected Release build, unit tests and lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--no-daemon -PhatchtrackerAppCorePilot=true -PhatchtrackerAccountsRegistry=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease)
+          if ! gradle "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/hatch-gradle.log"; then
+            if grep -Eq 'Received status code 429|HTTP[^[:alnum:]]+429' "$RUNNER_TEMP/hatch-gradle.log"; then
+              echo 'Maven throttling detected; retry the same build once.'
+              sleep 30
+              gradle "${args[@]}"
+            else
+              exit 1
+            fi
+          fi
+      - name: Independent Excel verification
+        run: |
+          python -m pip install --disable-pip-version-check openpyxl==3.1.5 pillow==11.3.0
+          python scripts/verify-xlsx-samples.py
+      - name: Prepare the single official package for owner signing
+        id: receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p delivery
+          cfg=app/build/generated/source/buildConfig/release/com/hatchtracker/app/BuildConfig.java
+          grep -Eq 'APPCORE_PILOT = true;' "$cfg"
+          grep -Eq 'ACCOUNTS_REGISTRY = true;' "$cfg"
+          apk=delivery/HatchTracker-1.1.0-aligned-unsigned.apk
+          "$tools/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
+          "$tools/zipalign" -c -p 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > delivery/badging.txt
+          grep -F "package: name='com.hatchtracker.app' versionCode='2' versionName='1.1.0'" delivery/badging.txt
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Unexpected signed input'; exit 1; fi
+          git rev-parse HEAD > delivery/COMMIT.txt
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          printf '%s\n' 'release:1.1.0:2:com.hatchtracker.app:appcore=true:accounts=true' > delivery/BUILD-CONTRACT.txt
+          git archive --format=zip --prefix=HatchTracker/ HEAD > delivery/HatchTracker-source.zip
+          cp scripts/sign-official-ci.sh docs/DEVICE-ACCEPTANCE.md docs/PRIVACY.md delivery/
+          cp -r app/build/qa-samples delivery/
+          (cd delivery && sha256sum HatchTracker-1.1.0-aligned-unsigned.apk HatchTracker-source.zip COMMIT.txt BUILD-CONTRACT.txt badging.txt sign-official-ci.sh > BUILD-SHA256SUMS && sha256sum -c BUILD-SHA256SUMS)
+          printf '%s\n' 'Release compiled with real config; original owner signature is still required. Do not install or distribute unsigned artifact.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        id: official_package
+        with:
+          name: HatchTracker-1.1.0-official-unsigned
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HatchTracker-official-build-test-evidence
+          path: |
+            app/build/reports/
+            app/build/test-results/
+      - name: Remove temporary config
+        if: always()
+        run: rm -f app/google-services.json "$RUNNER_TEMP/hatch-config-response.json"
+  sign:
+    needs: [android]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/hatchtracker-sign-official.yml
+    with:
+      run_id: ${{ format('{0}', github.run_id) }}
+      source_commit: ${{ needs.android.outputs.source_commit }}
+      artifact_id: ${{ needs.android.outputs.artifact_id }}
+      artifact_sha256: ${{ needs.android.outputs.artifact_digest }}
+      version_name: '1.1.0'
+      version_code: '2'

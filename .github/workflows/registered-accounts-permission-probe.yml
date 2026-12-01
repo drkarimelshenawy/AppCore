@@ -1,0 +1,49 @@
+name: Registered Accounts - read-only permission probe
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/registered-accounts-permission-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  probe:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        identity: [appcore-deploy, appcore-worker]
+    steps:
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: ${{ matrix.identity }}@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Check existing permissions without any resource modification
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          IDENTITY: ${{ matrix.identity }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          perms = ['firebaseauth.users.create','firebaseauth.users.update','firebaseappcheck.recaptchaEnterpriseConfig.get','firebaseappcheck.recaptchaEnterpriseConfig.update','recaptchaenterprise.keys.create','recaptchaenterprise.keys.list']
+          def test(label, url, permissions):
+              req=urllib.request.Request(url, data=json.dumps({'permissions':permissions}).encode(),headers={'Authorization':'Bearer '+os.environ['TOKEN'],'Content-Type':'application/json'},method='POST')
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as response:
+                      result=json.load(response)
+                  granted=set(result.get('permissions',[]))
+                  for p in permissions:
+                      print(label,p,'GRANTED' if p in granted else 'NOT_GRANTED')
+              except urllib.error.HTTPError as exc:
+                  print(label,'HTTP',exc.code)
+          test('project','https://cloudresourcemanager.googleapis.com/v3/projects/appcore-2026:testIamPermissions',perms)
+          test('signer','https://iam.googleapis.com/v1/projects/appcore-2026/serviceAccounts/'+os.environ['IDENTITY']+'@appcore-2026.iam.gserviceaccount.com:testIamPermissions',['iam.serviceAccounts.signBlob'])
+          PY
