@@ -1,0 +1,84 @@
+name: HatchTracker official dashboard promotion
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/hatchtracker-dashboard-promotion.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: appcore-hosting
+  cancel-in-progress: false
+jobs:
+  hosting:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-dashboard-promotion]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: c7fa98247da77d888b42f7b30af85b0b03468990, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify tested source, signed artifact and live hosting baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/drkarimelshenawy/AppCore/actions/runs/46682717107 | jq -e '.conclusion=="success" and .head_sha=="3a01d36f950186895a03eca722ffb023d7d6d9ff"' >/dev/null
+          gh api repos/drkarimelshenawy/AppCore/actions/runs/46690571840/jobs | jq -e 'any(.jobs[].steps[]; .name=="Confirm accepted build and signature without rebuilding" and .conclusion=="success")' >/dev/null
+          git diff --exit-code 3a01d36f950186895a03eca722ffb023d7d6d9ff HEAD -- dashboard firestore.rules firebase.json
+          for file in app.js auth.js index.html; do
+            git show 9bdddccfb589f6f107df08b72e58aa4677483dd9:dashboard/$file > "$RUNNER_TEMP/prior-$file"
+            curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?review=$GITHUB_SHA" -o "$RUNNER_TEMP/live-$file"
+            cmp -s "$RUNNER_TEMP/prior-$file" "$RUNNER_TEMP/live-$file" || cmp -s "dashboard/$file" "$RUNNER_TEMP/live-$file"
+          done
+          for target in exmore/android altabloh/android altabloh/web; do
+            code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/$target/config")"
+            case "$code" in 200|503) ;; *) echo "Unexpected gateway status $target $code"; exit 1;; esac
+            printf '%s %s\n' "$target" "$code"
+          done > "$RUNNER_TEMP/gateway-before.txt"
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Confirm live rules already deployed; no configuration writes
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          base=https://firebaserules.googleapis.com/v1/
+          ruleset="$(curl -fsS --max-time 20 -H "Authorization: Bearer $GOOGLE_ACCESS_TOKEN" "${base}projects/appcore-2026/releases/cloud.firestore" | jq -er '.rulesetName')"
+          [[ "$ruleset" == projects/appcore-2026/rulesets/* ]]
+          curl -fsS --max-time 20 -H "Authorization: Bearer $GOOGLE_ACCESS_TOKEN" "$base$ruleset" > "$RUNNER_TEMP/current-rules.json"
+          python - <<'PY'
+          import pathlib,json,os
+          source=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'current-rules.json').read_text())['source']['files']
+          assert len(source)==1 and source[0]['content'].strip().replace('\r\n','\n')==pathlib.Path('firestore.rules').read_text().strip()
+          print('Existing production rules match reviewed source; no rule deployment.')
+          PY
+      - name: Publish only the verified dashboard; leave all policies unchanged
+        run: npx --yes firebase-tools@15.22.1 deploy --only hosting --project appcore-2026 --non-interactive
+      - name: Verify live assets and unchanged gateway status
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in app.js auth.js index.html release-manager.mjs central-release.mjs release-sources.mjs apk-trust.mjs broadcast-contract.mjs; do
+            matched=false
+            for attempt in $(seq 1 8); do
+              if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?revision=$GITHUB_SHA&attempt=$attempt" -o "$RUNNER_TEMP/live-$file" && cmp -s "dashboard/$file" "$RUNNER_TEMP/live-$file"; then matched=true; break; fi
+              sleep 3
+            done
+            test "$matched" = true
+          done
+          while read -r target prior; do
+            code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/$target/config")"
+            [[ "$code" == "$prior" || "$code" == 200 ]] || { echo "Unexpected gateway regression: $target $prior -> $code"; exit 1; }
+            echo "$target $prior -> $code"
+          done < "$RUNNER_TEMP/gateway-before.txt"
+          echo 'Production dashboard assets verified. Pre-existing expired configurations remain owner-renewal tasks, not a successful gateway health claim. No release policy, message, or customer data changed.' >> "$GITHUB_STEP_SUMMARY"
