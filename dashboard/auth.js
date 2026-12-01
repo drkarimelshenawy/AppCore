@@ -9,7 +9,7 @@ import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDoc, getDocs, getDocFromServer, getDocsFromServer, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocs, getDocFromServer, getDocsFromServer, writeBatch, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -738,7 +738,7 @@ window.appcoreAccountSetting=async(project)=>{
  const [snap,approval]=await Promise.all([getDocFromServer(doc(db,'registeredAccountSettings',project)),getDocFromServer(doc(db,'registeredAccountApprovals',project))]);
  requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended');
  const trusted=approval.exists()?approval.data():null;
- return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists(),pilotApproved:project==='hatchtracker'&&trusted?.mode==='isolated-pilot'&&trusted?.approved===true};
+ return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists(),integrationApproved:project!=='sona3'&&trusted?.mode==='attested-gateway'&&trusted?.approved===true&&typeof trusted?.gatewayUid==='string'};
 };
 window.appcoreSetAccountSetting=async(project,enabled)=>{
  requireAccountOwner(project);if(typeof enabled!=='boolean')throw Error('Invalid setting');const ticket=generation;
@@ -759,7 +759,8 @@ window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
  if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project)||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
  const ticket=generation;
  const ref=doc(db,'registeredAccounts',project,'items',uid);
- await deleteDoc(ref);
- const remaining=await getDocFromServer(ref);
- if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||remaining.exists())throw Error('Deletion not confirmed');
+ const marker=doc(db,'registeredAccountDeletionMarkers',project,'items',uid);
+ const batch=writeBatch(db);batch.set(marker,{deletedAt:serverTimestamp()});batch.delete(ref);await batch.commit();
+ const [remaining,blocked]=await Promise.all([getDocFromServer(ref),getDocFromServer(marker)]);
+ if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||remaining.exists()||!blocked.exists())throw Error('Deletion not confirmed');
 };

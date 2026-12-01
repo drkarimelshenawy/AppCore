@@ -585,54 +585,62 @@ service cloud.firestore {
      && request.resource.data.status == 'cancelled';
    allow delete: if false;
   }
-  // Google identities are separate from anonymous installation records.
-  // Explicit allowlist per app: extend only after its consent and identity integration are approved.
+  // Account registry: no direct Google-client registration.
+  function accountProject(appId){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
+  function accountGatewayIdentity(d){
+    return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom'
+      && request.auth.token.get('registeredAccountsGateway',false) == true
+      && d.gatewayUid == request.auth.uid && d.approved == true && d.mode == 'attested-gateway';
+  }
+  function accountGateway(appId){
+    return appId in ['hatchtracker','exmore','altabloh']
+      && accountGatewayIdentity(get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data);
+  }
+  function accountSelf(uid){
+    return request.auth != null && request.auth.uid == uid
+      && request.auth.token.firebase.sign_in_provider == 'google.com'
+      && request.auth.token.email_verified == true;
+  }
   match /registeredAccountSettings/{appId} {
-    function knownApp(){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
-    allow get: if owner() && knownApp();
-    allow create, update: if owner() && knownApp()
+    allow get: if accountProject(appId) && (owner() || accountGateway(appId));
+    allow create, update: if owner() && accountProject(appId)
       && request.resource.data.keys().hasAll(['enabled','updatedAt'])
       && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
       && request.resource.data.enabled is bool && request.resource.data.updatedAt==request.time;
     allow list, delete: if false;
   }
-  // Separate integration approval. The dashboard can read but cannot grant trust.
-  // No production direct-client account registration is authorized by this contract.
   match /registeredAccountApprovals/{appId} {
-    allow get: if owner() && appId in ['hatchtracker','exmore','altabloh','sona3'];
+    allow get: if accountProject(appId) && (owner() || (appId != 'sona3' && accountGatewayIdentity(resource.data)));
     allow list, write: if false;
   }
+  match /registeredAccountDeletionMarkers/{appId}/items/{uid} {
+    // Minimal pseudonymous deletion marker; no email, name or token.
+    allow get: if accountProject(appId) && (owner() || accountSelf(uid) || accountGateway(appId));
+    allow list, delete: if false;
+    allow create, update: if accountProject(appId) && (owner() || accountSelf(uid))
+      && request.resource.data.keys().hasOnly(['deletedAt'])
+      && request.resource.data.deletedAt == request.time
+      && !existsAfter(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid));
+  }
   match /registeredAccounts/{appId}/items/{uid} {
-    function knownApp(){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
-    // Direct Google-token registration remains an isolated pilot only. No live approval is created here.
-    // Production requires an app-attested gateway; a shared Firebase ID token alone cannot identify its originating app.
-    function enabledApp(){return appId == 'hatchtracker'
-      && exists(/databases/$(database)/documents/registeredAccountApprovals/$(appId))
-      && get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data.mode == 'isolated-pilot'
-      && get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data.approved == true
-      && exists(/databases/$(database)/documents/registeredAccountSettings/$(appId))
+    function enabledApp(){return accountGateway(appId)
       && get(/databases/$(database)/documents/registeredAccountSettings/$(appId)).data.enabled == true;}
-    function selfGoogle(){
-      return knownApp() && request.auth != null && request.auth.uid == uid
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && request.auth.token.email_verified == true
-        && request.auth.token.email is string;
-    }
     function validAccount(){
       let d=request.resource.data;
       return d.keys().hasAll(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
         && d.keys().hasOnly(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
-        && d.email == request.auth.token.email && d.email.size()>0 && d.email.size()<=320
+        && d.email is string && d.email.size()>0 && d.email.size()<=320
         && d.displayName is string && d.displayName.size()<=256
-        && d.displayName == request.auth.token.get('name','')
-        && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+        && (d.platform=='android' || (appId=='altabloh' && d.platform=='web'))
+        && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
         && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
     }
-    allow get: if knownApp() && (owner() || selfGoogle());
-    allow list: if knownApp() && owner() && request.query.limit<=50;
-    allow create: if enabledApp() && selfGoogle() && validAccount() && request.resource.data.firstSeen==request.time;
-    allow update: if enabledApp() && selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
-    allow delete: if knownApp() && (owner() || selfGoogle());
+    allow get: if accountProject(appId) && (owner() || accountSelf(uid) || accountGateway(appId));
+    allow list: if accountProject(appId) && owner() && request.query.limit<=50;
+    allow create: if enabledApp() && validAccount() && request.resource.data.firstSeen==request.time;
+    allow update: if enabledApp() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
+    allow delete: if accountProject(appId) && (owner() || accountSelf(uid))
+      && getAfter(/databases/$(database)/documents/registeredAccountDeletionMarkers/$(appId)/items/$(uid)).data.deletedAt == request.time;
   }
   // Anonymous, self-reported, opt-in installations. Not app attestation.
   match /registeredDevices/{appId}/items/{uid} {
