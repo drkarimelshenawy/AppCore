@@ -18,12 +18,14 @@ jobs:
       - name: Verify durable decisions and backwards compatible clients (read only)
         run: |
           python3 - <<'PY'
-          import json,time,urllib.request
+          import json,time,subprocess
           base='https://appcore-poc.dr-karimelshenawy.workers.dev'
           def read(url):
-              with urllib.request.urlopen(url,timeout=20) as r:
-                  assert r.status==200
-                  return json.load(r)
+              out=subprocess.check_output(['curl','--silent','--show-error','--max-time','20','--write-out','\n%{http_code}',url],text=True)
+              body,code=out.rsplit('\n',1)
+              print(url.rsplit('/apps/',1)[-1],'HTTP',code,flush=True)
+              assert code=='200',body[:200]
+              return json.loads(body)
           for project,platform in [('exmore','android'),('altabloh','android'),('altabloh','web')]:
               url=base+'/api/v1/apps/'+project+'/'+platform+'/config'
               legacy=read(url); durable=read(url+'?persistent=1')
