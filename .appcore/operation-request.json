@@ -1,6 +1,6 @@
 {
-  "operation": "cycle",
-  "notificationId": "",
+  "operation": "verifyapk",
+  "notificationId": "altabloh_c9ad391d8e239bf5fe75840caba735a80d8bd33742dbddc6741cded7e1baf26d",
   "confirm": true,
-  "invocation": "cycle-20788"
+  "invocation": "ab44f5c9-9adb-4f16-895f-65ca8804a271"
 }
