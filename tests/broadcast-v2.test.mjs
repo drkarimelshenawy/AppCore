@@ -44,3 +44,20 @@ test('ExMore all and exact-version broadcasts use data-only Android topics',asyn
   assert.equal((await run(id)).status,'accepted_by_fcm');assert.equal(sent,1);
  }
 });
+
+test('HatchTracker all and version Android broadcasts stay data-only and never query Web',async()=>{
+ const id='00000000-0000-4000-8000-000000000003',root='projects/appcore-2026/databases/(default)/documents',s=stringValue=>({stringValue}),n=value=>({integerValue:String(value)});
+ assert.throws(()=>broadcastTarget('hatchtracker','web','all',0));
+ assert.throws(()=>broadcastTarget('hatchtracker','android','version',0));
+ for(const [platform,audience,versionCode,suffix] of [['all','all',0,'_all'],['android','version',1,'_v1']]){
+  let claimed=false,sent=0;
+  const run=createBroadcastRunner({token:'fixture',clock:()=>100001,fetchImpl:async(url,o)=>{
+   if(url.endsWith('/simpleBroadcastJobs/'+id))return Response.json({name:root+'/simpleBroadcastJobs/'+id,updateTime:'revision',fields:{projectId:s('hatchtracker'),platform:s(platform),audience:s(audience),versionCode:n(versionCode),title:s('Test'),body:s('Fixture'),status:s('queued'),createdAt:{timestampValue:new Date(100000).toISOString()}}});
+   if(url.endsWith('/apps/hatchtracker'))return Response.json({name:root+'/apps/hatchtracker',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+   if(url.endsWith(':commit')){if(JSON.parse(o.body).writes[0].update.fields.status.stringValue==='sending')claimed=true;return Response.json({});}
+   if(url.includes('fcm.googleapis.com')){assert.ok(claimed);const {message}=JSON.parse(o.body);assert.equal(message.topic,'appcore_v2_hatchtracker_android'+suffix);assert.equal(message.notification,undefined);assert.deepEqual(message.data,{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience,versionCode:String(versionCode),title:'Test',body:'Fixture'});sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});}
+   throw Error('Unexpected request '+url);
+  }});
+  assert.equal((await run(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+ }
+});
