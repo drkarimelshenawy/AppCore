@@ -697,7 +697,7 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
 };
 window.appcoreApkRequests=async(app)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app);
- if(!['exmore','altabloh','sona3'].includes(project))throw Error('Unsupported application');
+ if(!['exmore','altabloh','sona3','hatchtracker'].includes(project))throw Error('Unsupported application');
  const result=await getDocs(query(collection(db,'simpleApkRequests'),where('projectId','==',project),limit(50)));
  check();
  return result.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
@@ -752,7 +752,7 @@ window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
 window.appcoreHatchtrackerPilot=async(action,input={})=>{
  if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
  const ticket=generation,check=()=>{if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended')};
- const app=doc(db,'apps','hatchtracker'),config=doc(db,'pilotConfigs','hatchtracker_android'),bulletin=doc(db,'pilotBulletins','hatchtracker'),release=doc(db,'simpleReleases','hatchtracker_android_pilot');
+ const app=doc(db,'apps','hatchtracker'),config=doc(db,'pilotConfigs','hatchtracker_android'),bulletin=doc(db,'pilotBulletins','hatchtracker'),release=doc(db,'simpleReleases','hatchtracker_android_production');
  if(action==='read'){const [x,c,b,r,d]=await Promise.all([getDoc(app),getDoc(config),getDoc(bulletin),getDoc(release),getDocs(query(collection(db,'registeredDevices','hatchtracker','items'),orderBy('lastSeen','desc'),limit(50)))]);check();return {registered:x.exists(),maintenance:c.data()||null,bulletin:b.data()||null,release:r.exists()?{versionName:r.data().versionName,stopped:r.data().stopped,revision:r.data().revision}:null,devices:d.docs.map(x=>({platform:x.data().platform,versionCode:x.data().versionCode,lastSeen:x.data().lastSeen}))};}
  if(input.confirm!==true)throw Error('Confirmation required');
  if(action==='register'){await runTransaction(db,async tx=>{const old=await tx.get(app);check();if(!old.exists())tx.set(app,{...identityMetadata('hatchtracker'),name:'HatchTracker',modules:['releases','notifications','remote','content'],channel:'development',state:'pilot',connected:false,createdAt:serverTimestamp()})});check();return}
