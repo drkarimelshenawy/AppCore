@@ -5,6 +5,7 @@ export function notificationTarget(app, platform, target) {
   if (platform === 'android' && ['exmore','altabloh'].includes(project) && target === 'test') return {collection:'operationsNotifications', job:{appId:project,audience:'test'}};
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(target || '')) throw Error('Invalid device');
   if (project === 'altabloh' && platform === 'web') return {collection:'webPushJobs', device:['webPushSubscriptions',target], job:{uid:target}};
+  if (project === 'exmore' && platform === 'android') return {collection:'webPushJobs',device:['exmorePushSubscriptions',target],job:{appId:project,installation:target}};
   if (project === 'sona3' && ['web','android'].includes(platform)) return {collection:'webPushJobs', device:['sona3Installations',target], job:{appId:project,installation:target}};
   throw Error('Unsupported audience');
 }
@@ -74,6 +75,7 @@ export function centralNotifications({db,doc,getDoc,getDocs,query,collection,ord
         const active = await tx.get(lock);
         const application = await tx.get(doc(db,'apps',app));
         const device = destination.device ? await tx.get(doc(db,...destination.device)) : null;
+        const registration=!group&&projectId==='exmore'&&target!=='test'?await tx.get(doc(db,'registeredDevices','exmore','items',target)):null;
         const capabilities=group?await Promise.all(destination.capabilities.map(key=>tx.get(doc(db,'simpleTrustedCapabilities',key)))):[];
         if (active.exists()) {
           const previousId = active.data().operationId;
@@ -86,7 +88,7 @@ export function centralNotifications({db,doc,getDoc,getDocs,query,collection,ord
         }
         check();
         if (!application.exists() || !(application.data().modules ?? ['notifications']).includes('notifications') ||
-            device && !device.exists() ||
+            device && !device.exists() || registration && (!registration.exists() || registration.data().platform!=='android' || !(registration.data().versionCode>=84)) ||
             !group&&projectId === 'sona3' && (device.data().platform !== platform || !(device.data().versionCode >= 62007)) || group&&capabilities.some(c=>!c.exists()||!supportsBroadcast(c.data(),input.audience))) throw Error('Target not available');
         tx.set(doc(db,destination.collection,id),{...destination.job,title,body,status:'queued',createdAt:serverTimestamp()});
         tx.set(refFor(id),{projectId,platform,target,jobCollection:destination.collection,phase:'queued',commit:'',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});

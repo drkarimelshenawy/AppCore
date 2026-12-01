@@ -160,6 +160,11 @@ service cloud.firestore {
         || (d.jobCollection == 'webPushJobs' && (
           (d.projectId == 'altabloh' && d.platform == 'web'
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.uid == d.target)
+          || (d.projectId == 'exmore' && d.platform == 'android'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.appId == 'exmore'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation == d.target
+            && exists(/databases/$(database)/documents/registeredDevices/exmore/items/$(d.target))
+            && exists(/databases/$(database)/documents/exmorePushSubscriptions/$(d.target)))
           || (d.projectId == 'sona3' && d.platform in ['android','web']
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation == d.target
             && get(/databases/$(database)/documents/sona3Installations/$(d.target)).data.platform == d.platform)
@@ -573,7 +578,31 @@ service cloud.firestore {
      && request.resource.data.status == 'cancelled';
    allow delete: if false;
   }
-  // Anonymous, self-reported, opt-in installations. Not app attestation.
+  // ExMore owner-only delivery tokens. Anonymous registration is independent of notification consent.
+  match /exmorePushSubscriptions/{uid} {
+    function self() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    function valid() { return exists(/databases/$(database)/documents/registeredDevices/exmore/items/$(uid))
+      && request.resource.data.keys().hasAll(['token','updatedAt']) && request.resource.data.keys().hasOnly(['token','updatedAt'])
+      && request.resource.data.token is string && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096
+      && request.resource.data.updatedAt == request.time; }
+    allow read: if owner();
+    allow create: if self() && valid();
+    allow update: if self() && valid() && (request.resource.data.token != resource.data.token || request.time >= resource.data.updatedAt + duration.value(1,'m'));
+    allow delete: if self() || owner();
+  }
+  match /webPushJobs/{id} {
+    allow create: if owner() && id.matches('[0-9a-f-]{36}')
+      && request.resource.data.keys().hasAll(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.appId == 'exmore' && request.resource.data.status == 'queued'
+      && request.resource.data.installation is string && request.resource.data.installation.matches('[A-Za-z0-9_-]{1,128}')
+      && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 80
+      && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 400
+      && request.resource.data.createdAt == request.time
+      && exists(/databases/$(database)/documents/registeredDevices/exmore/items/$(request.resource.data.installation))
+      && exists(/databases/$(database)/documents/exmorePushSubscriptions/$(request.resource.data.installation));
+  }
+  // Anonymous, self-reported installations. Not app attestation.
   match /registeredDevices/{appId}/items/{uid} {
     function installation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous' && appId in ['exmore','altabloh']; }
     function validRegistration() {
@@ -585,7 +614,8 @@ service cloud.firestore {
     }
     allow read: if owner();
     allow create: if installation() && validRegistration();
-    allow update: if installation() && validRegistration() && request.time >= resource.data.lastSeen + duration.value(1,'h');
+    allow update: if installation() && validRegistration() && (request.time >= resource.data.lastSeen + duration.value(1,'h')
+      || (appId == 'exmore' && request.resource.data.versionCode > resource.data.versionCode));
     allow delete: if owner() || installation();
   }
   // Explicit Web test subscription; tokens are never publicly readable.

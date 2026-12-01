@@ -126,6 +126,8 @@ test('dynamic attestation is trusted only from privileged runner and matches eve
   const service=centralReleaseStore({...deps(),publicOrigin:()=>false});
   const request={app:'exmore',platform:'android',channel:'pilot',versionCode:att.versionCode,url:att.url,sha256:sha,policy:{mode:'optional',minimumVersion:0,stopped:false},confirm:true,expectedRevision:0};
   await assert.rejects(service('publish',request),/Verified release/);
+  await assert.rejects(service('publish',{...request,policy:{mode:'scheduled',availableAt:Date.now()+3600000,minimumVersion:0,stopped:false}}),/ExMore SIMPLE/);
+  await assert.rejects(service('publish',{...request,policy:{mode:'required',minimumVersion:0,stopped:false}}),/ExMore SIMPLE/);
   await environment.withSecurityRulesDisabled(async c=>firebase.setDoc(firebase.doc(c.firestore(),'simpleApkAttestations',key),att));
   await assertFails(firebase.getDoc(firebase.doc(guest,'simpleApkAttestations',key)));
   const published=await service('publish',request);
@@ -210,4 +212,23 @@ test('general broadcast is denied without verified capabilities, and all platfor
  const job=(await firebase.getDoc(firebase.doc(db,'simpleBroadcastJobs',id))).data();
  assert.equal(job.platform,'all');assert.equal(job.audience,'all');
  await service.cancel(id);
+});
+
+test('ExMore registers without push consent; subscription is linked and owner-only',async()=>{
+ const uid='exmore-simple-test',other='exmore-other-test';
+ const client=environment.authenticatedContext(uid,{firebase:{sign_in_provider:'anonymous'}}).firestore();
+ const outsider=environment.authenticatedContext(other,{firebase:{sign_in_provider:'anonymous'}}).firestore();
+ const reg=firebase.doc(client,'registeredDevices','exmore','items',uid);
+ const sub=firebase.doc(client,'exmorePushSubscriptions',uid);
+ const push={token:'synthetic-exmore-token-12345678',updatedAt:firebase.serverTimestamp()};
+ await assertFails(firebase.setDoc(sub,push));
+ await firebase.setDoc(reg,{platform:'android',versionCode:84,lastSeen:firebase.serverTimestamp()});
+ await assertFails(firebase.setDoc(firebase.doc(outsider,'exmorePushSubscriptions',uid),push));
+ await firebase.setDoc(sub,push);
+ await assertFails(firebase.getDoc(sub));
+ await assertFails(firebase.getDoc(firebase.doc(guest,'exmorePushSubscriptions',uid)));
+ assert.equal((await firebase.getDoc(firebase.doc(db,'exmorePushSubscriptions',uid))).exists(),true);
+ await firebase.deleteDoc(sub);
+ assert.equal((await firebase.getDoc(firebase.doc(db,'registeredDevices','exmore','items',uid))).exists(),true);
+ await firebase.deleteDoc(reg);
 });
