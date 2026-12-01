@@ -3,6 +3,26 @@ on:
   push:
     branches: [feat/appcore-command-center]
     paths: ['.appcore/hatchtracker-sign-request.json']
+  workflow_call:
+    inputs:
+      run_id:
+        required: true
+        type: string
+      source_commit:
+        required: true
+        type: string
+      artifact_id:
+        required: true
+        type: string
+      artifact_sha256:
+        required: true
+        type: string
+      version_name:
+        required: true
+        type: string
+      version_code:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       run_id:
@@ -70,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && -z "$INPUT_RUN" ]]; then
             jq -e '.confirm == true' .appcore/hatchtracker-sign-request.json >/dev/null
             RUN=$(jq -er '.run_id' .appcore/hatchtracker-sign-request.json)
             SOURCE=$(jq -er '.source_commit' .appcore/hatchtracker-sign-request.json)
@@ -82,8 +102,9 @@ jobs:
             RUN="$INPUT_RUN"; SOURCE="$INPUT_SOURCE"; ARTIFACT="$INPUT_ARTIFACT"
             DIGEST="$INPUT_DIGEST"; NAME="$INPUT_NAME"; CODE="$INPUT_CODE"
           fi
+          DIGEST="${DIGEST#sha256:}"
           [[ "$RUN" =~ ^[0-9]+$ && "$ARTIFACT" =~ ^[0-9]+$ && "$SOURCE" =~ ^[a-f0-9]{40}$ && "$DIGEST" =~ ^[a-f0-9]{64}$ && "$NAME" =~ ^[0-9]+([.][0-9]+){1,3}$ && "$CODE" =~ ^[1-9][0-9]{0,9}$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e '.name=="HatchTracker official ONE SHOT closure" and .head_branch=="feat/appcore-command-center" and .status=="completed"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e --arg self "$GITHUB_RUN_ID" '.name=="HatchTracker official ONE SHOT closure" and .head_branch=="feat/appcore-command-center" and (.status=="completed" or ((.id|tostring)==$self and .status=="in_progress"))' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" | jq -e 'any(.jobs[]; .name=="android" and .conclusion=="success")' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" | jq -e --arg run "$RUN" --arg digest "sha256:$DIGEST" --arg name "HatchTracker-$NAME-official-unsigned" '(.workflow_run.id|tostring)==$run and .digest==$digest and .name==$name and .expired==false' >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/unsigned.zip"
