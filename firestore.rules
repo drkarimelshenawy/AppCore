@@ -687,6 +687,40 @@ service cloud.firestore {
    allow read: if owner() && id in ['exmore','altabloh'];
    allow write: if false; // trusted IAM batch import only
   }
+
+  // Explicitly consented Google account links; never authorize by client-supplied profile.
+  match /altablohAccountLinks/{id} {
+    function googleUser() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+    function owns(d) {
+      return googleUser() && d.uid == request.auth.uid && d.installationId is string
+        && d.installationId.matches('[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')
+        && id == request.auth.uid + '_' + d.installationId;
+    }
+    function valid(d) {
+      return d.keys().hasAll(['schemaVersion','uid','installationId','projectId','email','name','platform','versionCode','status','firstLogin','lastLogin','updatedAt'])
+        && d.keys().hasOnly(['schemaVersion','uid','installationId','projectId','email','name','platform','versionCode','status','firstLogin','lastLogin','updatedAt'])
+        && owns(d) && d.schemaVersion == 1 && d.projectId == 'altabloh'
+        && d.email == request.auth.token.email && d.email.size() <= 254
+        && d.name is string && d.name.size() <= 200 && d.name == request.auth.token.get('name','')
+        && d.platform in ['android','web'] && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
+        && d.status in ['linked','disconnected'] && d.firstLogin is timestamp && d.lastLogin is timestamp
+        && d.firstLogin <= d.lastLogin && d.lastLogin <= request.time && d.updatedAt == request.time;
+    }
+    allow get: if owner() || (googleUser() && id.matches(request.auth.uid + '_[a-f0-9-]{36}'));
+    allow list: if owner() && request.query.limit <= 100;
+    allow create: if valid(request.resource.data) && request.resource.data.status == 'linked'
+      && request.resource.data.firstLogin == request.time && request.resource.data.lastLogin == request.time;
+    allow update: if owns(resource.data) && valid(request.resource.data)
+      && request.resource.data.firstLogin == resource.data.firstLogin
+      && request.resource.data.platform == resource.data.platform
+      && request.resource.data.versionCode >= resource.data.versionCode
+      && ((request.resource.data.status == 'linked' && request.resource.data.lastLogin == request.time)
+          || (request.resource.data.status == 'disconnected' && request.resource.data.lastLogin == resource.data.lastLogin));
+    allow delete: if owner() || (googleUser() && id.matches(request.auth.uid + '_[a-f0-9-]{36}'));
+  }
   match /{document=**} { allow read, write: if false; }
  }
 }

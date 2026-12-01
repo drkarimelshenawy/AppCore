@@ -296,7 +296,7 @@ function show(key){active=key;main.replaceChildren();for(const b of nav.children
  const [,,en]=page;const descriptions={operations:'اعتماد عمليات التشغيل الآمنة، وقراءة نتائج GitHub.',monitor:'فحص لحظي وسجل محفوظ؛ لا يعادل قياس التوافر المستمر.',analytics:'إحصائيات Android وWeb منفصلة، ولقطات تشخيص مجمعة.',notifications:'طلبات اختبار، إعلانات، وتسجيلات الأجهزة الاختيارية.',content:'إدارة المسودات والنشر في نطاق الاختبار أو الإنتاج.',logs:'سجلات التحكم والتدقيق والتنبيهات الإدارية.',settings:'هوية المنصة وروابط إعداد الخدمات الخارجية.'};heading(page[1],descriptions[key],en);
  if(key==='keepalive'){main.append(connected?keepAlivePanel():empty('سجل الدخول بحساب المالك.'));return;}
  if(key==='monitor'){main.append(grid([publicHealthPanel(),healthSummary(),connected?healthHistoryPanel():null,connected&&apps.some(x=>x.id==='sona3')?sona3AlertPanel():null]));return}
- if(key==='settings'){if(!connected){main.append(settingsPanel());return}const entries=[['remote','التحكم عن بُعد',simpleRemote],['devices','الأجهزة وأجهزتي',simpleDeviceDirectory],['content','المحتوى',simpleContentPanel],['display','المظهر والتكاملات',settingsPanel]];main.append(taskPicker(entries,settingsTask,k=>{settingsTask=k}));return}
+ if(key==='settings'){if(!connected){main.append(settingsPanel());return}const entries=[['remote','التحكم عن بُعد',simpleRemote],['devices','الأجهزة وأجهزتي',simpleDeviceDirectory],['accounts','الحسابات المسجلة',simpleAccountDirectory],['content','المحتوى',simpleContentPanel],['display','المظهر والتكاملات',settingsPanel]];main.append(taskPicker(entries,settingsTask,k=>{settingsTask=k}));return}
  if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
  const target=useAppPicker(key,key==='content'?x=>x.id==='sona3'||permitted(x,'content')||permitted(x,'database'):key==='analytics'?x=>x.id==='sona3'||permitted(x,'analytics')||permitted(x,'crashes'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?x=>x.id==='sona3'||supported(x):()=>true);if(!target)return;
  const cards=appSection(target,key==='logs'?'audit':key);if(key==='notifications'&&supported(target))cards.push(...appSection(target,'devices'));main.append(grid(cards))}
@@ -975,6 +975,30 @@ function sonaInstallationsPanel(){
   }catch{out.replaceChildren(el('p','تعذر تحميل الأجهزة.'))}finally{load.disabled=false;}
  });
  p.append(load,out);return p;
+}
+
+
+function simpleAccountDirectory(){
+ const p=card('الحسابات المسجلة — ع التابلوه','سجلات المشاركة الاختيارية فقط؛ ليست قائمة جميع المستخدمين أو دليل اتصال لحظي. أحدث 100 سجل تثبيت.');
+ const search=el('input'),platform=el('select'),out=el('div'),summary=el('p'),reload=el('button','تحميل الحسابات');
+ search.type='search';search.placeholder='بحث بالاسم أو البريد';search.setAttribute('aria-label','بحث الحسابات');
+ for(const [value,label] of [['','كل المنصات'],['android','Android'],['web','Web']]){const o=el('option',label);o.value=value;platform.append(o)}
+ let rows=[];function date(ms){return Number.isFinite(ms)?new Date(ms).toLocaleString(): '—'}
+ function draw(){
+  out.replaceChildren();const term=search.value.trim().toLowerCase(),groups=new Map();
+  for(const row of rows){if(platform.value&&row.platform!==platform.value||term&&![row.email,row.name].some(x=>String(x||'').toLowerCase().includes(term)))continue;
+   if(!groups.has(row.uid))groups.set(row.uid,[]);groups.get(row.uid).push(row)}
+  summary.textContent='الحسابات المطابقة في العينة: '+groups.size+' | سجلات التثبيت: '+rows.length;
+  for(const devices of groups.values()){
+   const first=devices[0],item=card(first.name||first.email,first.email);
+   for(const r of devices){const row=el('div',undefined,'pilot-device-row');row.append(el('p',r.platform+' · '+r.versionCode+' · '+String(r.installationId).slice(-8)),el('p','أول ربط مُبلغ: '+date(r.firstLogin)+' | آخر دخول مُبلغ: '+date(r.lastLogin)),badge(r.status==='linked'?'آخر حالة: مرتبط':'آخر حالة: غير مرتبط',r.status==='linked'?'good':'neutral'));item.append(row)}
+   out.append(item);
+  }
+  if(!groups.size)out.append(empty('لا توجد حسابات مطابقة في العينة.'));
+ }
+ search.oninput=draw;platform.onchange=draw;
+ reload.onclick=async()=>{reload.disabled=true;rows=[];out.replaceChildren();summary.textContent='جارٍ التحميل…';try{rows=await window.appcoreAccountLinks();if(p.isConnected)draw()}catch{summary.textContent='تعذر تحميل الحسابات؛ تحقق من صلاحية المالك والقواعد المنشورة.'}finally{reload.disabled=false}};
+ p.append(search,platform,reload,summary,out);return p;
 }
 
 function simpleDeviceDirectory(){

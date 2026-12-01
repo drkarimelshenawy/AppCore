@@ -716,3 +716,9 @@ window.appcoreAlTablohAndroidPush=async()=>{
  const check=requireSimpleOwner(),rows=await getDocs(query(collection(db,'altablohAndroidPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
  check();return rows.docs.map(d=>({id:d.id,platform:d.data().platform,versionCode:d.data().versionCode,updatedAt:d.data().updatedAt}));
 };
+
+window.appcoreAccountLinks=async()=>{
+ const check=requireSimpleOwner(),rows=await getDocs(query(collection(db,'altablohAccountLinks'),orderBy('updatedAt','desc'),limit(100)));
+ check();
+ return rows.docs.map(d=>{const r=d.data();return {uid:r.uid,email:r.email,name:r.name,installationId:r.installationId,platform:r.platform,versionCode:r.versionCode,status:r.status,firstLogin:r.firstLogin?.toMillis?.(),lastLogin:r.lastLogin?.toMillis?.(),updatedAt:r.updatedAt?.toMillis?.()};});
+};
