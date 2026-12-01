@@ -34,6 +34,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
         if(prior.revision!==input.expectedRevision)throw Error('Revision conflict');
         const record={...prior,revision:prior.revision+1,mode:action==='remove-enforcement'?'optional':prior.mode,
           minimumVersion:action==='remove-enforcement'?0:prior.minimumVersion,mandatoryAt:action==='remove-enforcement'?0:prior.mandatoryAt,
+          availableAt:action==='remove-enforcement'&&prior.projectId==='exmore'?0:prior.availableAt,
           stopped:action==='stop'?true:prior.stopped,updatedAt:serverTimestamp()};
         tx.set(ref,record);return record;
       });

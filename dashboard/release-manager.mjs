@@ -233,8 +233,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   }
   function policyChanged(reset=true){
     if(reset){if(mode.value!=='deadline')deadline.value='';invalidate();}
-    if(app.value==='exmore'){mode.value='optional';minimum.value='0';available.value=deadline.value='';deadlineRow.hidden=true;moreTiming.hidden=true;minimumRow.hidden=true;return;}
-    minimumRow.hidden=false;
+    if(app.value==='exmore'){mode.value='optional';minimum.value='0';available.value=deadline.value='';deadlineRow.hidden=true;moreTiming.append(availableRow);moreTiming.hidden=true;timing.hidden=true;minimumRow.hidden=true;return;}
+    timing.hidden=false;minimumRow.hidden=false;
     deadlineRow.hidden=mode.value!=='deadline'&&!deadline.value;
     if(mode.value==='scheduled'){timing.append(availableRow);moreTiming.hidden=true;}
     else{moreTiming.append(availableRow);moreTiming.hidden=false;}
