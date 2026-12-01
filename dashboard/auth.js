@@ -19,6 +19,7 @@ const owner = "bnPCGBPKIcT0zbMlOcd6Z6ttGr22";
 let generation = 0;
 let ready = false;
 const allowedModules = new Set(['releases','notifications','analytics','crashes','remote','alerts','web','content','database']);
+const exmoreSimpleModules=new Set(['releases','notifications','remote','content']);
 window.appcoreCreateApp = async (id,name,setup={}) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
  if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || typeof name !== 'string' || !name.trim() || name.length>100) throw new Error('Invalid app');
@@ -34,7 +35,7 @@ window.appcoreCreateApp = async (id,name,setup={}) => {
 };
 window.appcoreSaveModules = async (id, modules) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
- if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m))) throw new Error('Invalid configuration');
+ if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m)||id==='exmore'&&!exmoreSimpleModules.has(m))) throw new Error('Invalid configuration');
  const ticket = generation;
  await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if(!(await tx.get(ref)).exists())throw new Error('App missing');tx.update(ref,{modules:[...new Set(modules)],updatedAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
@@ -121,7 +122,7 @@ window.appcoreConfigDraft=async(id,platform,input,revision,scope='production')=>
  if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
  const ticket=generation,ref=doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform));
  if(input===undefined){return runTransaction(db,async tx=>{const d=await tx.get(ref);return d.exists()?d.data():{revision:0,config:normalizeConfig({})};});}
- const config=normalizeConfig(input);
+ const config=normalizeConfig(id==='exmore'?{...input,flags:{}}:input);
  return runTransaction(db,async tx=>{const app=await tx.get(doc(db,'apps',id)),old=await tx.get(ref);if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||!app.exists())throw Error('Session or app unavailable');const current=old.exists()?old.data().revision:0;if(current!==revision)throw Error('Revision conflict');tx.set(ref,{appId:id,platform,revision:current+1,config,updatedAt:serverTimestamp()});return {revision:current+1,config};});
 };
 
@@ -131,7 +132,7 @@ async function appcoreOperations(name,data){
  const app=await runTransaction(db,tx=>tx.get(doc(db,'apps',id)));
  if(!app.exists()||ticket!==generation)throw Error('App unavailable');
  const defaults=['releases','notifications','analytics','crashes','remote','alerts',...(id==='3al-tabloh'?['web','content','database']:[])];
- const modules=app.data().modules??defaults;
+ const modules=(app.data().modules??defaults).filter(m=>id!=='exmore'||exmoreSimpleModules.has(m));
  if(name==='publishRelease'){
   if(data.confirm!==true||!/^[A-Za-z0-9]{20}$/.test(data.draftId)||!(app.data().modules??defaults).includes('releases'))throw Error('Invalid publication');
   return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(id==='sona3'&&(!/^https:\/\/github\.com\/drkarimelshenawy\/Sona3\/releases\/download\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.apk$/.test(url.href)||!/^[a-f0-9]{64}$/.test(d.sha256??'')))throw Error('Invalid Sona3 signed release');if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),...(id==='sona3'?{sha256:d.sha256}:{}),mandatory:false,publishedAt:serverTimestamp()});
@@ -168,7 +169,7 @@ window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='pr
   const draft=await tx.get(doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform)));
   const ref=doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform),old=await tx.get(ref);
   if(ticket!==generation||auth.currentUser?.uid!==owner||!app.exists()||!(app.data().modules??['remote']).includes('remote')||!draft.exists()||draft.data().revision!==expectedRevision)throw Error('Draft changed');
-  const config=normalizeConfig(draft.data().config);
+  const config=normalizeConfig(id==='exmore'?{...draft.data().config,flags:{}}:draft.data().config);
   const value=publicConfig({schemaVersion:1,...target,revision:(old.exists()?old.data().revision:0)+1,expiresAt:Date.now()+23*3600000,maintenance:config.maintenance,flags:config.flags},target);
 
 tx.set(ref,value);
@@ -512,7 +513,7 @@ window.appcoreSona3ProviderStatus=async()=>{
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  return snapshot.empty?null:snapshot.docs[0].data();
 };
-window.appcoreDiagnosticSnapshot=async(id)=>{const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');const snap=await getDocs(query(collection(db,'diagnosticSnapshots'),where(documentId(),'==',project),limit(1)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.empty?null:snap.docs[0].data()};
+window.appcoreDiagnosticSnapshot=async(id)=>{const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);if(!ready||user?.uid!==owner||project!=='altabloh')throw Error('Unauthorized');const snap=await getDocs(query(collection(db,'diagnosticSnapshots'),where(documentId(),'==',project),limit(1)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.empty?null:snap.docs[0].data()};
 
 window.appcoreDispatchOperation=async(operation,notificationId='',stableInvocation)=>{
  const user=auth.currentUser,ticket=generation;
