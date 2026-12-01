@@ -115,7 +115,7 @@ window.appcoreConfigDraft=async(id,platform,input,revision,scope='production')=>
  if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
  const ticket=generation,ref=doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform));
  if(input===undefined){return runTransaction(db,async tx=>{const d=await tx.get(ref);return d.exists()?d.data():{revision:0,config:normalizeConfig({})};});}
- const config=normalizeConfig(input);
+ const config=normalizeConfig(id==='exmore'?{...input,flags:{}}:input);
  return runTransaction(db,async tx=>{const app=await tx.get(doc(db,'apps',id)),old=await tx.get(ref);if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||!app.exists())throw Error('Session or app unavailable');const current=old.exists()?old.data().revision:0;if(current!==revision)throw Error('Revision conflict');tx.set(ref,{appId:id,platform,revision:current+1,config,updatedAt:serverTimestamp()});return {revision:current+1,config};});
 };
 
@@ -173,7 +173,7 @@ window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='pr
   const ref=doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform),old=await tx.get(ref);
   if(ticket!==generation||auth.currentUser?.uid!==owner||!app.exists()||!(app.data().modules??['remote']).includes('remote')||!draft.exists()||draft.data().revision!==expectedRevision)throw Error('Draft changed');
   if(id==='sona3'&&scope==='production'){const cap=await tx.get(doc(db,'simpleTrustedCapabilities','sona3_'+platform));if(cap.data()?.state!=='verified'||cap.data()?.remoteConfigV2!==true)throw Error('Production remote control not verified for this platform');}
-  const config=normalizeConfig(draft.data().config);
+  const config=normalizeConfig(id==='exmore'?{...draft.data().config,flags:{}}:draft.data().config);
   const value=publicConfig({schemaVersion:1,...target,revision:(old.exists()?old.data().revision:0)+1,expiresAt:Date.now()+23*3600000,maintenance:config.maintenance,flags:config.flags},target);
 
 tx.set(ref,value);
@@ -590,6 +590,30 @@ window.appcoreSonaPush=async(pairing,confirmed,notice=null)=>{
  return id;
 };
 
+// ExMore signed build 84+: only owner-visible linked push subscriptions.
+window.appcoreExmorePushDevices=async()=>{
+ const check=requireSimpleOwner();
+ const snap=await getDocs(query(collection(db,'exmorePushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ const rows=await Promise.all(snap.docs.map(async d=>{
+  const [row,alias]=await Promise.all([getDoc(doc(db,'registeredDevices','exmore','items',d.id)),getDoc(doc(db,'universalDeviceAliases','exmore_android','items',d.id))]);
+  const v=row.data();return row.exists()&&v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>=84?{id:d.id,name:alias.data()?.name||'',platform:v.platform,versionCode:v.versionCode,lastSeen:v.lastSeen}:null;
+ }));
+ check();return rows.filter(Boolean);
+};
+window.appcoreExmoreInstallationPush=async(installation,notice,confirmed)=>{
+ const check=requireSimpleOwner(),title=notice?.title?.trim(),body=notice?.body?.trim();
+ if(confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation)||!title||title.length>80||!body||body.length>400)throw Error('Invalid ExMore notice');
+ const id=crypto.randomUUID();
+ await runTransaction(db,async tx=>{
+  const [app,reg,sub]=await Promise.all([tx.get(doc(db,'apps','exmore')),tx.get(doc(db,'registeredDevices','exmore','items',installation)),tx.get(doc(db,'exmorePushSubscriptions',installation))]);
+  check();if(!app.data()?.modules?.includes('notifications')||!reg.exists()||reg.data().platform!=='android'||reg.data().versionCode<84||!sub.exists())throw Error('Target unavailable');
+  tx.set(doc(db,'webPushJobs',id),{appId:'exmore',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ });return id;
+};
+window.appcoreExmorePushStatus=async(id)=>{
+ const check=requireSimpleOwner();if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid request');
+ const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='exmore')throw Error('Unknown ExMore job');return v.status;
+};
 window.appcoreSonaInstallations=async()=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
