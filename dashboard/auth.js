@@ -725,3 +725,17 @@ window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
  await deleteDoc(doc(db,'registeredAccounts',project,'items',uid));
  if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended; verify deletion');
 };
+
+window.appcoreHatchtrackerPilot=async(action,input={})=>{
+ if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
+ const ticket=generation,check=()=>{if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended')};
+ const app=doc(db,'apps','hatchtracker'),config=doc(db,'pilotConfigs','hatchtracker_android'),bulletin=doc(db,'pilotBulletins','hatchtracker'),release=doc(db,'simpleReleases','hatchtracker_android_pilot');
+ if(action==='read'){const [x,c,b,r,d]=await Promise.all([getDoc(app),getDoc(config),getDoc(bulletin),getDoc(release),getDocs(query(collection(db,'registeredDevices','hatchtracker','items'),orderBy('lastSeen','desc'),limit(50)))]);check();return {registered:x.exists(),maintenance:c.data()||null,bulletin:b.data()||null,release:r.exists()?{versionName:r.data().versionName,stopped:r.data().stopped,revision:r.data().revision}:null,devices:d.docs.map(x=>({platform:x.data().platform,versionCode:x.data().versionCode,lastSeen:x.data().lastSeen}))};}
+ if(input.confirm!==true)throw Error('Confirmation required');
+ if(action==='register'){await runTransaction(db,async tx=>{const old=await tx.get(app);check();if(!old.exists())tx.set(app,{...identityMetadata('hatchtracker'),name:'HatchTracker',modules:['releases','notifications','remote','content'],channel:'development',state:'pilot',connected:false,createdAt:serverTimestamp()})});check();return}
+ const target=action==='maintenance'?config:action==='bulletin'?bulletin:action==='stop'?release:null;if(!target)throw Error('Invalid operation');
+ await runTransaction(db,async tx=>{const old=await tx.get(target);check();const revision=old.data()?.revision||0;if(revision!==input.revision)throw Error('Revision changed');
+ if(action==='maintenance'){if(typeof input.active!=='boolean')throw Error('Invalid maintenance');tx.set(target,{schemaVersion:1,projectId:'hatchtracker',platform:'android',revision:revision+1,expiresAt:Date.now()+21600000,maintenance:input.active,flags:{}})}
+ else if(action==='bulletin'){if(typeof input.active!=='boolean'||typeof input.title!=='string'||!input.title.trim()||input.title.length>100||typeof input.body!=='string'||!input.body.trim()||input.body.length>1000)throw Error('Invalid announcement');tx.set(target,{appId:'hatchtracker',title:input.title.trim(),body:input.body.trim(),active:input.active,revision:revision+1,updatedAt:serverTimestamp()})}
+ else{if(!old.exists())throw Error('No release');tx.update(target,{stopped:true,revision:revision+1,updatedAt:serverTimestamp()})}});check();
+};

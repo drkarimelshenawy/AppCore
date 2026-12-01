@@ -654,6 +654,76 @@ service cloud.firestore {
     allow update: if selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
     allow delete: if enabledApp() && (owner() || selfGoogle());
   }
+  // HatchTracker isolated essential pilot; preserve all existing application rules.
+  match /registeredDevices/hatchtracker/items/{uid} {
+    function installation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    function validRegistration() {
+      return request.resource.data.keys().hasAll(['platform','versionCode','lastSeen'])
+        && request.resource.data.keys().hasOnly(['platform','versionCode','lastSeen'])
+        && request.resource.data.platform == 'android'
+        && request.resource.data.versionCode is int && request.resource.data.versionCode > 0 && request.resource.data.versionCode <= 2100000000
+        && request.resource.data.lastSeen == request.time;
+    }
+    allow read: if owner();
+    allow create: if installation() && validRegistration();
+    allow update: if installation() && validRegistration() && (request.time >= resource.data.lastSeen + duration.value(1,'h') || (request.resource.data.versionCode > resource.data.versionCode));
+    allow delete: if owner() || installation();
+  }
+  match /hatchtrackerPushSubscriptions/{uid} {
+    function self(){return request.auth != null && request.auth.uid==uid && request.auth.token.firebase.sign_in_provider=='anonymous';}
+    function valid(){let d=request.resource.data;return d.keys().hasOnly(['platform','versionCode','token','updatedAt'])
+      && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+      && d.token is string && d.token.size()>=20 && d.token.size()<=4096 && d.updatedAt==request.time;}
+    allow read: if owner();
+    allow create: if self() && valid();
+    allow update: if self() && valid() && (request.time >= resource.data.updatedAt + duration.value(1,'m') || request.resource.data.versionCode > resource.data.versionCode);
+    allow delete: if owner() || self();
+  }
+  match /pilotConfigs/hatchtracker_android {
+   allow get: if true;
+   allow create, update: if owner() && true
+    && request.resource.data.keys().hasOnly(['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'])
+    && request.resource.data.schemaVersion == 1
+    && request.resource.data.projectId == 'hatchtracker' && request.resource.data.platform == 'android'
+    && request.resource.data.revision is int && request.resource.data.revision > 0
+    && request.resource.data.expiresAt is int && request.resource.data.expiresAt > request.time.toMillis() && request.resource.data.expiresAt <= request.time.toMillis() + 86400000
+    && (request.resource.data.flags.size() == 0)
+    && request.resource.data.maintenance is bool && request.resource.data.flags is map && request.resource.data.flags.size() <= 50
+    && (!exists(/databases/$(database)/documents/pilotConfigs/hatchtracker_android) || request.resource.data.revision > resource.data.revision);
+   allow delete: if false;
+  }
+
+  match /pilotBulletins/hatchtracker {
+    allow get: if true;
+
+    allow create, update: if owner()
+      && request.resource.data.keys().hasAll([
+        'appId','title','body','active','revision','updatedAt'
+      ])
+      && request.resource.data.keys().hasOnly([
+        'appId','title','body','active','revision','updatedAt'
+      ])
+      && request.resource.data.appId == 'hatchtracker'
+      && request.resource.data.title is string
+      && request.resource.data.title.size() > 0
+      && request.resource.data.title.size() <= 100
+      && request.resource.data.body is string
+      && request.resource.data.body.size() > 0
+      && request.resource.data.body.size() <= 1000
+      && request.resource.data.active is bool
+      && request.resource.data.revision is int
+      && request.resource.data.revision > 0
+      && (resource == null ||
+          request.resource.data.revision > resource.data.revision)
+      && request.resource.data.updatedAt == request.time;
+
+    allow delete: if false;
+  }
+
+  match /simpleReleases/hatchtracker_android_pilot {
+    allow get: if !exists(/databases/$(database)/documents/simpleReleases/hatchtracker_android_pilot)||(resource.data.projectId=='hatchtracker'&&resource.data.platform=='android'&&resource.data.channel=='pilot'&&resource.data.state=='published'&&resource.data.mode=='optional');
+    allow update: if owner()&&resource.data.projectId=='hatchtracker'&&resource.data.platform=='android'&&resource.data.channel=='pilot'&&resource.data.state=='published'&&request.resource.data.stopped==true&&request.resource.data.revision==resource.data.revision+1&&request.resource.data.updatedAt==request.time&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt']);
+  }
   match /{document=**} { allow read, write: if false; }
  }
 }
