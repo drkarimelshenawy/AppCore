@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateRequest,validateResult} from '../scripts/releases/verify-request.mjs';
-import {apkKey,candidateFromRecord,validAsset} from '../dashboard/apk-trust.mjs';
+import {apkKey,candidateFromRecord,validAsset,hatchtrackerSigner} from '../dashboard/apk-trust.mjs';
+import {releaseKey,centralReleaseStore} from '../dashboard/central-release.mjs';
 import {operationRequest} from '../server/operation-dispatch.js';
 const sha='a'.repeat(64),signer='b'.repeat(64),project='sona3',id=apkKey(project,sha);
 const row={projectId:project,sha256:sha,size:100,url:'https://github.com/drkarimelshenawy/Sona3/releases/download/v7/signed.apk',status:'queued'};
@@ -10,3 +11,20 @@ test('future signed APK request uses permanent identity',()=>{assert.equal(valid
 test('reject untrusted URL, path and digest',()=>{for(const url of ['https://example.org/a.apk',row.url+'/more.apk',row.url.replace('/v7/','/../')])assert.equal(validAsset(project,url,100,sha),false);assert.throws(()=>validateRequest(id,{...row,sha256:'c'.repeat(64)},trust));});
 test('attested result matches immutable asset',()=>{const result={...trust,versionCode:62008,versionName:'6.2.7',sha256:sha,size:100,verification:'verified'};const a=validateResult(row,result);assert.equal(candidateFromRecord(project,sha,a),a);assert.throws(()=>validateResult(row,{...result,size:101}));assert.throws(()=>candidateFromRecord(project,sha,{...a,verification:'queued'}));});
 test('gateway only accepts scoped verification identifier',()=>{assert.equal(operationRequest({operation:'verifyapk',notificationId:id,confirm:true}).notificationId,id);assert.throws(()=>operationRequest({operation:'verifyapk',notificationId:'../bad',confirm:true}));});
+
+test('HatchTracker uses only the official Android channel and permanent signer',async()=>{
+ const p='hatchtracker',key=apkKey(p,sha),url='https://github.com/drkarimelshenawy/HatchTracker/releases/download/v1.0.0/HatchTracker-1.0.0.apk';
+ const request={projectId:p,sha256:sha,size:100,url,status:'queued'},official={applicationId:'com.hatchtracker.app',signerSha256:hatchtrackerSigner};
+ assert.equal(releaseKey(p,'android','production'),'hatchtracker_android_production');
+ assert.throws(()=>releaseKey(p,'android','pilot'));assert.throws(()=>releaseKey(p,'web','production'));
+ assert.equal(validateRequest(key,request,official),official);
+ assert.throws(()=>validateRequest(key,request,{...official,signerSha256:signer}));
+ assert.equal(validAsset(p,'https://github.com/drkarimelshenawy/AppCore/releases/download/appcore-hatchtracker-'+sha+'/signed.apk',100,sha),false);
+ assert.equal(operationRequest({operation:'verifyapk',notificationId:key,confirm:true}).notificationId,key);
+ const record=validateResult(request,{...official,versionCode:1,versionName:'1.0.0',sha256:sha,size:100,verification:'verified'});
+ assert.throws(()=>candidateFromRecord(p,sha,{...record,signerSha256:signer}));
+ let writes=[];const api=centralReleaseStore({db:{},doc:(_,coll,id)=>coll+'/'+id,getDoc:async()=>({exists:()=>true,data:()=>record}),runTransaction:async(_,fn)=>fn({get:async()=>({exists:()=>false}),set:(...v)=>writes.push(v)}),serverTimestamp:()=>0,assertOwner:()=>()=>{},publicOrigin:()=>true});
+ const base={app:p,platform:'android',channel:'production',confirm:true,expectedRevision:0,versionCode:1,url,sha256:sha,policy:{mode:'optional',minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false}};
+ for(const v of [{...base,legacy:true},{...base,policy:{...base.policy,mode:'required'}},{...base,policy:{...base.policy,availableAt:100}}])await assert.rejects(api('publish',v));
+ assert.equal(writes.length,0);assert.equal((await api('publish',base)).channel,'production');assert.equal(writes[0][0],'simpleReleases/hatchtracker_android_production');
+});
