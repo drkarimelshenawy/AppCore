@@ -32,7 +32,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
   await update(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});
   let receipt;
   try{
-   receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message:{...providerTarget(v.project,v.platform,v.audience,v.versionCode),notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}}});
+   receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message:{...providerTarget(v.project,v.platform,v.audience,v.versionCode),...(v.project==='exmore'?{data:{appcoreNotificationId:id,projectId:v.project,title:v.title,body:v.body},android:{ttl:'300s',priority:'high'}}:{notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}})}});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');
   }catch(error){
    await update(name,{status:s('unknown_or_failed'),finishedAt:ts(new Date(clock()).toISOString())},{exists:true}).catch(()=>{});
