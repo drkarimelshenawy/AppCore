@@ -211,3 +211,22 @@ test('general broadcast is denied without verified capabilities, and all platfor
  assert.equal(job.platform,'all');assert.equal(job.audience,'all');
  await service.cancel(id);
 });
+
+test('ExMore registers without push consent; subscription is linked and owner-only',async()=>{
+ const uid='exmore-simple-test',other='exmore-other-test';
+ const client=environment.authenticatedContext(uid,{firebase:{sign_in_provider:'anonymous'}}).firestore();
+ const outsider=environment.authenticatedContext(other,{firebase:{sign_in_provider:'anonymous'}}).firestore();
+ const reg=firebase.doc(client,'registeredDevices','exmore','items',uid);
+ const sub=firebase.doc(client,'exmorePushSubscriptions',uid);
+ const push={token:'synthetic-exmore-token-12345678',updatedAt:firebase.serverTimestamp()};
+ await assertFails(firebase.setDoc(sub,push));
+ await firebase.setDoc(reg,{platform:'android',versionCode:84,lastSeen:firebase.serverTimestamp()});
+ await assertFails(firebase.setDoc(firebase.doc(outsider,'exmorePushSubscriptions',uid),push));
+ await firebase.setDoc(sub,push);
+ await assertFails(firebase.getDoc(sub));
+ await assertFails(firebase.getDoc(firebase.doc(guest,'exmorePushSubscriptions',uid)));
+ assert.equal((await firebase.getDoc(firebase.doc(db,'exmorePushSubscriptions',uid))).exists(),true);
+ await firebase.deleteDoc(sub);
+ assert.equal((await firebase.getDoc(firebase.doc(db,'registeredDevices','exmore','items',uid))).exists(),true);
+ await firebase.deleteDoc(reg);
+});
