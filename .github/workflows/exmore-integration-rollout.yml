@@ -21,7 +21,7 @@ jobs:
         with: {node-version: '22'}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
-      - name: Ensure exact reviewed rules and test all affected paths
+      - name: Ensure exact reviewed rules and test upgrade exception plus all affected paths
         run: |
           set -euo pipefail
           git show b2174ace27ce1f93f7b080d89333cb4c65910a5f:firestore.rules | cmp - firestore.rules
