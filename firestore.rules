@@ -53,7 +53,7 @@ service cloud.firestore {
     allow get: if owner();
     allow list: if owner() && request.query.limit <= 50;
     allow create: if owner() && request.resource.data.keys().hasOnly(['projectId','url','size','sha256','status','createdAt','releaseId','assetId'])
-      && request.resource.data.projectId in ['exmore','altabloh','sona3']
+      && request.resource.data.projectId in ['exmore','altabloh','sona3','hatchtracker']
       && request.resource.data.sha256.matches('[a-f0-9]{64}')
       && id == request.resource.data.projectId + '_' + request.resource.data.sha256
       && request.resource.data.url is string && request.resource.data.url.size() <= 400
@@ -67,7 +67,8 @@ service cloud.firestore {
     let d = request.resource.data;
     return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
       && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
-      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3']
+      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3','hatchtracker']
+      && (d.projectId != 'hatchtracker' || (d.platform == 'android' && d.channel == 'pilot' && d.mode == 'optional' && d.minimumVersion == 0))
       && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
       && d.state == state && d.revision is int && d.revision > 0
       && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
@@ -331,14 +332,15 @@ service cloud.firestore {
   }
 
   match /pilotConfigs/{id} {
-   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android'];
+   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android','hatchtracker_android'];
    allow list: if owner();
-   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android']
+   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android','hatchtracker_android']
     && request.resource.data.keys().hasOnly(['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'])
     && request.resource.data.schemaVersion == 1
     && id == request.resource.data.projectId + '_' + request.resource.data.platform
     && request.resource.data.revision is int && request.resource.data.revision > 0
     && request.resource.data.expiresAt is int && request.resource.data.expiresAt > request.time.toMillis() && request.resource.data.expiresAt <= request.time.toMillis() + 86400000
+    && (id != 'hatchtracker_android' || request.resource.data.flags.size() == 0)
     && request.resource.data.maintenance is bool && request.resource.data.flags is map && request.resource.data.flags.size() <= 50
     && (!exists(/databases/$(database)/documents/pilotConfigs/$(id)) || request.resource.data.revision > resource.data.revision);
    allow delete: if false;

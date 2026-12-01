@@ -28,6 +28,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
+    if(projectId==='hatchtracker' && (channel!=='pilot'||platform!=='android'||policy.mode!=='optional'||policy.minimumVersion!==0||input.legacy===true))throw Error('HatchTracker pilot only; no production or legacy writes');
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
     let candidate;
     if (platform === 'android') {

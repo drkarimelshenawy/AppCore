@@ -1,0 +1,18 @@
+name: HatchTracker isolated contract checks
+on:
+  push:
+    branches: [feat/hatchtracker-essential-pilot]
+  pull_request:
+    branches: [feat/appcore-simple]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/hatchtracker-pilot.test.mjs
+      - run: node --check dashboard/central-release.mjs && node --check scripts/releases/verify-request.mjs
