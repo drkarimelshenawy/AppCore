@@ -1,10 +1,11 @@
 "use strict";
 const modules={releases:"إدارة الإصدارات",notifications:"الإشعارات",analytics:"الإحصائيات",crashes:"مراقبة الأعطال",remote:"التحكم عن بُعد",alerts:"تنبيهات الإدارة",web:"مراقبة الموقع",content:"إدارة المحتوى",database:"قواعد البيانات العامة"};
 const common=["releases","notifications","analytics","crashes","remote","alerts"];
-const profiles={exmore:common,"3al-tabloh":[...common,"web","content","database"]};
+const exmoreModules=['releases','notifications','remote','content'];
+const profiles={exmore:exmoreModules,"3al-tabloh":[...common,"web","content","database"]};
 const nav=document.querySelector("#nav"),main=document.querySelector("#main");
 let apps=[],connected=false,active="overview";
-function selected(a){return Array.isArray(a.modules)?a.modules.filter(m=>Object.hasOwn(modules,m)):profiles[a.id]||[];}
+function selected(a){const v=Array.isArray(a.modules)?a.modules.filter(m=>Object.hasOwn(modules,m)):profiles[a.id]||[];return a.id==='exmore'?v.filter(m=>exmoreModules.includes(m)):v;}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function card(title,detail){const n=el('section',undefined,'card');n.append(el('h2',title),el('p',detail));return n;}
 const pages=[
@@ -86,14 +87,14 @@ function supported(a){return a&&['exmore','3al-tabloh'].includes(a.id)}
 function permitted(a,k){return a&&selected(a).includes(k)}
 function useAppPicker(key,eligible=()=>true){const list=apps.filter(eligible);if(!list.length){main.append(empty('لا توجد تطبيقات متاحة لهذا القسم. سجل الدخول أو راجع الخدمات المخصصة.'));return null}const a=list.find(x=>x.id===scopeApp)||list[0];scopeApp=a.id;const t=el('div',undefined,'toolbar'),l=el('label','التطبيق المحدد'),s=el('select');s.setAttribute('aria-label','التطبيق المحدد');for(const x of list){const o=el('option',x.name||x.id);o.value=x.id;s.append(o)}s.value=a.id;s.onchange=()=>{scopeApp=s.value;show(key)};l.append(s);t.append(appAvatar(a),l);main.append(t);return a}
 function gatewayPanel(a){const p=card('Cloudflare Gateway','اختبار قراءة سجل التطبيق بحساب الإدارة، لا يثبت اتصال أجهزة المستخدمين.');const r=el('p','لم يتم الاختبار');r.setAttribute('role','status');const b=action('اختبار الاتصال',async()=>{b.disabled=true;r.textContent='جارٍ فحص اتصال الإدارة...';try{const result=await checkAppLink(a.id,true);if(result?.phase==='ok')r.textContent='نجحت القراءة عبر Cloudflare وFirestore';else if(result?.phase==='error')r.textContent='تعذر الاتصال: '+result.message;else r.textContent='لم يُؤكد الفحص في الجلسة الحالية'}finally{b.disabled=false}});p.append(b,r);return p}
-function modulePanel(a){const form=el('form',undefined,'card'),list=el('div',undefined,'module-grid'),inputs=[];form.append(el('h2','الخدمات المخصصة'),el('p','تغيير الوحدات يحدد وظائف الإدارة؛ لا يعني اكتمال تكاملها.'));for(const [m,label] of Object.entries(modules)){const row=el('label',undefined,'module-option'),i=el('input');i.type='checkbox';i.checked=selected(a).includes(m);inputs.push([m,i]);row.append(i,el('span',label));list.append(row)}const save=el('button','حفظ إعدادات الخدمات','primary'),status=el('p','');save.type='submit';status.setAttribute('role','status');form.append(list,save,status);form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await window.appcoreSaveModules(a.id,inputs.filter(x=>x[1].checked).map(x=>x[0]));status.textContent='تم الحفظ'}catch(e){status.textContent='تعذر الحفظ: '+(e.code||e.message)}finally{save.disabled=false}};return form}
+function modulePanel(a){const form=el('form',undefined,'card'),list=el('div',undefined,'module-grid'),inputs=[];form.append(el('h2','الخدمات المخصصة'),el('p','تغيير الوحدات يحدد وظائف الإدارة؛ لا يعني اكتمال تكاملها.'));for(const [m,label] of Object.entries(modules)){if(a.id==='exmore'&&!exmoreModules.includes(m))continue;const row=el('label',undefined,'module-option'),i=el('input');i.type='checkbox';i.checked=selected(a).includes(m);inputs.push([m,i]);row.append(i,el('span',label));list.append(row)}const save=el('button','حفظ إعدادات الخدمات','primary'),status=el('p','');save.type='submit';status.setAttribute('role','status');form.append(list,save,status);form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await window.appcoreSaveModules(a.id,inputs.filter(x=>x[1].checked).map(x=>x[0]));status.textContent='تم الحفظ'}catch(e){status.textContent='تعذر الحفظ: '+(e.code||e.message)}finally{save.disabled=false}};return form}
 function createAppPanel(){const form=el('form',undefined,'card'),id=el('input'),name=el('input'),save=el('button','إضافة تطبيق','primary'),status=el('p','');form.append(el('h2','إضافة تطبيق'),el('p','تسجيل تطبيق جديد في قاعدة الإدارة.'));id.pattern='[a-z0-9][a-z0-9-]{1,49}';id.placeholder='app-id';id.required=true;name.required=true;name.maxLength=100;for(const [title,i] of [['معرف التطبيق',id],['اسم التطبيق',name]]){const l=el('label',title);l.append(i);form.append(l)}status.setAttribute('role','status');form.append(save,status);form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await window.appcoreCreateApp(id.value,name.value);status.textContent='تم طلب الإضافة'}catch(e){status.textContent='تعذر الإضافة: '+(e.code||e.message)}finally{save.disabled=false}};return form}
 function healthSummary(){const p=card('صحة الخدمات','آخر فحص محفوظ — لا يمثل نسبة التوافر التاريخية.'),out=el('div');const b=action('تحديث الملخص',async()=>{b.disabled=true;out.textContent='جارٍ تحميل آخر فحص...';try{const rows=await window.appcoreHealthRuns('list');lastSnapshot=rows[0]||null;draw()}catch{out.textContent='تعذر تحميل سجل الفحص'}finally{b.disabled=false}});function draw(){out.replaceChildren();if(!lastSnapshot){out.append(empty('لا توجد نتيجة فحص محفوظة بعد.'));return}const r=lastSnapshot,items=Array.isArray(r.results)?r.results:[],ok=items.filter(x=>x.ok).length;out.append(badge(ok+' / '+items.length+' سليمة',ok===items.length&&items.length?'good':'warn'),el('p',r.createdAt?.toDate?.()?.toLocaleString()||'وقت الفحص غير متاح'));const max=Math.max(1,...items.map(x=>Number(x.latencyMs)||0));for(const v of items){const row=el('div',undefined,'service-row'),n=el('strong',String(v.name||'خدمة')),m=el('small',Number.isFinite(v.latencyMs)?v.latencyMs+' ms':'—'),track=el('div',undefined,'bar-track'),fill=el('div',undefined,'bar-fill');fill.style.width=Math.max(0,Math.min(100,(Number(v.latencyMs)||0)/max*100))+'%';track.append(fill);row.append(n,badge(v.ok?'OK':'FAILED',v.ok?'good':'bad'),m,track);out.append(row)}}p.append(out,b);b.disabled=!connected;draw();if(connected)void b.onclick();return p}
 function quickActions(){const p=el('section',undefined,'quick-section'),r=el('div',undefined,'quick-grid');p.append(el('h2','إجراءات سريعة'));for(const [key,label,ico] of [['updates','التحديثات','workflow'],['followup','الخدمات','pulse'],['notifications','الإشعارات','bell'],['apps','التطبيقات','layers']]){const b=action('',()=>navigate(key));b.setAttribute('aria-label',label);b.append(icon(ico),el('span',label));r.append(b)}p.append(r);return p}
 function overview(){main.append(quickActions());sectionHeading('تطبيقاتي');main.append(apps.length?grid(apps.map(applicationRow),'app-list overview-apps'):empty('سجل الدخول بحساب الإدارة لعرض التطبيقات.'));main.append(healthSummary());main.append(fold('تفاصيل الإدارة',grid([metric('التطبيقات المدارة',connected?apps.length:'—','layers','سجلات Firestore'),metric('الوحدات المخصصة',connected?apps.reduce((n,a)=>n+selected(a).length,0):'—','code','ليست عدد الخدمات العاملة'),metric('الربط المسجل',connected?apps.filter(a=>a.connected===true).length:'—','device','حالة التسجيل فقط'),metric('اتصال الإدارة',connected?'OK':'—','shield','تم التحقق من Firestore')],'grid')))}
 function applications(){heading('إدارة التطبيقات','عرض التطبيقات وهويتها وإعدادات خدماتها.','Applications');const search=el('input');search.type='search';search.placeholder='بحث بالاسم أو المعرف...';search.setAttribute('aria-label','بحث التطبيقات');const toolbar=el('div',undefined,'app-filter'),list=el('div',undefined,'app-list');toolbar.append(search);main.append(toolbar,list);function draw(){const q=search.value.toLocaleLowerCase().trim();const matches=apps.filter(a=>[a.name,a.id,a.projectId,a.applicationId].some(v=>String(v||'').toLocaleLowerCase().includes(q)));list.replaceChildren(...matches.map(applicationRow));if(!matches.length)list.append(empty('لا توجد تطبيقات مطابقة.'))}search.oninput=draw;draw();if(connected)main.append(fold('إضافة تطبيق جديد',createAppPanel()))}
 const tabs=[['summary','نظرة عامة'],['releases','الإصدارات'],['remote','التحكم عن بُعد'],['notifications','الإشعارات'],['devices','الأجهزة'],['analytics','التحليلات'],['content','المحتوى'],['operations','العمليات'],['audit','السجل']];
-function appTabs(a){if(a.id==='sona3')return tabs.filter(([key])=>!['releases','remote','notifications'].includes(key)||permitted(a,key));return tabs.filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&(supported(a)||a.id==='sona3'))||(k==='operations'&&supported(a))||(k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(k==='content'&&(permitted(a,'content')||permitted(a,'database')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
+function appTabs(a){if(a.id==='sona3')return tabs.filter(([key])=>!['releases','remote','notifications'].includes(key)||permitted(a,key));return tabs.filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&(supported(a)||a.id==='sona3'))||(k==='operations'&&supported(a)&&a.id!=='exmore')||(k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(k==='content'&&(permitted(a,'content')||permitted(a,'database')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
 function appSection(a,k){
  if(a.id==='sona3'){
   switch(k){
@@ -208,6 +209,23 @@ function broadcastV2Panel(a){
  readiness='idle';refresh();void load.onclick();void loadHistory();return p;
 }
 
+function exmoreIndividualPanel(){
+ const p=card('إشعار لجهاز ExMore محدد','اختر تثبيتًا من الإصدار 84 أو أحدث له اشتراك إشعارات مسجل.'),recipient=el('select'),title=el('input'),body=el('textarea'),preview=el('div'),status=el('p'),receipt=el('div');
+ let rows=[],reviewed=false,busy=false,jobId=null;
+ title.maxLength=80;body.maxLength=400;title.placeholder='عنوان الإشعار';body.placeholder='رسالة عامة دون بيانات شخصية';recipient.setAttribute('aria-label','جهاز ExMore');status.setAttribute('role','status');
+ const label=(name,node)=>{const l=el('label',name);l.append(node);return l};
+ const current=()=>rows.find(r=>r.id===recipient.value);
+ const valid=()=>!!current()&&!!title.value.trim()&&!!body.value.trim();
+ function refresh(){load.disabled=busy;recipient.disabled=title.disabled=body.disabled=busy;review.disabled=busy||!valid();send.disabled=busy||!reviewed||!valid();send.hidden=!reviewed;}
+ function reset(){reviewed=false;preview.replaceChildren();refresh()}
+ function populate(){recipient.replaceChildren();const placeholder=el('option','اختر الجهاز');placeholder.value='';recipient.append(placeholder);for(const [i,r] of rows.entries()){const option=el('option',(r.name||'جهاز '+(i+1))+' · Build '+r.versionCode+' · '+(r.lastSeen?.toDate?.()?.toLocaleString()||'—'));option.value=r.id;recipient.append(option)}reset()}
+ const load=action('تحميل أجهزة ExMore',async()=>{busy=true;refresh();try{rows=await window.appcoreExmorePushDevices();populate();status.textContent=rows.length?'اختر جهازًا من القائمة.':'لا توجد اشتراكات مؤهلة بعد.'}catch{rows=[];populate();status.textContent='تعذر تحميل الأجهزة.'}finally{busy=false;refresh()}});
+ const review=action('معاينة الإشعار',()=>{if(!valid())return;reviewed=true;preview.replaceChildren(el('p',recipient.selectedOptions[0].textContent),el('strong',title.value.trim()),el('p',body.value.trim()));refresh()});
+ const follow=action('متابعة نتيجة الطلب',async()=>{if(!jobId)return;follow.disabled=true;try{const v=await window.appcoreExmorePushStatus(jobId);status.textContent=({queued:'الطلب محفوظ ولم يؤكد الإرسال',sending:'جارٍ تنفيذ الطلب',accepted_by_fcm:'قبله FCM؛ وصول الجهاز غير مؤكد',unknown_or_failed:'الإرسال غير مؤكد؛ لا تكرر الطلب',cancelled:'أُلغي'})[v]||'حالة غير مؤكدة'}catch{status.textContent='تعذر قراءة حالة الطلب'}finally{follow.disabled=false}});
+ const send=action('تأكيد إرسال الإشعار',async()=>{if(!reviewed||!valid()||!confirm('إرسال إلى الجهاز المحدد فقط؟'))return;busy=true;refresh();let id=null;try{id=await window.appcoreExmoreInstallationPush(current().id,{title:title.value,body:body.value},true);jobId=id;reset();receipt.replaceChildren(el('small','معرف الطلب: '+id),follow);await window.appcoreDispatchOperation('webnotify',id);status.textContent='تم طلب التشغيل؛ تابع النتيجة.'}catch{status.textContent=id?'حُفظ الطلب؛ التشغيل غير مؤكد. تابع النتيجة دون إعادة الإرسال.':'تعذر إنشاء الطلب.'}finally{busy=false;refresh()}},true);
+ for(const n of [recipient,title,body])n.addEventListener('input',reset);
+ p.classList.add('notification-composer');p.append(step(1,'اختيار الجهاز',load,label('التثبيت',recipient)),step(2,'كتابة الإشعار',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',review,preview,send,status,receipt));populate();return p;
+}
 function notificationWorkspace(a){
  const root=el('section',undefined,'notification-workspace'),choices=el('div',undefined,'notification-choices notification-choices-compact'),area=el('div',undefined,'notification-tool-area');
  const options=[];
@@ -215,7 +233,8 @@ function notificationWorkspace(a){
  if(permitted(a,'notifications')){
   if(['exmore','3al-tabloh','sona3'].includes(a.id))add('broadcast','إشعار جماعي','لكل المشتركين أو إصدار محدد',()=>broadcastV2Panel(a));
   if(a.id==='sona3')add('group-test','اختبار جماعي','جهاز واحد إلى خمسة أجهزة اختبار',()=>sonaGroupTestPanel());
-  if(a.id==='sona3')add('individual','إشعار لجهاز واحد','اختر تثبيتًا مسجلًا',()=>sonaInstallationsPanel(true));
+  if(a.id==='exmore')add('individual','إشعار لجهاز واحد','اختر تثبيت ExMore مسجلًا',()=>exmoreIndividualPanel());
+  else if(a.id==='sona3')add('individual','إشعار لجهاز واحد','اختر تثبيتًا مسجلًا',()=>sonaInstallationsPanel(true));
   else if(a.id==='3al-tabloh'&&supported(a))add('individual','إشعار لجهاز Web','اختبار لاشتراك واحد',()=>webPushPanel());
   if(a.id==='sona3'||supported(a))add('test','إشعار تجريبي','أجهزة المالك أو نطاق الاختبار',()=>a.id==='sona3'?pilotPairPanel(a):operationsNotificationPanel(a));
  }
@@ -242,7 +261,7 @@ function notificationWorkspace(a){
 function integrationSection(a,k){
  const nodes=appSection(a,k),supported=['exmore','3al-tabloh','sona3'].includes(a.id);if(!supported)return nodes;
  if(k==='notifications'&&permitted(a,'notifications'))return [...nodes,broadcastV2Panel(a)];
- if(k==='devices')return [universalInstallationsPanel(a),...nodes];
+ if(k==='devices')return a.id==='exmore'?nodes:[universalInstallationsPanel(a),...nodes];
  if(k==='analytics')return [...nodes,universalInstallationsPanel(a,true)];
  return nodes;
 }
@@ -376,7 +395,7 @@ function configDraftPanel(a){
   state=await window.appcoreRemoteState(a.id,platform.value,scope.value);
   const cfg=state.config;
   toggle('maintenance','وضع الصيانة',a.id==='sona3'?'عرض تنبيه الصيانة دون تعطيل الوظائف المحلية.':'التحكم في وضع الصيانة وفق الوظائف المدعومة داخل التطبيق.',cfg.maintenance);
-  toggle('disable_bulletins','إيقاف الإعلانات الداخلية','إخفاء الإعلانات داخل التطبيق عند تفعيل هذا الخيار.',cfg.flags?.disable_bulletins);
+  if(a.id!=='exmore')toggle('disable_bulletins','إيقاف الإعلانات الداخلية','إخفاء الإعلانات داخل التطبيق عند تفعيل هذا الخيار.',cfg.flags?.disable_bulletins);
   if(a.id==='sona3')toggle('service_notice','تنبيه تأخر الخدمات','إظهار تنبيه داخل التطبيق.',cfg.flags?.service_notice);
   status.textContent=!state.allowed?'النشر العام غير معتمد لهذه المنصة؛ اختر الاختبار أو راجع التكامل.':state.expiresAt?'الإعداد المنشور ينتهي: '+new Date(state.expiresAt).toLocaleString():'لا توجد إعدادات منشورة سارية؛ القيم الافتراضية معروضة.';
   }catch(e){status.textContent='تعذر تحميل الإعدادات. حاول مجددًا. '+e.message;}finally{busy=false;lock()}}
