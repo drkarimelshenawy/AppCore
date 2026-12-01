@@ -177,7 +177,10 @@ function simpleNotifications(){heading('إرسال إشعار','اختر تطب�
   if(!a)return;
   try{
    let targets;
-   if(a.id==='exmore'||a.id==='3al-tabloh'&&k==='android'){
+   if(a.id==='exmore'&&k==='android'){
+    const [rows,aliases]=await Promise.all([window.appcoreExmorePushDevices(),window.appcoreSimpleAliases(a.id).catch(()=>({}))]);
+    targets=rows.map((r,i)=>[r.id,(aliases['registered:'+r.id]||'جهاز '+(i+1))+' · '+r.versionCode]);
+   }else if(a.id==='3al-tabloh'&&k==='android'){
     targets=[['test','أجهزة الاختبار فقط']];
    }else{
     const web=a.id==='3al-tabloh';
