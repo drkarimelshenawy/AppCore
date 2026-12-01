@@ -52,6 +52,7 @@ window.appcorePublishConfig=async()=>({revision:2});
 window.appcoreBroadcastCapabilities=async id=>Object.fromEntries((project(id)==='exmore'?['android']:['android','web']).map(k=>[k,{all:true,version:true}]));
 window.appcoreSimpleNotifications={list:async()=>read('notifications',[]),submit:async input=>{const id=crypto.randomUUID(),rows=read('notifications',[]);write('notifications',[{id,projectId:project(input.app),platform:input.platform,target:input.target||input.audience,phase:'dispatched',providerStatus:'accepted_by_fcm'},...rows]);return id},run:async()=>{},cancel:async id=>write('notifications',read('notifications',[]).map(r=>r.id===id?{...r,providerStatus:'cancelled'}:r))};
 window.appcoreSimpleMaintenance={list:async()=>read('maintenance',[]),submit:async operation=>{const id=crypto.randomUUID();write('maintenance',[{id,operation,phase:'completed',conclusion:'success'},...read('maintenance',[])]);return id},refresh:async()=>{},cancel:async()=>{},run:async()=>{},abandon:async()=>{}};
+window.appcoreExmorePushDevices=async()=>[{id:'demo-android',platform:'android',versionCode:84,lastSeen:stamp}];
 window.appcoreRegisteredDevices=async id=>({active24h:1,sampled:1,rows:[{id:'demo-android',platform:'android',versionCode:sample[project(id)]?.versionCode,lastSeen:stamp}]});
 window.appcoreSonaInstallations=async()=>[{id:'demo-sona-android',platform:'android',versionCode:62007,lastSeen:stamp},{id:'demo-sona-web',platform:'web',versionCode:62007,lastSeen:stamp}];
 window.appcoreWebPush=async()=>[{id:'demo-web',updatedAt:stamp}];
