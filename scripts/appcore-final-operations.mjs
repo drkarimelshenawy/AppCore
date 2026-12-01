@@ -46,13 +46,13 @@ export function createFinalOperations({token,fetchImpl=globalThis.fetch,clock=()
   const created=Date.parse(f?.createdAt?.timestampValue),name=root+'/webPushJobs/'+id;
   if(job.name!==name||!job.updateTime||f?.appId?.stringValue!==appId||!['exmore','hatchtracker'].includes(appId)||f.status?.stringValue!=='queued'||
     !/^[A-Za-z0-9_-]{1,128}$/.test(uid??'')||!title?.trim()||title.length>80||!body?.trim()||body.length>400||
-    !Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error('Invalid Android installation request');
+    !Number.isFinite(created)||created>clock()||clock()-created>900000)throw Error(appId==='exmore'?'Invalid ExMore request':'Invalid HatchTracker request');
   const app=await req(base+'/apps/'+appId);
   if(app.name!==root+'/apps/'+appId||!app.fields?.modules?.arrayValue?.values?.some(v=>v.stringValue==='notifications'))throw Error('Notifications disabled');
   const regPath='/registeredDevices/'+appId+'/items/'+uid,subPath='/'+appId+'PushSubscriptions/'+uid;
   const reg=await req(base+regPath),sub=await req(base+subPath),target=sub.fields?.token?.stringValue;
   if(reg.name!==root+regPath||reg.fields?.platform?.stringValue!=='android'||Number(reg.fields?.versionCode?.integerValue)<(appId==='exmore'?84:1)||
-    !/^[0-9]+$/.test(reg.fields?.versionCode?.integerValue??'')||sub.name!==root+subPath||typeof target!=='string'||target.length<20||target.length>4096)throw Error('Android subscription unavailable');
+    !/^[0-9]+$/.test(reg.fields?.versionCode?.integerValue??'')||sub.name!==root+subPath||typeof target!=='string'||target.length<20||target.length>4096)throw Error(appId==='exmore'?'ExMore subscription unavailable':'HatchTracker subscription unavailable');
   if(appId==='hatchtracker'&&(sub.fields?.platform?.stringValue!=='android'||sub.fields?.versionCode?.integerValue!==reg.fields?.versionCode?.integerValue))throw Error('HatchTracker subscription build changed');
   await commit([patch(name,{status:s('sending')},{updateTime:job.updateTime})]);
   try{
