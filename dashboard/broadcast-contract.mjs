@@ -1,5 +1,5 @@
 // General notifications only. No arbitrary topic names or sensitive payloads.
-const supported={exmore:['android'],altabloh:['android','web'],sona3:['android','web']};
+const supported={exmore:['android'],altabloh:['android','web'],sona3:['android','web'],hatchtracker:['android']};
 export function broadcastPlatforms(project,platform){
  const all=supported[project];if(!all||platform!=='all'&&!all.includes(platform))throw Error('Unsupported broadcast scope');
  return platform==='all'?[...all]:[platform];

@@ -14,5 +14,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/hatchtracker-pilot.test.mjs
-      - run: node --check dashboard/central-release.mjs && node --check scripts/releases/verify-request.mjs
+      - run: node --test tests/hatchtracker-pilot.test.mjs tests/hatchtracker-notifications.test.mjs
+      - run: node --check dashboard/central-release.mjs && node --check scripts/releases/verify-request.mjs && node --check scripts/appcore-final-operations.mjs && node --check scripts/broadcast-v2.mjs
