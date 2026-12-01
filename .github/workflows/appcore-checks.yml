@@ -28,7 +28,7 @@ jobs:
       - run: node --test tests/final-operations.test.mjs tests/operations.test.mjs tests/broadcast-v2.test.mjs
       - run: node --check dashboard/release-manager.mjs
       - run: node --check dashboard/central-release.mjs
-      - run: node --test server/registered-accounts.test.js tests/registered-accounts-ui.test.mjs tests/release-distribution-ui.test.mjs tests/altabloh-github-discovery.test.mjs tests/registered-accounts-client.test.mjs
+      - run: node --test server/registered-accounts.test.js tests/registered-accounts-ui.test.mjs tests/release-distribution-ui.test.mjs tests/altabloh-github-discovery.test.mjs tests/registered-accounts-client.test.mjs tests/account-cutover-guard.test.mjs
       - run: node -e 'JSON.parse(require("fs").readFileSync("firestore.indexes.json"))'
       - uses: actions/setup-java@v4
         with:
@@ -36,4 +36,4 @@ jobs:
           java-version: '21'
       - run: npm install --no-save --package-lock=false firebase@11.10.0 @firebase/rules-unit-testing@4 firebase-tools@14
       - run: npm install --prefix functions --no-package-lock
-      - run: npx firebase emulators:exec --only firestore,functions --project demo-appcore "node --test tests/firestore.test.cjs tests/integration.test.cjs tests/registered-accounts.test.cjs tests/hatchtracker-live-pilot-rules.test.cjs"
+      - run: npx firebase emulators:exec --only firestore,functions --project demo-appcore "node --test --test-concurrency=1 tests/firestore.test.cjs tests/integration.test.cjs tests/registered-accounts.test.cjs tests/hatchtracker-live-pilot-rules.test.cjs"
