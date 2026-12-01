@@ -42,6 +42,7 @@ window.appcoreOperationalQueue=async(id,op,input)=>{window.__calls.push(['queue'
 window.appcoreCall=async(name)=>name==='getAnalyticsSummary'?{status:'available',rows:[{id:'2026-11-27',activeUsers:3,sessions:4,eventCount:8}],web:{status:'no-data',rows:[]}}:{items:[],entries:[],alerts:[],issues:[]};
 window.appcoreExternalStatus=async()=>({github:{status:'not-configured'},sentry:{status:'not-configured'}});
 window.appcoreDispatchOperation=async(op)=>{window.__calls.push(['dispatch',op]);return 'a'.repeat(40)};
+window.appcoreExmorePushDevices=async()=>[];
 window.appcoreRegisteredDevices=async()=>({active24h:1,sampled:1,rows:[]});
 window.appcoreSimpleRelease=async()=>null;
 window.appcoreSimpleOverview=async()=>null;
