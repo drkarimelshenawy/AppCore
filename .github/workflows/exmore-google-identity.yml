@@ -1,0 +1,69 @@
+name: ExMore verified Google signing identity
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/exmore-google-identity.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: exmore-google-signing-identity
+  cancel-in-progress: false
+jobs:
+  identity:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && contains(github.event.head_commit.message, '[approved-exmore-original-signing-identity]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify exact Android identity and add only missing original public certificate hashes
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const appId='1:316863421809:android:65ce4eb0f7ea7bd34f2ad0';
+          const root='https://firebase.googleapis.com/v1beta1/projects/appcore-2026/androidApps/'+appId;
+          const expected={SHA_1:'b22507fbf2898f42b6cde38e186163bcdd0acd05',SHA_256:'aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9'};
+          const normalize=x=>String(x??'').replaceAll(':','').toLowerCase();
+          async function req(path,method='GET',body){
+            const r=await fetch(root+path,{method,headers:{Authorization:'Bearer '+process.env.GOOGLE_ACCESS_TOKEN,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(20000)});
+            if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(method+' '+path+' HTTP '+r.status+' '+(error.error?.status||''));}
+            return r.json();
+          }
+          const app=await req('');
+          if(app.appId!==appId||app.packageName!=='com.exmore.app'||app.projectId!=='appcore-2026')throw Error('Unexpected Android app identity; no change');
+          const read=async()=> (await req('/sha')).certificates||[];
+          const prior=await read();
+          const contains=(rows,type,hash)=>rows.some(x=>x.certType===type&&normalize(x.shaHash)===hash);
+          for(const [type,hash] of Object.entries(expected)){
+            if(contains(prior,type,hash)){console.log(type+' original certificate already present');continue;}
+            await req('/sha','POST',{certType:type,shaHash:hash});
+            console.log(type+' original public certificate added');
+          }
+          const after=await read();
+          if(!Object.entries(expected).every(([type,hash])=>contains(after,type,hash)))throw Error('Original certificate registration not verified');
+          if(!prior.every(x=>contains(after,x.certType,normalize(x.shaHash))))throw Error('Prior certificate registry changed unexpectedly');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Original SHA-1 and SHA-256 verified on the exact ExMore Firebase Android app. Previous fingerprints preserved.\n');
+          const config=await req('/config');
+          const decoded=JSON.parse(Buffer.from(config.configFileContents,'base64').toString('utf8'));
+          const client=decoded.client.find(x=>x.client_info?.mobilesdk_app_id===appId&&x.client_info?.android_client_info?.package_name==='com.exmore.app');
+          if(!client)throw Error('No matching app in live SDK config');
+          const androidMatch=client.oauth_client?.some(x=>x.client_type===1&&x.android_info?.package_name==='com.exmore.app'&&normalize(x.android_info?.certificate_hash)===expected.SHA_1)===true;
+          const webMatch=client.oauth_client?.some(x=>x.client_type===3&&x.client_id?.endsWith('.apps.googleusercontent.com'))===true;
+          console.log(JSON.stringify({originalCertificateRegistered:true,androidOAuthMatches:androidMatch,webClientConfigured:webMatch}));
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'OAuth Android client matches original certificate: '+androidMatch+'; web client configured: '+webMatch+'. Live sign-in remains untested.\n');
+          if(!androidMatch||!webMatch)throw Error('OAuth client configuration not yet confirmed');
+          JS
