@@ -35,7 +35,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
   const app=await request(fsBase+'/apps/'+legacy),modules=app.fields?.modules?.arrayValue?.values;
   if(app.name!==root+'/apps/'+legacy||!modules?.some(m=>m.stringValue==='notifications'))throw Error('Notifications disabled');
   // Owner-approved broadcasts do not require prior acceptance evidence. Do not modify the evidence registry.
-  const wantsWeb=v.platform==='web'||v.platform==='all'&&v.project!=='exmore',wantsAndroid=v.platform!=='web';
+  const wantsWeb=v.scope.capabilities.includes(v.project+'_web'),wantsAndroid=v.scope.capabilities.includes(v.project+'_android');
   let ids=[];const registry='universalInstallations/'+v.project+'_web/items/';
   if(wantsWeb){
    const rows=await request(fsBase+'/universalInstallations/'+v.project+'_web:runQuery','POST',{structuredQuery:{from:[{collectionId:'items'}],where:{fieldFilter:{field:{fieldPath:'broadcastConsent'},op:'EQUAL',value:{booleanValue:true}}},limit:WEB_BROADCAST_LIMIT+1}});
@@ -51,7 +51,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const message=v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
    const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };
