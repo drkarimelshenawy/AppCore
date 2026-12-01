@@ -8,3 +8,6 @@ UI follow-up: release distribution labels are user-facing, internal production/p
 
 ## Reconciliation with official source
 Reconciled on top of command-center d24b3e9 while preserving the working branch commit history. Official production-only HatchTracker release contract, current header, app workspace, notification paths and other operations preserved. The current HatchTracker client (9e6a9055) still writes directly to Firestore. Migrate it to the authenticated gateway plus App Check and atomic deletion batch before deploying these account rules. Do not deploy the new rules against that client. No live identity, secrets, approvals, account records or changed release policy were provisioned. Final distribution is the UI default where already supported, not an automatic publication.
+
+## Official baseline preservation
+Official baseline 16892db5c4564aadcb4c4e77d58166b5fd2e4c91 incorporated: signing requests/workflows, HatchTracker release/promotion and AlTabloh release discovery retained. Existing consolidated CI includes new registry, UI, discovery and HatchTracker regression tests. No workflow was dispatched. Production rules migration remains blocked until current clients are migrated and privacy/security review passes.

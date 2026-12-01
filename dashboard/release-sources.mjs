@@ -6,6 +6,28 @@ export const releaseSources = Object.freeze({
 });
 
 export async function discoverReleases(project, fetcher = fetch) {
+  if(project!=='altabloh')return discoverSourceReleases(project,fetcher);
+  let direct=[],error;
+  try{direct=await discoverSourceReleases(project,fetcher)}catch(e){error=e}
+  let central=[];
+  try{
+    const r=await fetcher('https://api.github.com/repos/drkarimelshenawy/AppCore/releases?per_page=100',{redirect:'error',signal:AbortSignal.timeout(10000),headers:{Accept:'application/vnd.github+json'}});
+    if(!r.ok)throw Error('GitHub distribution HTTP '+r.status);
+    const rows=await r.json();if(!Array.isArray(rows))throw Error('Invalid distribution list');
+    central=rows.flatMap(row=>{
+      const match=/^appcore-altabloh-([a-f0-9]{64})$/.exec(row.tag_name||'');
+      if(!match||row.draft||row.prerelease||!Number.isSafeInteger(row.id)||row.id<1||!Array.isArray(row.assets)||row.assets.length!==1)return [];
+      const a=row.assets[0],url='https://github.com/drkarimelshenawy/AppCore/releases/download/'+row.tag_name+'/signed.apk';
+      if(a.name!=='signed.apk'||a.state!=='uploaded'||a.browser_download_url!==url||a.digest!=='sha256:'+match[1]||!Number.isSafeInteger(a.id)||a.id<1||!Number.isSafeInteger(a.size)||a.size<1||a.size>90*1024*1024)return [];
+      const label=typeof row.name==='string'&&/^3al-Tabloh [0-9.]+ \([0-9]+\)$/.test(row.name)?row.name:'3al-Tabloh — '+match[1].slice(0,12);
+      return [{url,name:label,tag:row.tag_name,digest:a.digest,size:a.size,releaseId:row.id,assetId:a.id}];
+    });
+  }catch(e){if(!direct.length)throw e;}
+  if(!central.length&&!direct.length&&error&&error.message!=='GitHub HTTP 404')throw error;
+  return [...central,...direct];
+}
+
+async function discoverSourceReleases(project, fetcher = fetch) {
   const source = releaseSources[project];
   if (!source) throw Error('Unsupported project');
   const response = await fetcher('https://api.github.com/repos/drkarimelshenawy/' + source.repo + '/releases?per_page=20', {
