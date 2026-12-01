@@ -1,0 +1,79 @@
+name: ExMore live read-only readiness
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/exmore-live-readiness.yml']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  proof:
+    if: github.repository == 'drkarimelshenawy/AppCore' && contains(github.event.head_commit.message, '[exmore-read-only-proof]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/final-operations.test.mjs tests/broadcast-v2.test.mjs tests/simple-apk-trust.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'build-tools;35.0.0'
+      - name: Discover and independently verify published signed ExMore release
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {discoverReleases} from './dashboard/release-sources.mjs';
+          import {execFileSync} from 'node:child_process';
+          import {inspectApk} from './scripts/releases/inspect-apk.mjs';
+          import assert from 'node:assert/strict';
+          const expected={url:'https://github.com/drkarimelshenawy/todo-shift-android/releases/download/v4.4.5-vc84/ExMore-4.4.5-vc84-signed.apk',sha256:'a05099b9e427c1edd296ccd10f798f1f3ed26add0ba66b63abd92b82d7c7eb6d',size:22028333,versionCode:84,versionName:'4.4.5'};
+          const rows=await discoverReleases('exmore');
+          const asset=rows.find(x=>x.url===expected.url);
+          assert.ok(asset,'Release Manager must discover the exact release');
+          assert.equal(asset.digest,'sha256:'+expected.sha256);assert.equal(asset.size,expected.size);
+          const path=process.env.RUNNER_TEMP+'/verified-exmore.apk';
+          execFileSync('curl',['--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https','--max-redirs','5','--max-time','120','--max-filesize',String(expected.size),'-o',path,expected.url],{timeout:130000});
+          const sdk=process.env.ANDROID_HOME+'/build-tools/35.0.0/';
+          const r=inspectApk(path,{aapt:sdk+'aapt',apksigner:sdk+'apksigner',expectedPackage:'com.exmore.app',approvedSigner:'aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9'});
+          for(const key of ['sha256','size','versionCode','versionName'])assert.equal(r[key],expected[key]);
+          console.log('PASS: public discovery, downloaded APK SHA-256, package, version and original signature');
+          JS
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Validate exact topic payloads without sending notifications
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          node --input-type=module <<'JS'
+          import {providerTarget} from './dashboard/broadcast-contract.mjs';
+          import assert from 'node:assert/strict';
+          for(const [audience,code] of [['all',0],['version',84],['version',85]]){
+            const message={...providerTarget('exmore','android',audience,code),data:{projectId:'exmore',appcoreNotificationId:'00000000-0000-4000-8000-000000000001',title:'Validation only',body:'No notification is sent',...(audience==='version'?{targetVersion:String(code)}:{})},android:{ttl:'300s',priority:'HIGH'}};
+            const r=await fetch('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send',{method:'POST',headers:{Authorization:'Bearer '+process.env.GOOGLE_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({validate_only:true,message}),redirect:'error',signal:AbortSignal.timeout(20000)});
+            console.log('FCM validate_only '+audience+' '+code+': HTTP '+r.status);await r.body?.cancel();assert.ok(r.ok);
+          }
+          JS
+      - name: Read public AppCore config without writing any policy
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const url='https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/exmore/android/config';
+          const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
+          assert.ok(r.ok);const config=await r.json();
+          assert.equal(config.projectId,'exmore');assert.equal(config.platform,'android');assert.equal(typeof config.maintenance,'boolean');assert.ok(config.expiresAt>Date.now());
+          console.log('PASS: live ExMore remote config envelope; no policy written');
+          JS
