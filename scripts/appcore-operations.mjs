@@ -7,7 +7,7 @@ const project='appcore-2026';
 const root=`projects/${project}/databases/(default)/documents`;
 const fsBase=`https://firestore.googleapis.com/v1/${root}`;
 export const apps=Object.freeze({exmore:'exmore',altabloh:'3al-tabloh'});
-const analyticsApps=Object.freeze({...apps,'altabloh-web':'3al-tabloh-web','sona3-android':'sona3','sona3-web':'sona3-web'});
+const analyticsApps=Object.freeze({altabloh:apps.altabloh,'altabloh-web':'3al-tabloh-web','sona3-android':'sona3','sona3-web':'sona3-web'});
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const s=stringValue=>({stringValue}), n=x=>({integerValue:String(x)}), ts=timestampValue=>({timestampValue});
 const text=(f,k)=>f?.[k]?.stringValue;
@@ -96,7 +96,7 @@ export function createOperations({token,fetchImpl=globalThis.fetch,clock=()=>Dat
  return {send,analytics,health,recordHealth};
 }
 export function analyticsTargets(env){
- const targets=[['exmore',env.GA_EXMORE_PROPERTY,env.GA_EXMORE_STREAM],['altabloh',env.GA_ALTABLOH_PROPERTY,env.GA_ALTABLOH_STREAM]];
+ const targets=[['altabloh',env.GA_ALTABLOH_PROPERTY,env.GA_ALTABLOH_STREAM]];
  if(env.GA_ALTABLOH_WEB_PROPERTY||env.GA_ALTABLOH_WEB_STREAM)targets.push(['altabloh-web',env.GA_ALTABLOH_WEB_PROPERTY,env.GA_ALTABLOH_WEB_STREAM]);
  for(const [app,p,s] of [['sona3-android',env.GA_SONA3_ANDROID_PROPERTY,env.GA_SONA3_ANDROID_STREAM],['sona3-web',env.GA_SONA3_WEB_PROPERTY,env.GA_SONA3_WEB_STREAM]])if(p||s)targets.push([app,p,s]);
  if(targets.some(([,p,s])=>!/^\d{1,20}$/.test(p??'')||!/^\d{1,20}$/.test(s??''))||new Set(targets.map(([,p,s])=>p+':'+s)).size!==targets.length)throw Error('Configure distinct verified GA property/stream pairs');
