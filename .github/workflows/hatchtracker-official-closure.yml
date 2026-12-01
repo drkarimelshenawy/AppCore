@@ -17,6 +17,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      artifact_id: ${{ steps.official_package.outputs.artifact-id }}
+      artifact_digest: ${{ steps.official_package.outputs.artifact-digest }}
+      source_commit: ${{ steps.receipt.outputs.source_commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,6 +91,7 @@ jobs:
           python -m pip install --disable-pip-version-check openpyxl==3.1.5 pillow==11.3.0
           python scripts/verify-xlsx-samples.py
       - name: Prepare the single official package for owner signing
+        id: receipt
         shell: bash
         run: |
           set -euo pipefail
@@ -102,6 +107,7 @@ jobs:
           grep -F "package: name='com.hatchtracker.app' versionCode='1' versionName='1.0.0'" delivery/badging.txt
           if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Unexpected signed input'; exit 1; fi
           git rev-parse HEAD > delivery/COMMIT.txt
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           printf '%s\n' 'release:1.0.0:1:com.hatchtracker.app:appcore=true:accounts=true' > delivery/BUILD-CONTRACT.txt
           git archive --format=zip --prefix=HatchTracker/ HEAD > delivery/HatchTracker-source.zip
           cp scripts/sign-official-ci.sh docs/DEVICE-ACCEPTANCE.md docs/PRIVACY.md delivery/
@@ -109,6 +115,7 @@ jobs:
           (cd delivery && sha256sum HatchTracker-1.0.0-aligned-unsigned.apk HatchTracker-source.zip COMMIT.txt BUILD-CONTRACT.txt badging.txt sign-official-ci.sh > BUILD-SHA256SUMS && sha256sum -c BUILD-SHA256SUMS)
           printf '%s\n' 'Release compiled with real config; original owner signature is still required. Do not install or distribute unsigned artifact.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        id: official_package
         with:
           name: HatchTracker-1.0.0-official-unsigned
           path: delivery/
@@ -144,6 +151,19 @@ jobs:
           node --test tests/final-operations.test.mjs tests/operations.test.mjs tests/broadcast-v2.test.mjs tests/simple-apk-trust.test.mjs server/operation-dispatch.test.js server/apk-upload.test.js
           npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
           npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/firestore.test.cjs tests/registry-rules.test.cjs tests/operations-rules.test.cjs tests/final-rules.test.cjs tests/sona3-pilot-rules.test.cjs tests/registered-accounts.test.cjs tests/hatchtracker-live-pilot-rules.test.cjs tests/pilot-release.test.cjs'
+  sign:
+    needs: [android, appcore]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/hatchtracker-sign-official.yml
+    with:
+      run_id: ${{ format('{0}', github.run_id) }}
+      source_commit: ${{ needs.android.outputs.source_commit }}
+      artifact_id: ${{ needs.android.outputs.artifact_id }}
+      artifact_sha256: ${{ needs.android.outputs.artifact_digest }}
+      version_name: '1.0.0'
+      version_code: '1'
   deploy:
     needs: [android, appcore]
     runs-on: ubuntu-24.04
