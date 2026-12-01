@@ -628,6 +628,32 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly(['name','updatedAt']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 60 && request.resource.data.updatedAt == request.time;
     allow delete: if owner();
   }
+  // Google identities are separate from anonymous installation records.
+  // Explicit allowlist per app: extend only after its consent and identity integration are approved.
+  match /registeredAccounts/{appId}/items/{uid} {
+    function enabledApp(){return appId == 'hatchtracker';}
+    function selfGoogle(){
+      return enabledApp() && request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function validAccount(){
+      let d=request.resource.data;
+      return d.keys().hasAll(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
+        && d.keys().hasOnly(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
+        && d.email == request.auth.token.email && d.email.size()>0 && d.email.size()<=320
+        && d.displayName is string && d.displayName.size()<=256
+        && d.displayName == request.auth.token.get('name','')
+        && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+        && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
+    }
+    allow get: if enabledApp() && (owner() || selfGoogle());
+    allow list: if enabledApp() && owner() && request.query.limit<=50;
+    allow create: if selfGoogle() && validAccount() && request.resource.data.firstSeen==request.time;
+    allow update: if selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
+    allow delete: if enabledApp() && (owner() || selfGoogle());
+  }
   match /{document=**} { allow read, write: if false; }
  }
 }

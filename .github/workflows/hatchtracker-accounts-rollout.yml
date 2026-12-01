@@ -1,0 +1,78 @@
+name: HatchTracker approved registered accounts rollout
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/hatchtracker-accounts-rollout.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-firestore-rules-transition
+  cancel-in-progress: false
+jobs:
+  rollout:
+    if: github.repository == 'drkarimelshenawy/AppCore' && contains(github.event.head_commit.message, '[approved-hatchtracker-accounts-rollout]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - name: Verify only additive rules and test existing integrations
+        run: |
+          set -euo pipefail
+          git show 71bd488f0b9c09615b4702b406cc21b540313c24:firestore.rules > "$RUNNER_TEMP/reviewed-baseline.rules"
+          node -e 'const f=require("fs"),b=f.readFileSync(process.env.RUNNER_TEMP+"/reviewed-baseline.rules","utf8"),s=f.readFileSync("firestore.rules","utf8"),start=s.indexOf("  // Google identities are separate"),end=s.indexOf("  match /{document=**}",start);if(start<0||end<0||s.slice(0,start)+s.slice(end)!==b)throw Error("Unexpected rule changes")'
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --test tests/final-operations.test.mjs tests/operations.test.mjs tests/broadcast-v2.test.mjs
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/firestore.test.cjs tests/registry-rules.test.cjs tests/operations-rules.test.cjs tests/final-rules.test.cjs tests/sona3-pilot-rules.test.cjs tests/registered-accounts.test.cjs'
+      - name: Verify live dashboard baseline before any deployment
+        run: |
+          set -euo pipefail
+          for file in app.js auth.js index.html; do
+            git show 71bd488f0b9c09615b4702b406cc21b540313c24:dashboard/$file > "$RUNNER_TEMP/previous-$file"
+            curl --fail --retry 3 --max-time 20 -sS -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?review=${GITHUB_SHA}" -o "$RUNNER_TEMP/live-$file"
+            cmp "$RUNNER_TEMP/previous-$file" "$RUNNER_TEMP/live-$file"
+          done
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Capture deployed rules and fail closed on unexpected baseline
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules-backup"
+          node scripts/sona3-rules-transition.mjs prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hatchtracker-accounts-rules-rollback
+          path: ${{ runner.temp }}/rules-backup/
+          retention-days: 7
+      - name: Publish additive rules with guarded rollback
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/sona3-rules-transition.mjs publish
+      - name: Deploy integrated dashboard only
+        run: npx --yes firebase-tools@15.22.1 deploy --only hosting --project appcore-2026 --non-interactive
+      - name: Confirm live assets
+        run: |
+          set -euo pipefail
+          for file in app.js auth.js index.html; do
+            matched=false
+            for attempt in $(seq 1 8); do
+              if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?revision=${GITHUB_SHA}&attempt=$attempt" -o "$RUNNER_TEMP/live-$file" && cmp -s "dashboard/$file" "$RUNNER_TEMP/live-$file"; then matched=true; break; fi
+              sleep 3
+            done
+            test "$matched" = true
+          done
+          printf 'Registered Accounts dashboard and rules deployed. Signed device account registration still requires acceptance.\n' >> "$GITHUB_STEP_SUMMARY"
