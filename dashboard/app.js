@@ -129,7 +129,7 @@ function broadcastV2Panel(a){
  p.classList.add('notification-composer');
  const projectId=a.id==='3al-tabloh'?'altabloh':a.id,platform=el('select'),audience=el('select'),version=el('input'),title=el('input'),body=el('textarea'),status=el('p'),history=el('div'),preview=el('div',undefined,'notification-preview'),readinessText=el('div',undefined,'notification-readiness');
  let caps={},busy=false,reviewed=false,readiness='loading',historyBusy=false,activeJobs=new Set(),latestJob=null;
- const platforms=a.id==='exmore'?['android']:['android','web'];
+ const platforms=['exmore','hatchtracker'].includes(a.id)?['android']:['android','web'];
  const platformName=k=>({android:'Android',web:'Web',all:'كل المنصات'})[k]||k;
  for(const k of [...platforms,...(platforms.length>1?['all']:[])]){const o=el('option',platformName(k));o.value=k;platform.append(o)}
  if(platforms.length>1)platform.value='all';
@@ -232,7 +232,7 @@ function notificationWorkspace(a){
  const options=[];
  const add=(key,label,description,build)=>options.push({key,label,description,build});
  if(permitted(a,'notifications')){
-  if(['exmore','3al-tabloh','sona3'].includes(a.id))add('broadcast','إشعار جماعي','لكل المشتركين أو إصدار محدد',()=>broadcastV2Panel(a));
+  if(['exmore','3al-tabloh','sona3','hatchtracker'].includes(a.id))add('broadcast','إشعار جماعي','لكل المشتركين أو إصدار محدد',()=>broadcastV2Panel(a));
   if(a.id==='sona3')add('group-test','اختبار جماعي','جهاز واحد إلى خمسة أجهزة اختبار',()=>sonaGroupTestPanel());
   if(a.id==='exmore')add('individual','إشعار لجهاز واحد','اختر تثبيت ExMore مسجلًا',()=>exmoreIndividualPanel());
   else if(a.id==='sona3')add('individual','إشعار لجهاز واحد','اختر تثبيتًا مسجلًا',()=>sonaInstallationsPanel(true));
@@ -1024,7 +1024,7 @@ function hatchtrackerPilot(){
  const d=card('الأجهزة والإصدارات','أحدث 50 تثبيتًا مجهولًا، لا تمثل العدد الإجمالي.');d.append(el('p','العينة: '+s.devices.length));for(const x of s.devices)d.append(el('p',x.platform+' · v'+x.versionCode+' · '+(x.lastSeen?.toDate?.()?.toLocaleString()||'—')));out.append(d);
  const m=card('وضع الصيانة','تنويه لمدة ست ساعات، لا يعطل البيانات المحلية.');m.append(el('p',s.maintenance?.maintenance?'مفعّل في سجل الإعداد':'متوقف أو غير منشور'),action('تفعيل التنويه',()=>perform('maintenance',{active:true,revision:s.maintenance?.revision||0},'نشر تنويه صيانة تجريبي؟')),action('إيقاف التنويه',()=>perform('maintenance',{active:false,revision:s.maintenance?.revision||0},'إيقاف التنويه؟')));out.append(m);
  const n=card('الإعلانات الداخلية','إعلان داخل التطبيق التجريبي، وليس Push.');const title=el('input'),body=el('textarea');title.placeholder='العنوان';title.maxLength=100;title.value=s.bulletin?.title||'';body.placeholder='المحتوى';body.maxLength=1000;body.value=s.bulletin?.body||'';n.append(title,body,action('نشر إعلان',()=>perform('bulletin',{active:true,title:title.value,body:body.value,revision:s.bulletin?.revision||0},'نشر إعلان تجريبي؟')),action('إيقاف الإعلان',()=>perform('bulletin',{active:false,title:s.bulletin?.title||'',body:s.bulletin?.body||'',revision:s.bulletin?.revision||0},'إيقاف الإعلان؟')));out.append(n);
- const r=card('التحديث الذكي V2',s.release?'الإصدار '+s.release.versionName+(s.release.stopped?' — متوقف':' — منشور'):'لا يوجد تحديث معتمد؛ يلزم APK موقّع ومتحقق منه.');if(s.release&&!s.release.stopped)r.append(action('إيقاف التوزيع',()=>perform('stop',{revision:s.release.revision},'إيقاف توزيع التحديث؟')));out.append(r,card('الإشعارات','اشتراك الأجهزة بعد الموافقة؛ الإرسال الفردي والجماعي وحسب الإصدار يحتاج اعتماد مسار الإرسال واختبار الجهاز.'));
+ const r=card('التحديث الذكي V2',s.release?'الإصدار '+s.release.versionName+(s.release.stopped?' — متوقف':' — منشور'):'لا يوجد تحديث معتمد؛ يلزم APK موقّع ومتحقق منه.');if(s.release&&!s.release.stopped)r.append(action('إيقاف التوزيع',()=>perform('stop',{revision:s.release.revision},'إيقاف توزيع التحديث؟')));out.append(r,broadcastV2Panel({id:'hatchtracker',name:'HatchTracker'}),card('الإشعارات الفردية','مسار الإرسال الفردي يحتاج اعتمادًا منفصلًا. قبول FCM لا يثبت وصول الإشعار إلى الجهاز.'));
  }catch{status.textContent='تعذر التحقق؛ راجع الاتصال والقواعد.'}finally{load.disabled=false}}
  let busy=false;async function perform(op,input,prompt){if(busy||!confirm(prompt))return;busy=true;for(const btn of p.querySelectorAll('button'))btn.disabled=true;try{await window.appcoreHatchtrackerPilot(op,{...input,confirm:true});await refresh()}catch{status.textContent='تعذر تأكيد العملية؛ أعد تحميل الحالة.'}finally{busy=false;for(const btn of p.querySelectorAll('button'))btn.disabled=false}}
  refresh();
