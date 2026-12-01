@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: f435315c8862b5568d0dcb9850a627d76e623b90
+          ref: bfe79a443089e2a564a863885bfc3a61edf32e75
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -79,13 +79,25 @@ jobs:
           set -euo pipefail
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          test "$(git rev-parse HEAD)" = f435315c8862b5568d0dcb9850a627d76e623b90
+          test "$(git rev-parse HEAD)" = bfe79a443089e2a564a863885bfc3a61edf32e75
           for asset in ka_light ka_dark hatch_logo_light hatch_logo_dark hatch_icon_light hatch_icon_dark; do
             test -s "app/src/main/res/drawable-nodpi/$asset.png"
           done
           test -s docs/PRIVACY.md
       - name: Official connected Release build, unit tests and lint
-        run: gradle --no-daemon -PhatchtrackerAppCorePilot=true -PhatchtrackerAccountsRegistry=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--no-daemon -PhatchtrackerAppCorePilot=true -PhatchtrackerAccountsRegistry=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease)
+          if ! gradle "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/hatch-gradle.log"; then
+            if grep -Eq 'Received status code 429|HTTP[^[:alnum:]]+429' "$RUNNER_TEMP/hatch-gradle.log"; then
+              echo 'Maven throttling detected; retry the same build once.'
+              sleep 30
+              gradle "${args[@]}"
+            else
+              exit 1
+            fi
+          fi
       - name: Independent Excel verification
         run: |
           python -m pip install --disable-pip-version-check openpyxl==3.1.5 pillow==11.3.0
