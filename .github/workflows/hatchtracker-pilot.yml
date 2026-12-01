@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/hatchtracker-pilot.test.mjs tests/hatchtracker-notifications.test.mjs tests/hatchtracker-maintenance.test.mjs
-      - run: node --check dashboard/central-release.mjs && node --check scripts/releases/verify-request.mjs && node --check scripts/appcore-final-operations.mjs && node --check scripts/broadcast-v2.mjs && node --check dashboard/app.js && node --input-type=module --check < dashboard/auth.js
+      - run: node --check dashboard/central-release.mjs && node --check scripts/releases/verify-request.mjs && node --check scripts/appcore-final-operations.mjs && node --check scripts/broadcast-v2.mjs && node --check dashboard/release-manager.mjs && node --check dashboard/app.js && node --input-type=module --check < dashboard/auth.js

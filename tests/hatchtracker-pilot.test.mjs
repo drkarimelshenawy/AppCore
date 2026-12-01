@@ -26,12 +26,12 @@ test('HatchTracker assets require exact release origin and independent signer tr
 test('HatchTracker scope and emergency stop without APK attestation',async()=>{
  assert.throws(()=>releaseKey('hatchtracker','android','production'));
  let stored={projectId:'hatchtracker',platform:'android',channel:'pilot',state:'published',revision:3,stopped:false,sha256:'a'.repeat(64)},writes=0;
- const api=centralReleaseStore({db:{},doc:(_,collection,id)=>collection+'/'+id,getDoc:async()=>{throw Error('No APK read expected')},runTransaction:async fn=>fn({get:async()=>({exists:()=>true,data:()=>stored}),update:(ref,patch)=>{assert.equal(ref,'simpleReleases/hatchtracker_android_pilot');stored={...stored,...patch};writes++}}),serverTimestamp:()=>123,assertOwner:()=>()=>{},publicOrigin:()=>false});
+ const api=centralReleaseStore({db:{},doc:(_,collection,id)=>collection+'/'+id,getDoc:async()=>{throw Error('No APK read expected')},runTransaction:async (_db,fn)=>fn({get:async()=>({exists:()=>true,data:()=>stored}),update:(ref,patch)=>{assert.equal(ref,'simpleReleases/hatchtracker_android_pilot');stored={...stored,...patch};writes++}}),serverTimestamp:()=>123,assertOwner:()=>()=>{},publicOrigin:()=>false});
  const scope={app:'hatchtracker',platform:'android',channel:'pilot',expectedRevision:3,confirm:true};
  await assert.rejects(api('stop',{...scope,confirm:false}));
  await assert.rejects(api('stop',{...scope,expectedRevision:2}));
  const stopped=await api('stop',scope);
  assert.equal(stopped.stopped,true);assert.equal(stopped.revision,4);assert.equal(stopped.sha256,'a'.repeat(64));assert.equal(writes,1);
  await api('stop',{...scope,expectedRevision:4});assert.equal(writes,1);
- await assert.rejects(api('publish',{...scope,policy:{mode:'optional',minimumVersion:0,availableAt:123,mandatoryAt:0,stopped:false}}));
+ await assert.rejects(api('publish',{...scope,policy:{mode:'optional',minimumVersion:0,availableAt:123,mandatoryAt:0,stopped:false}}),/HatchTracker pilot only/);
 });
