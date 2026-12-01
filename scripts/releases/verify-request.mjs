@@ -67,7 +67,7 @@ async function centralGitHub(row,token){
 const decode=fields=>Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,v.stringValue??(v.integerValue!==undefined?Number(v.integerValue):v.booleanValue)]));
 const encode=object=>Object.fromEntries(Object.entries(object).map(([k,v])=>[k,typeof v==='number'?{integerValue:String(v)}:typeof v==='boolean'?{booleanValue:v}:{stringValue:String(v)}]));
 async function main(id){
- if(!/^(exmore|altabloh|sona3)_[a-f0-9]{64}$/.test(id||'')||process.env.OPERATIONS_CONFIRM!=='true'||!process.env.GOOGLE_ACCESS_TOKEN)throw Error('Invalid runner request');
+ if(!/^(exmore|altabloh|sona3|hatchtracker)_[a-f0-9]{64}$/.test(id||'')||process.env.OPERATIONS_CONFIRM!=='true'||!process.env.GOOGLE_ACCESS_TOKEN)throw Error('Invalid runner request');
  const headers={Authorization:'Bearer '+process.env.GOOGLE_ACCESS_TOKEN,'Content-Type':'application/json'};
  async function get(path,optional=false){const r=await fetch(root+path,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});if(optional&&r.status===404)return null;if(!r.ok)throw Error('Firestore HTTP '+r.status);return r.json();}
  async function write(path,value,precondition){const r=await fetch(root+path+'?'+precondition,{method:'PATCH',headers,body:JSON.stringify({fields:encode(value)}),redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Firestore write HTTP '+r.status);}

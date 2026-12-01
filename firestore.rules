@@ -53,7 +53,7 @@ service cloud.firestore {
     allow get: if owner();
     allow list: if owner() && request.query.limit <= 50;
     allow create: if owner() && request.resource.data.keys().hasOnly(['projectId','url','size','sha256','status','createdAt','releaseId','assetId'])
-      && request.resource.data.projectId in ['exmore','altabloh','sona3']
+      && request.resource.data.projectId in ['exmore','altabloh','sona3','hatchtracker']
       && request.resource.data.sha256.matches('[a-f0-9]{64}')
       && id == request.resource.data.projectId + '_' + request.resource.data.sha256
       && request.resource.data.url is string && request.resource.data.url.size() <= 400
@@ -67,7 +67,8 @@ service cloud.firestore {
     let d = request.resource.data;
     return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
       && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
-      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3']
+      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3','hatchtracker']
+      && (d.projectId != 'hatchtracker' || (d.platform == 'android' && d.channel == 'pilot' && d.mode == 'optional' && d.minimumVersion == 0 && d.availableAt == 0 && d.mandatoryAt == 0))
       && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
       && d.state == state && d.revision is int && d.revision > 0
       && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
@@ -96,9 +97,14 @@ service cloud.firestore {
       );
   }
   match /simpleReleases/{id} {
-    allow get: if owner() || (resource.data.state == 'published' && resource.data.channel == 'production');
+    allow get: if owner() || (resource.data.state == 'published' && (resource.data.channel == 'production' || (id=='hatchtracker_android_pilot' && resource.data.projectId=='hatchtracker' && resource.data.channel=='pilot')));
     allow list: if owner();
     allow create: if owner() && simpleReleaseShape(id,'published') && request.resource.data.revision == 1;
+    allow update: if owner() && id == 'hatchtracker_android_pilot' && resource.data.state == 'published'
+      && resource.data.projectId == 'hatchtracker' && resource.data.platform == 'android' && resource.data.channel == 'pilot'
+      && resource.data.stopped == false && request.resource.data.stopped == true
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt'])
+      && request.resource.data.revision == resource.data.revision + 1 && request.resource.data.updatedAt == request.time;
     allow update: if owner() && simpleReleaseShape(id,'published')
       && request.resource.data.revision == resource.data.revision + 1
       && request.resource.data.versionCode >= resource.data.versionCode
@@ -111,8 +117,8 @@ service cloud.firestore {
       && request.resource.data.revision == resource.data.revision + 1;
   }
   match /simpleDeviceAliases/{project}/items/{id} {
-    allow read: if owner() && project in ['exmore','altabloh','sona3'];
-    allow create,update: if owner() && project in ['exmore','altabloh','sona3']
+    allow read: if owner() && project in ['exmore','altabloh','sona3','hatchtracker'];
+    allow create,update: if owner() && project in ['exmore','altabloh','sona3','hatchtracker']
       && id.matches('(registered|installation|subscription|paired|administrative):[A-Za-z0-9_-]{1,128}')
       && request.resource.data.keys().hasOnly(['name','updatedAt'])
       && request.resource.data.name is string && request.resource.data.name.size() > 0
@@ -129,13 +135,13 @@ service cloud.firestore {
     return (d.platform == 'android' && broadcastAllowed(d.projectId,'android',d.audience))
       || (d.platform == 'web' && d.projectId in ['altabloh','sona3'] && broadcastAllowed(d.projectId,'web',d.audience))
       || (d.platform == 'all' && broadcastAllowed(d.projectId,'android',d.audience)
-          && (d.projectId == 'exmore' || broadcastAllowed(d.projectId,'web',d.audience)));
+          && (d.projectId in ['exmore','hatchtracker'] || broadcastAllowed(d.projectId,'web',d.audience)));
   }
   match /simpleBroadcastJobs/{id} {
     function valid() {
       let d = request.resource.data;
       return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt'])
-        && d.projectId in ['exmore','altabloh','sona3'] && d.audience in ['all','version']
+        && d.projectId in ['exmore','altabloh','sona3','hatchtracker'] && d.audience in ['all','version']
         && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience == 'version' && d.versionCode > 0 && d.versionCode <= 2100000000))
         && d.title is string && d.title.size() > 0 && d.title.size() <= 80
         && d.body is string && d.body.size() > 0 && d.body.size() <= 400
@@ -160,6 +166,10 @@ service cloud.firestore {
         || (d.jobCollection == 'webPushJobs' && (
           (d.projectId == 'altabloh' && d.platform == 'web'
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.uid == d.target)
+          || (d.projectId == 'hatchtracker' && d.platform=='android'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.appId=='hatchtracker'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation==d.target
+            && exists(/databases/$(database)/documents/hatchtrackerPushSubscriptions/$(d.target)))
           || (d.projectId == 'sona3' && d.platform in ['android','web']
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation == d.target
             && get(/databases/$(database)/documents/sona3Installations/$(d.target)).data.platform == d.platform)
@@ -251,7 +261,7 @@ service cloud.firestore {
    allow read: if owner();
    allow create, update: if owner()
     && request.resource.data.keys().hasOnly(['appId','platform','revision','config','updatedAt'])
-    && request.resource.data.appId is string
+    && request.resource.data.appId is string && request.resource.data.appId != 'hatchtracker'
     && request.resource.data.platform in ['android','web']
     && id == request.resource.data.appId + '_' + request.resource.data.platform
     && request.resource.data.revision is int
@@ -269,6 +279,7 @@ service cloud.firestore {
     && request.resource.data.revision is int
     && request.resource.data.revision > 0
     && request.resource.data.config is map
+    && (request.resource.data.appId != 'hatchtracker' || (request.resource.data.platform == 'android' && request.resource.data.config.flags.size() == 0 && request.resource.data.config.minimumVersion == 0 && request.resource.data.config.message == ''))
     && exists(/databases/$(database)/documents/apps/$(request.resource.data.appId));
   }
   match /analyticsDaily/{appId}/days/{day} { allow read: if owner(); }
@@ -331,14 +342,15 @@ service cloud.firestore {
   }
 
   match /pilotConfigs/{id} {
-   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android'];
+   allow get: if id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android','hatchtracker_android'];
    allow list: if owner();
-   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android']
+   allow create, update: if owner() && id in ['exmore_android','altabloh_android','altabloh_web','sona3_web','sona3_android','hatchtracker_android']
     && request.resource.data.keys().hasOnly(['schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'])
     && request.resource.data.schemaVersion == 1
     && id == request.resource.data.projectId + '_' + request.resource.data.platform
     && request.resource.data.revision is int && request.resource.data.revision > 0
     && request.resource.data.expiresAt is int && request.resource.data.expiresAt > request.time.toMillis() && request.resource.data.expiresAt <= request.time.toMillis() + 86400000
+    && (id != 'hatchtracker_android' || request.resource.data.flags.size() == 0)
     && request.resource.data.maintenance is bool && request.resource.data.flags is map && request.resource.data.flags.size() <= 50
     && (!exists(/databases/$(database)/documents/pilotConfigs/$(id)) || request.resource.data.revision > resource.data.revision);
    allow delete: if false;
@@ -434,11 +446,11 @@ service cloud.firestore {
   }
 
   match /pilotBulletins/{appId} {
-    allow get: if appId in ['exmore','3al-tabloh','sona3'];
+    allow get: if appId in ['exmore','3al-tabloh','sona3','hatchtracker'];
     allow list: if owner();
 
     allow create, update: if owner()
-      && appId in ['exmore','3al-tabloh','sona3']
+      && appId in ['exmore','3al-tabloh','sona3','hatchtracker']
       && request.resource.data.keys().hasAll([
         'appId','title','body','active','revision','updatedAt'
       ])
@@ -573,9 +585,35 @@ service cloud.firestore {
      && request.resource.data.status == 'cancelled';
    allow delete: if false;
   }
+  // Google identities are separate from anonymous installation records.
+  // Explicit allowlist per app: extend only after its consent and identity integration are approved.
+  match /registeredAccounts/{appId}/items/{uid} {
+    function enabledApp(){return appId == 'hatchtracker';}
+    function selfGoogle(){
+      return enabledApp() && request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function validAccount(){
+      let d=request.resource.data;
+      return d.keys().hasAll(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
+        && d.keys().hasOnly(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
+        && d.email == request.auth.token.email && d.email.size()>0 && d.email.size()<=320
+        && d.displayName is string && d.displayName.size()<=256
+        && d.displayName == request.auth.token.get('name','')
+        && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+        && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
+    }
+    allow get: if enabledApp() && (owner() || selfGoogle());
+    allow list: if enabledApp() && owner() && request.query.limit<=50;
+    allow create: if selfGoogle() && validAccount() && request.resource.data.firstSeen==request.time;
+    allow update: if selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
+    allow delete: if enabledApp() && (owner() || selfGoogle());
+  }
   // Anonymous, self-reported, opt-in installations. Not app attestation.
   match /registeredDevices/{appId}/items/{uid} {
-    function installation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous' && appId in ['exmore','altabloh']; }
+    function installation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous' && appId in ['exmore','altabloh','hatchtracker']; }
     function validRegistration() {
       return request.resource.data.keys().hasAll(['platform','versionCode','lastSeen'])
         && request.resource.data.keys().hasOnly(['platform','versionCode','lastSeen'])
@@ -585,8 +623,30 @@ service cloud.firestore {
     }
     allow read: if owner();
     allow create: if installation() && validRegistration();
-    allow update: if installation() && validRegistration() && request.time >= resource.data.lastSeen + duration.value(1,'h');
+    allow update: if installation() && validRegistration() && (request.time >= resource.data.lastSeen + duration.value(1,'h') || (appId=='hatchtracker' && request.resource.data.versionCode > resource.data.versionCode));
     allow delete: if owner() || installation();
+  }
+  // HatchTracker: installation registration and notification consent are independent.
+  match /hatchtrackerPushSubscriptions/{uid} {
+    function self(){return request.auth != null && request.auth.uid==uid && request.auth.token.firebase.sign_in_provider=='anonymous';}
+    function valid(){let d=request.resource.data;return d.keys().hasOnly(['platform','versionCode','token','updatedAt'])
+      && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+      && d.token is string && d.token.size()>=20 && d.token.size()<=4096 && d.updatedAt==request.time;}
+    allow read: if owner();
+    allow create: if self() && valid();
+    allow update: if self() && valid() && (request.time >= resource.data.updatedAt + duration.value(1,'m') || request.resource.data.versionCode > resource.data.versionCode);
+    allow delete: if owner() || self();
+  }
+  match /webPushJobs/{id} {
+    allow create: if owner() && id.matches('[0-9a-f-]{36}')
+      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.appId=='hatchtracker' && request.resource.data.status=='queued'
+      && request.resource.data.installation.matches('[A-Za-z0-9_-]{1,128}')
+      && request.resource.data.title is string && request.resource.data.title.size()>0 && request.resource.data.title.size()<=80
+      && request.resource.data.body is string && request.resource.data.body.size()>0 && request.resource.data.body.size()<=400
+      && request.resource.data.createdAt==request.time
+      && exists(/databases/$(database)/documents/hatchtrackerPushSubscriptions/$(request.resource.data.installation))
+      && get(/databases/$(database)/documents/simpleTrustedCapabilities/hatchtracker_android).data.state=='verified';
   }
   // Explicit Web test subscription; tokens are never publicly readable.
   match /webPushSubscriptions/{uid} {

@@ -9,7 +9,7 @@ import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDoc, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -117,11 +117,13 @@ window.appcoreCheckGateway=async(id)=>{
 };
 
 window.appcoreConfigDraft=async(id,platform,input,revision,scope='production')=>{
+ if(id==='hatchtracker'&&(scope!=='pilot'||platform!=='android'))throw Error('HatchTracker pilot Android only');
  if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
  const ticket=generation,ref=doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform));
  if(input===undefined){return runTransaction(db,async tx=>{const d=await tx.get(ref);return d.exists()?d.data():{revision:0,config:normalizeConfig({})};});}
  const config=normalizeConfig(input);
+ if(id==='hatchtracker'&&(Object.keys(config.flags).length||config.minimumVersion||config.message))throw Error('HatchTracker maintenance only');
  return runTransaction(db,async tx=>{const app=await tx.get(doc(db,'apps',id)),old=await tx.get(ref);if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||!app.exists())throw Error('Session or app unavailable');const current=old.exists()?old.data().revision:0;if(current!==revision)throw Error('Revision conflict');tx.set(ref,{appId:id,platform,revision:current+1,config,updatedAt:serverTimestamp()});return {revision:current+1,config};});
 };
 
@@ -159,7 +161,7 @@ return {published:true,code:d.code};});
 
 // Explicit owner publication; local functionality is never gated by this record.
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
- if((id==='sona3'&&scope!=='pilot')||!['pilot','production'].includes(scope))throw Error('Invalid scope');
+ if((['sona3','hatchtracker'].includes(id)&&scope!=='pilot')||(id==='hatchtracker'&&platform!=='android')||!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
  const {targetFor,publicConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform),ticket=generation;
@@ -277,10 +279,10 @@ window.appcoreBulletin = async (id, action, input={}) => {
   const ticket=generation;
 
   if(!ready || user?.uid!==owner ||
-     !['exmore','3al-tabloh','sona3'].includes(id))
+     !['exmore','3al-tabloh','sona3','hatchtracker'].includes(id))
     throw Error('Unauthorized');
 
-  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(id==='sona3'&&scope!=='pilot'))throw Error('Invalid scope');
+  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(['sona3','hatchtracker'].includes(id)&&scope!=='pilot'))throw Error('Invalid scope');
   const ref=doc(db,scope==='pilot'?'pilotBulletins':'publicBulletins',id);
 
   return runTransaction(db,async tx=>{
@@ -469,13 +471,29 @@ window.appcoreOperationalQueue=async(id,action,input={})=>{
 
 window.appcoreRegisteredDevices=async(id)=>{
  const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);
- if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');
+ if(!ready||user?.uid!==owner||!['exmore','altabloh','hatchtracker'].includes(project))throw Error('Unauthorized');
  const snap=await getDocs(query(collection(db,'registeredDevices',project,'items'),orderBy('lastSeen','desc'),limit(100)));
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
  return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({id:r.id,platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
 };
 
+window.appcoreHatchtrackerRecipients=async()=>{
+ const check=requireSimpleOwner();
+ const cap=await getDoc(doc(db,'simpleTrustedCapabilities','hatchtracker_android'));check();
+ if(cap.data()?.state!=='verified')return [];
+ const snap=await getDocs(query(collection(db,'hatchtrackerPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));check();
+ return snap.docs.map(d=>({id:d.id,platform:d.data().platform,versionCode:d.data().versionCode,lastSeen:d.data().updatedAt})).filter(v=>v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>0);
+};
+window.registerHatchtrackerPilot=async(confirm)=>{
+ const check=requireSimpleOwner();if(confirm!==true)throw Error('Confirmation required');
+ return runTransaction(db,async tx=>{
+  const ref=doc(db,'apps','hatchtracker'),record=await tx.get(ref);check();
+  if(record.exists())return {status:'already_registered'};
+  tx.set(ref,{...identityMetadata('hatchtracker'),name:'HatchTracker',englishName:'HatchTracker',channel:'development',state:'pilot',modules:['remote','notifications','releases'],createdAt:serverTimestamp()});
+  return {status:'registered'};
+ });
+};
 window.appcoreWebPush=async(action,input={})=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  if(action==='list'){const snap=await getDocs(query(collection(db,'webPushSubscriptions'),orderBy('updatedAt','desc'),limit(30)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.docs.map(d=>({id:d.id,updatedAt:d.data().updatedAt}));}
@@ -636,7 +654,7 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
 };
 window.appcoreApkRequests=async(app)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app);
- if(!['exmore','altabloh','sona3'].includes(project))throw Error('Unsupported application');
+ if(!['exmore','altabloh','sona3','hatchtracker'].includes(project))throw Error('Unsupported application');
  const result=await getDocs(query(collection(db,'simpleApkRequests'),where('projectId','==',project),limit(50)));
  check();
  return result.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
@@ -710,4 +728,21 @@ window.appcoreSimpleLegacyDevices=async app=>{
  check();
  const fields=({id,platform,versionCode,lastSeen})=>({id,platform,versionCode,lastSeen});
  return {paired:paired.docs.map(d=>fields({...d.data(),id:d.id})),registrations:registrations.map(fields)};
+};
+
+/** Owner-only account directory. No tokens, device joins or data exports. */
+window.appcoreRegisteredAccounts=async(project,cursor=null)=>{
+ if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker')throw Error('Unauthorized');
+ if(cursor!==null&&(typeof cursor!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(cursor)))throw Error('Invalid cursor');
+ const ticket=generation,ref=collection(db,'registeredAccounts',project,'items');
+ const constraints=[orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(50)];
+ const snap=await getDocs(query(ref,...constraints));
+ if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended');
+ return {rows:snap.docs.map(d=>{const r=d.data();return {id:d.id,email:r.email,displayName:r.displayName,platform:r.platform,versionCode:r.versionCode,firstSeen:r.firstSeen,lastSeen:r.lastSeen}}),next:snap.size===50?snap.docs.at(-1).id:null};
+};
+window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
+ if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker'||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
+ const ticket=generation;
+ await deleteDoc(doc(db,'registeredAccounts',project,'items',uid));
+ if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended; verify deletion');
 };
