@@ -1,25 +1,23 @@
-name: AlTabloh GitHub distribution fix
+name: AlTabloh existing APK publication
 on:
   push:
-    branches: [feat/appcore-command-center]
+    branches: [feat/altabloh-release-publish-20261201]
     paths: ['.github/workflows/altabloh-github-distribution.yml']
   workflow_dispatch:
 permissions:
   contents: write
-  id-token: write
 concurrency:
-  group: appcore-hosting
+  group: altabloh-apk-publication
   cancel-in-progress: false
 jobs:
   distribute:
-    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/altabloh-release-publish-20261201'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
       APK_SHA: c9ad391d8e239bf5fe75840caba735a80d8bd33742dbddc6741cded7e1baf26d
       APK_SIZE: '34964953'
       SIGNER: d37d7e20cddce4324f0f6f5d88b0995773fbacf4f1d898351d06887e3194eda3
-      BASELINE: 5b72ad2cf942e91f583c7dfaa7b58fe5b9ac9799
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +27,18 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/altabloh-github-discovery.test.mjs tests/simple-apk-trust.test.mjs
+      - name: Check private source read access before SDK setup
+        env:
+          GH_TOKEN: ${{ secrets.APPCORE_CLIENT_EVIDENCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Private source evidence token not configured}"
+          gh api repos/drkarimelshenawy/3al-Tabloh/actions/runs/46673656451 | jq -e '.head_sha=="1e5529c5a68e8c6b154d45add8659b52bb61925e" and .conclusion=="success"' >/dev/null
+          echo 'PASS private artifact read access'
+      - name: Verify current deployed discovery module before publication
+        run: |
+          curl -fsS --retry 2 --max-time 20 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/release-sources.mjs?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/current-discovery.mjs"
+          cmp dashboard/release-sources.mjs "$RUNNER_TEMP/current-discovery.mjs"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -69,23 +79,6 @@ jobs:
           curl -fsSL --max-time 120 --proto '=https' --proto-redir '=https' "$url" -o "$RUNNER_TEMP/public.apk"
           printf '%s  %s\n' "$APK_SHA" "$RUNNER_TEMP/public.apk" | sha256sum -c -
           printf 'Public APK: %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
-      - name: Guard against unrelated dashboard changes
-        run: |
-          set -euo pipefail
-          test "$(git diff --name-only "$BASELINE" "$GITHUB_SHA" -- dashboard/)" = dashboard/release-sources.mjs
-          git ls-tree -r --name-only "$BASELINE" dashboard/ > "$RUNNER_TEMP/dashboard-files"
-          while IFS= read -r file; do
-            case "$file" in */.*) continue;; esac
-            git show "$BASELINE:$file" > "$RUNNER_TEMP/expected"
-            curl -fsS --retry 2 --max-time 20 "https://appcore-2026.web.app/${file#dashboard/}?baseline=$BASELINE" -o "$RUNNER_TEMP/live"
-            cmp -s "$RUNNER_TEMP/expected" "$RUNNER_TEMP/live" || { echo "::error::Unreviewed live difference: $file"; exit 1; }
-          done < "$RUNNER_TEMP/dashboard-files"
-      - uses: google-github-actions/auth@v3
-        with:
-          project_id: appcore-2026
-          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
-          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
-      - run: npx --yes firebase-tools@15.22.1 deploy --only hosting --project appcore-2026 --non-interactive
       - name: Verify live GitHub discovery
         run: |
           set -euo pipefail
