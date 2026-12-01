@@ -402,15 +402,15 @@ function configDraftPanel(a){
   toggle('maintenance','وضع الصيانة',a.id==='sona3'?'عرض تنبيه الصيانة دون تعطيل الوظائف المحلية.':'التحكم في وضع الصيانة وفق الوظائف المدعومة داخل التطبيق.',cfg.maintenance);
   if(a.id!=='exmore')toggle('disable_bulletins','إيقاف الإعلانات الداخلية','إخفاء الإعلانات داخل التطبيق عند تفعيل هذا الخيار.',cfg.flags?.disable_bulletins);
   if(a.id==='sona3')toggle('service_notice','تنبيه تأخر الخدمات','إظهار تنبيه داخل التطبيق.',cfg.flags?.service_notice);
-  status.textContent=!state.allowed?'النشر العام غير معتمد لهذه المنصة؛ اختر الاختبار أو راجع التكامل.':state.expiresAt?'الإعداد المنشور ينتهي: '+new Date(state.expiresAt).toLocaleString():'لا توجد إعدادات منشورة سارية؛ القيم الافتراضية معروضة.';
+  status.textContent=!state.allowed?'النشر العام غير معتمد لهذه المنصة؛ اختر الاختبار أو راجع التكامل.':state.published?(scope.value==='production'?'الإعداد المنشور مستمر حتى تعديله.':'إعداد الاختبار صالح حتى '+new Date(state.expiresAt).toLocaleString()):'لا توجد إعدادات منشورة سارية؛ القيم الافتراضية معروضة.';
   }catch(e){status.textContent='تعذر تحميل الإعدادات. حاول مجددًا. '+e.message;}finally{busy=false;lock()}}
  async function commit(){if(busy||!state?.allowed)return;if(!confirm(scope.value==='production'?'تطبيق الإعدادات على المستخدمين؟':'تطبيق إعدادات الاختبار؟'))return;
   busy=true;lock();status.textContent='جارٍ التطبيق…';
   try{const cfg={...state.draft.config,...state.config,flags:{...state.draft.config.flags,...state.config.flags}};for(const [key,i] of controls){if(key==='maintenance')cfg.maintenance=i.checked;else cfg.flags[key]=i.checked}
    const draft=await window.appcoreConfigDraft(a.id,platform.value,cfg,state.draft.revision,scope.value);
    state.draft=draft;const result=await window.appcorePublishConfig(a.id,platform.value,draft.revision,true,scope.value);
-   state.config={maintenance:result.maintenance,flags:result.flags};state.expiresAt=result.expiresAt;
-   status.textContent='تم النشر · صالح حتى '+new Date(result.expiresAt).toLocaleString()+' · وصول الأجهزة غير مؤكد بعد.';
+   state.config={maintenance:result.maintenance,flags:result.flags};state.expiresAt=result.expiresAt;state.published=true;
+   status.textContent='تم النشر · '+(scope.value==='production'?'مستمر حتى تعديله':'صالح حتى '+new Date(result.expiresAt).toLocaleString())+' · وصول الأجهزة غير مؤكد بعد.';
   }catch(e){status.textContent='تعذر إتمام التطبيق. حدّث الإعدادات قبل إعادة المحاولة. '+e.message;state=null;}finally{busy=false;lock()}}
  scope.onchange=platform.onchange=load;const row=el('div',undefined,'remote-scope');row.append(scope,platform);const actions=el('div',undefined,'daily-actions');actions.append(apply,reset);p.append(row,fields,status,actions,reload);lock();void load();return p
 }
