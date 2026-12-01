@@ -29,3 +29,18 @@ test('mixed runner checks consent, exact build, deduplicates and claims before s
  assert.equal(sends[0].topic,'appcore_v2_sona3_android_v62008');assert.equal(sends[1].token,'fixture-token-at-least-20-chars');assert.equal(final.webAccepted.integerValue,'1');
  for(const message of sends){assert.equal(message.notification,undefined);assert.equal(message.data.type,'appcore_broadcast_v2');assert.equal(message.data.audience,'version');assert.equal(message.data.versionCode,'62008');assert.equal(message.data.title,'Test');assert.equal(message.data.appcoreNotificationId,id);}
 });
+
+test('ExMore all and exact-version broadcasts use data-only Android topics',async()=>{
+ const id='00000000-0000-4000-8000-000000000002',root='projects/appcore-2026/databases/(default)/documents',s=stringValue=>({stringValue}),n=value=>({integerValue:String(value)});
+ for(const [audience,versionCode,topic] of [['all',0,'appcore_v2_exmore_android_all'],['version',84,'appcore_v2_exmore_android_v84']]){
+  let claimed=false,sent=0;
+  const run=createBroadcastRunner({token:'fixture',clock:()=>100001,fetchImpl:async(url,o)=>{
+   if(url.endsWith('/simpleBroadcastJobs/'+id))return Response.json({name:root+'/simpleBroadcastJobs/'+id,updateTime:'revision',fields:{projectId:s('exmore'),platform:s('android'),audience:s(audience),versionCode:n(versionCode),title:s('Test'),body:s('Fixture'),status:s('queued'),createdAt:{timestampValue:new Date(100000).toISOString()}}});
+   if(url.endsWith('/apps/exmore'))return Response.json({name:root+'/apps/exmore',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+   if(url.endsWith(':commit')){if(JSON.parse(o.body).writes[0].update.fields.status.stringValue==='sending')claimed=true;return Response.json({});}
+   if(url.includes('fcm.googleapis.com')){assert.ok(claimed);const {message}=JSON.parse(o.body);assert.equal(message.topic,topic);assert.equal(message.notification,undefined);assert.deepEqual(message.android,{ttl:'300s',priority:'HIGH'});assert.deepEqual(message.data,{appcoreNotificationId:id,projectId:'exmore',title:'Test',body:'Fixture',...(audience==='version'?{targetVersion:String(versionCode)}:{})});sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});}
+   throw Error('Unexpected request');
+  }});
+  assert.equal((await run(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+ }
+});
