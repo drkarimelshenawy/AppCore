@@ -117,3 +117,23 @@ test('Sona3 group test preflights all chosen devices, exact scope, deduplicates 
  await assert.rejects(api.webnotify(id),/no matching V2 consent/);assert.equal(claimed,false);allowed=true;duplicate=true;await assert.rejects(api.webnotify(id),/share a token/);assert.equal(sends.length,0);duplicate=false;
  assert.equal((await api.webnotify(id)).accepted,2);assert.deepEqual(sends,['fixture-token-1234567890-first','fixture-token-1234567890-second']);assert.equal(final.probeAccepted.integerValue,'2');await assert.rejects(api.webnotify(id));assert.equal(sends.length,2);
 });
+
+test('ExMore individual notices require linked current installation and use scoped data only',async()=>{
+ const uid='exmore-installation-fixture',name=root+'/webPushJobs/'+id,token='synthetic-exmore-token-12345678';
+ let version=83,claimed=false,sends=0,linked=true;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{
+   appId:s('exmore'),installation:s(uid),title:s('Update'),body:s('Fixture'),status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/exmore'))return Response.json({name:root+'/apps/exmore',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/registeredDevices/exmore/items/'+uid))return linked?Response.json({name:root+'/registeredDevices/exmore/items/'+uid,fields:{platform:s('android'),versionCode:{integerValue:String(version)}}}):Response.json({},{status:404});
+  if(url.endsWith('/exmorePushSubscriptions/'+uid))return Response.json({name:root+'/exmorePushSubscriptions/'+uid,fields:{token:s(token)}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  assert.ok(claimed);const message=JSON.parse(opts.body).message;assert.equal(message.token,token);
+  assert.deepEqual(message.data,{projectId:'exmore',appcoreNotificationId:id,title:'Update',body:'Fixture'});
+  assert.ok(!Object.hasOwn(message,'notification'));sends++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/subscription unavailable/);assert.equal(sends,0);
+ version=84;linked=false;await assert.rejects(api.webnotify(id));assert.equal(sends,0);
+ linked=true;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');
+ await assert.rejects(api.webnotify(id),/Invalid ExMore request/);assert.equal(sends,1);
+});
