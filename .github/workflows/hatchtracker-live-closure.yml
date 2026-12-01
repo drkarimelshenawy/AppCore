@@ -1,0 +1,142 @@
+name: HatchTracker guarded live closure
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/hatchtracker-live-closure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: appcore-firestore-rules-transition
+  cancel-in-progress: false
+jobs:
+  closure:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-live-closure]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: c7fa98247da77d888b42f7b30af85b0b03468990, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Confirm accepted build and signature without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/drkarimelshenawy/AppCore/actions/runs/46689387860 | jq -e '.conclusion=="success" and .head_sha=="c7fa98247da77d888b42f7b30af85b0b03468990"' >/dev/null
+          gh api repos/drkarimelshenawy/AppCore/actions/artifacts/15510878735 | jq -e '.expired==false and .name=="HatchTracker-1.0.0-official-signed" and .digest=="sha256:916090ccd8bcb56095559bb294088dc7eb0568ca0b858ece68715f1084a0f068"' >/dev/null
+          gh api repos/drkarimelshenawy/AppCore/actions/runs/46682406926/jobs | jq -e 'any(.jobs[]; .name=="android" and .conclusion=="success") and any(.jobs[]; .name=="appcore" and .conclusion=="success")' >/dev/null
+          gh api repos/drkarimelshenawy/AppCore/actions/runs/46682717107 | jq -e '.conclusion=="success" and .head_sha=="3a01d36f950186895a03eca722ffb023d7d6d9ff"' >/dev/null
+          git diff --exit-code 3a01d36f950186895a03eca722ffb023d7d6d9ff HEAD -- dashboard firestore.rules firebase.json
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --test tests/final-operations.test.mjs tests/broadcast-v2.test.mjs tests/simple-apk-trust.test.mjs server/operation-dispatch.test.js
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Verify live rules and diagnose existing public config without weakening validation
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,json,time,re,urllib.request,urllib.error,urllib.parse,pathlib,hashlib
+          token=os.environ['GOOGLE_ACCESS_TOKEN']
+          root='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/'
+          rules='https://firebaserules.googleapis.com/v1/'
+          gateway='https://appcore-poc.dr-karimelshenawy.workers.dev/api/v1/apps/'
+          def call(url,auth=False,method='GET',body=None):
+              h={'Cache-Control':'no-cache'}
+              if auth:h['Authorization']='Bearer '+token
+              if body is not None:h['Content-Type']='application/json'
+              req=urllib.request.Request(url,data=None if body is None else json.dumps(body).encode(),headers=h,method=method)
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r:return r.status,r.read()
+              except urllib.error.HTTPError as e:return e.code,b''
+          def obj(url,auth=False):
+              code,data=call(url,auth)
+              if code!=200:raise RuntimeError('GET failed: '+str(code)+' '+url.split('?')[0])
+              return json.loads(data)
+          active=obj(rules+'projects/appcore-2026/releases/cloud.firestore',True)
+          name=active['rulesetName']
+          assert name.startswith('projects/appcore-2026/rulesets/')
+          deployed=obj(rules+name,True)['source']['files']
+          assert len(deployed)==1
+          normalize=lambda v:v.replace('\r\n','\n').strip()
+          assert normalize(deployed[0]['content'])==normalize(pathlib.Path('firestore.rules').read_text()),'Unexpected live rules baseline; no writes'
+          print('Live rules already match the approved source; no rules redeploy.')
+          # This one-time repair changes ONLY the expiry/revision of existing valid configs.
+          # Never creates missing docs, alters maintenance or flags, or changes customer data.
+          plans=[]
+          now=int(time.time()*1000)
+          for project,platform in [('exmore','android'),('altabloh','android'),('altabloh','web')]:
+              target=project+'/'+platform
+              url=root+'publicConfigs/'+project+'_'+platform
+              status,raw=call(url)
+              gw,_=call(gateway+target+'/config')
+              print(target,'Firestore HTTP',status,'Gateway HTTP',gw)
+              if status!=200:raise RuntimeError('Cannot establish public document; no changes')
+              doc=json.loads(raw); f=doc['fields']
+              assert set(f)=={'schemaVersion','projectId','platform','revision','expiresAt','maintenance','flags'}
+              assert int(f['schemaVersion']['integerValue'])==1 and f['projectId']['stringValue']==project and f['platform']['stringValue']==platform
+              revision=int(f['revision']['integerValue']);expiry=int(f['expiresAt']['integerValue'])
+              assert 0<revision<9007199254740990 and isinstance(f['maintenance']['booleanValue'],bool)
+              flags=f['flags']['mapValue'].get('fields',{})
+              assert len(flags)<=50 and all(re.fullmatch('[a-z][a-z0-9_]{0,39}',k) and k not in ('constructor','prototype') and isinstance(v.get('booleanValue'),bool) for k,v in flags.items())
+              if gw==200:continue
+              if gw==503 and expiry<=now:
+                  plans.append((target,url,doc['updateTime'],revision,expiry))
+                  print(target,'Confirmed expired configuration; preserve maintenance and flags.')
+              else:raise RuntimeError('Gateway failure is not explained by expiry; refusing speculative writes')
+          if plans:
+              # Use a single atomic Firestore commit with exact updateTime preconditions.
+              writes=[]
+              for target,url,updated,revision,expiry in plans:
+                  path=url.split('/v1/',1)[1]
+                  writes.append({'update':{'name':path,'fields':{'revision':{'integerValue':str(revision+1)},'expiresAt':{'integerValue':str(now+23*3600000)}}},'updateMask':{'fieldPaths':['revision','expiresAt']},'currentDocument':{'updateTime':updated}})
+              code,_=call(root.rstrip('/')+':commit',True,'POST',{'writes':writes})
+              if code!=200:raise RuntimeError('Guarded renewal refused: HTTP '+str(code))
+              print('Renewed existing expired configurations only:',len(writes))
+          for target in ['exmore/android','altabloh/android','altabloh/web']:
+              for i in range(4):
+                  code,_=call(gateway+target+'/config')
+                  if code==200:break
+                  time.sleep(3)
+              assert code==200,target+' still unavailable'
+              print(target,'HTTP 200')
+          for path in ['simpleReleases/hatchtracker_android_production','pilotConfigs/hatchtracker_android','pilotBulletins/hatchtracker']:
+              code,_=call(root+path)
+              assert code in (200,404),path+' read unavailable'
+              print(path,'HTTP',code)
+          PY
+      - name: Verify current hosting baseline and promote tested dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in app.js auth.js index.html; do
+            git show 9bdddccfb589f6f107df08b72e58aa4677483dd9:dashboard/$file > "$RUNNER_TEMP/prior-$file"
+            curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?review=$GITHUB_SHA" -o "$RUNNER_TEMP/live-$file"
+            cmp -s "$RUNNER_TEMP/prior-$file" "$RUNNER_TEMP/live-$file" || cmp -s "dashboard/$file" "$RUNNER_TEMP/live-$file"
+          done
+          npx --yes firebase-tools@15.22.1 deploy --only hosting --project appcore-2026 --non-interactive
+      - name: Verify actual production assets and preserve no-distribution gate
+        run: |
+          set -euo pipefail
+          for file in app.js auth.js index.html release-manager.mjs central-release.mjs release-sources.mjs apk-trust.mjs broadcast-contract.mjs; do
+            matched=false
+            for attempt in $(seq 1 8); do
+              if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?revision=$GITHUB_SHA&attempt=$attempt" -o "$RUNNER_TEMP/live-$file" && cmp -s "dashboard/$file" "$RUNNER_TEMP/live-$file"; then matched=true; break; fi
+              sleep 3
+            done
+            test "$matched" = true
+          done
+          echo 'Live dashboard verified. No APK rebuild, notification delivery, account creation or release-policy publication. Physical device acceptance still required.' >> "$GITHUB_STEP_SUMMARY"
