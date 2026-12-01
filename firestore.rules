@@ -579,13 +579,18 @@ service cloud.firestore {
     function validRegistration() {
       return request.resource.data.keys().hasAll(['platform','versionCode','lastSeen'])
         && request.resource.data.keys().hasOnly(['platform','versionCode','lastSeen'])
-        && request.resource.data.platform == 'android'
+        && (request.resource.data.platform == 'android' || (appId == 'altabloh' && request.resource.data.platform == 'web'))
         && request.resource.data.versionCode is int && request.resource.data.versionCode > 0 && request.resource.data.versionCode <= 2100000000
         && request.resource.data.lastSeen == request.time;
     }
     allow read: if owner();
     allow create: if installation() && validRegistration();
-    allow update: if installation() && validRegistration() && request.time >= resource.data.lastSeen + duration.value(1,'h');
+    allow update: if installation() && validRegistration()
+      && ((appId == 'altabloh'
+        && request.resource.data.platform == resource.data.platform
+        && request.resource.data.versionCode >= resource.data.versionCode
+        && (request.time >= resource.data.lastSeen + duration.value(1,'h') || request.resource.data.versionCode > resource.data.versionCode))
+        || (appId != 'altabloh' && request.time >= resource.data.lastSeen + duration.value(1,'h')));
     allow delete: if owner() || installation();
   }
   // Explicit Web test subscription; tokens are never publicly readable.
