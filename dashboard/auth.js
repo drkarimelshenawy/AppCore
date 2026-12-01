@@ -478,7 +478,7 @@ window.appcoreRegisteredDevices=async(id)=>{
 
 window.appcoreWebPush=async(action,input={})=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
- if(action==='list'){const snap=await getDocs(query(collection(db,'webPushSubscriptions'),orderBy('updatedAt','desc'),limit(30)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.docs.map(d=>({id:d.id,updatedAt:d.data().updatedAt}));}
+ if(action==='list'){const snap=await getDocs(query(collection(db,'webPushSubscriptions'),orderBy('updatedAt','desc'),limit(30)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.docs.map(d=>({id:d.id,updatedAt:d.data().updatedAt,versionCode:d.data().versionCode}));}
  if(action==='jobs'){const snap=await getDocs(query(collection(db,'webPushJobs'),orderBy('createdAt','desc'),limit(30)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.docs.map(d=>({id:d.id,status:d.data().status}));}
  if(action==='cancel'){if(input.confirm!==true||! /^[a-f0-9-]{36}$/.test(input.id))throw Error('Invalid job');return runTransaction(db,async tx=>{const ref=doc(db,'webPushJobs',input.id),d=await tx.get(ref);if(ticket!==generation||auth.currentUser!==user||!d.exists()||d.data().status!=='queued')throw Error('Unavailable');tx.update(ref,{status:'cancelled'})});}
  if(action!=='queue'||input.confirm!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(input.uid)||typeof input.title!=='string'||!input.title.trim()||input.title.length>100||typeof input.body!=='string'||!input.body.trim()||input.body.length>1000)throw Error('Invalid request');

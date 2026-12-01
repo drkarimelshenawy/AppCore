@@ -629,10 +629,12 @@ service cloud.firestore {
   // Explicit Web test subscription; tokens are never publicly readable.
   match /webPushSubscriptions/{uid} {
    function selfAnonymous(){return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous';}
-   function validSubscription(){return request.resource.data.keys().hasAll(['token','updatedAt']) && request.resource.data.keys().hasOnly(['token','updatedAt']) && request.resource.data.token is string && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096 && request.resource.data.updatedAt == request.time;}
+   function validSubscription(){return request.resource.data.keys().hasAll(['token','updatedAt']) && request.resource.data.keys().hasOnly(['token','updatedAt','versionCode']) && (!request.resource.data.keys().hasAny(['versionCode']) || (request.resource.data.versionCode is int && request.resource.data.versionCode > 0 && request.resource.data.versionCode <= 2100000000)) && request.resource.data.token is string && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096 && request.resource.data.updatedAt == request.time;}
    allow read: if owner();
    allow create: if selfAnonymous() && validSubscription();
-   allow update: if selfAnonymous() && validSubscription() && request.time >= resource.data.updatedAt + duration.value(1,'m');
+   allow update: if selfAnonymous() && validSubscription()
+     && (!resource.data.keys().hasAny(['versionCode']) || (request.resource.data.keys().hasAny(['versionCode']) && request.resource.data.versionCode >= resource.data.versionCode))
+     && (request.time >= resource.data.updatedAt + duration.value(1,'m') || request.resource.data.get('versionCode',0) > resource.data.get('versionCode',0));
    allow delete: if owner() || selfAnonymous();
   }
   match /webPushJobs/{id} {

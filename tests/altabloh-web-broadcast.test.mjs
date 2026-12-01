@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {altablohWebQuery,webRecipients} from '../scripts/broadcast-v2.mjs';
+const root='projects/appcore-2026/databases/(default)/documents',now=Date.parse('2026-12-01T12:00:00Z'),s=stringValue=>({stringValue});
+const A='synthetic-token-one-123456',B='synthetic-token-two-123456';
+const row=(uid,token,version=1000502,time=now)=>({document:{name:root+'/webPushSubscriptions/'+uid,fields:{token:s(token),versionCode:{integerValue:String(version)},updatedAt:{timestampValue:new Date(time).toISOString()}}}});
+test('version and general query are explicit and bounded',()=>{assert.equal(altablohWebQuery('all',0).structuredQuery.where.fieldFilter.op,'GREATER_THAN');assert.equal(altablohWebQuery('version',1000502).structuredQuery.where.fieldFilter.value.integerValue,'1000502');assert.equal(altablohWebQuery('all',0).structuredQuery.limit,101)});
+test('deduplicate version recipients',()=>assert.deepEqual(webRecipients([row('a',A),row('b',A),row('c',B,1000503)],'version',1000502,now),[A]));
+test('reject stale subscriptions',()=>assert.deepEqual(webRecipients([row('a',A,1000502,now-8*86400000)],'all',0,now),[]));
+test('never truncate oversized audience',()=>assert.throws(()=>webRecipients(Array.from({length:101},(_,i)=>row('a'+i,A)),'all',0,now)));
