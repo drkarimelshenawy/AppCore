@@ -369,6 +369,26 @@ service cloud.firestore {
       && exists(/databases/$(database)/documents/registeredDevices/exmore/items/$(request.resource.data.installation))
       && exists(/databases/$(database)/documents/exmorePushSubscriptions/$(request.resource.data.installation));
   }
+  // HatchTracker: explicit owner-confirmed, version-linked individual notification.
+  match /webPushJobs/{id} {
+    function eligibleHatchTarget(uid) {
+      let reg = get(/databases/$(database)/documents/registeredDevices/hatchtracker/items/$(uid)).data;
+      let sub = get(/databases/$(database)/documents/hatchtrackerPushSubscriptions/$(uid)).data;
+      return reg.platform == 'android' && sub.platform == 'android'
+        && reg.versionCode is int && reg.versionCode > 0 && sub.versionCode == reg.versionCode
+        && sub.token is string && sub.token.size() >= 20 && sub.token.size() <= 4096;
+    }
+    allow create: if owner() && id.matches('[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')
+      && request.resource.data.keys().hasAll(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.appId == 'hatchtracker' && request.resource.data.status == 'queued'
+      && request.resource.data.installation is string && request.resource.data.installation.matches('[A-Za-z0-9_-]{1,128}')
+      && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 80
+      && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 400
+      && request.resource.data.createdAt == request.time
+      && get(/databases/$(database)/documents/apps/hatchtracker).data.modules.hasAny(['notifications'])
+      && eligibleHatchTarget(request.resource.data.installation);
+  }
   // ExMore V84 advisory capability reports; scoped to its linked registry.
   match /simpleCapabilityReports/exmore_android/items/{uid} {
     function self() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
