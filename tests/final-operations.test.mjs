@@ -137,3 +137,21 @@ test('ExMore individual notices require linked current installation and use scop
  linked=true;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');
  await assert.rejects(api.webnotify(id),/Invalid ExMore request/);assert.equal(sends,1);
 });
+
+test('HatchTracker individual notices are version-linked, data-only and claimed once',async()=>{
+ const uid='hatchtracker-fixture',name=root+'/webPushJobs/'+id,token='synthetic-hatchtracker-token-12345678';
+ let subscribedVersion=2,linked=true,claimed=false,sends=0;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('hatchtracker'),installation:s(uid),title:s('Update'),body:s('Fixture'),status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/hatchtracker'))return Response.json({name:root+'/apps/hatchtracker',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/registeredDevices/hatchtracker/items/'+uid))return linked?Response.json({name:root+'/registeredDevices/hatchtracker/items/'+uid,fields:{platform:s('android'),versionCode:{integerValue:'1'}}}):Response.json({},{status:404});
+  if(url.endsWith('/hatchtrackerPushSubscriptions/'+uid))return Response.json({name:root+'/hatchtrackerPushSubscriptions/'+uid,fields:{platform:s('android'),versionCode:{integerValue:String(subscribedVersion)},token:s(token)}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  if(url.endsWith('messages:send')){assert.ok(claimed);const message=JSON.parse(opts.body).message;assert.equal(message.token,token);assert.deepEqual(message.data,{projectId:'hatchtracker',appcoreNotificationId:id,title:'Update',body:'Fixture',versionCode:'1'});assert.ok(!Object.hasOwn(message,'notification'));sends++;return Response.json({name:'projects/appcore-2026/messages/fixture'});}
+  throw Error('Unexpected request '+url);
+ }});
+ await assert.rejects(api.webnotify(id),/subscription build changed/);assert.equal(sends,0);
+ subscribedVersion=1;linked=false;await assert.rejects(api.webnotify(id));assert.equal(sends,0);
+ linked=true;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');
+ await assert.rejects(api.webnotify(id),/Invalid HatchTracker request/);assert.equal(sends,1);
+});
