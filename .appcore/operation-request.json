@@ -1,6 +1,6 @@
 {
-  "operation": "verifyapk",
-  "notificationId": "sona3_fe0a56da8fe5afc1a4a630ea50cdbcfca079575dcc33424f865c64c0500ee3d7",
+  "operation": "cycle",
+  "notificationId": "",
   "confirm": true,
-  "invocation": "029d2c6c-1031-4385-a8c1-b1635fd7303e"
+  "invocation": "cycle-20788"
 }
