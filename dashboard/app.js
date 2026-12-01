@@ -272,7 +272,7 @@ function integrationSection(a,k){
 }
 function v2ReleasePanel(scopeApp){
  const root=el('div');root.append(el('p','جارٍ تحميل مركز التحديثات V2...'));
- const eligible=apps.filter(a=>['exmore','3al-tabloh','sona3'].includes(a.id)&&permitted(a,'releases'));
+ const eligible=apps.filter(a=>['exmore','3al-tabloh','sona3','hatchtracker'].includes(a.id)&&permitted(a,'releases'));
  if(!eligible.length){root.replaceChildren(empty('لا توجد تطبيقات مخصصة للتحديثات.'));return root}
  const select=(entries,label)=>{const s=el('select');s.setAttribute('aria-label',label);for(const [value,text] of entries){const o=el('option',text);o.value=value;s.append(o)}return s};
  import('./release-manager.mjs?v=2').then(({releaseManager})=>{
@@ -1028,7 +1028,7 @@ function hatchtrackerPilot(){
  const d=card('الأجهزة والإصدارات','أحدث 50 تثبيتًا مجهولًا، لا تمثل العدد الإجمالي.');d.append(el('p','العينة: '+s.devices.length));for(const x of s.devices)d.append(el('p',x.platform+' · v'+x.versionCode+' · '+(x.lastSeen?.toDate?.()?.toLocaleString()||'—')));out.append(d);
  const m=card('وضع الصيانة','تنويه لمدة ست ساعات، لا يعطل البيانات المحلية.');m.append(el('p',s.maintenance?.maintenance?'مفعّل في سجل الإعداد':'متوقف أو غير منشور'),action('تفعيل التنويه',()=>perform('maintenance',{active:true,revision:s.maintenance?.revision||0},'نشر تنويه صيانة تجريبي؟')),action('إيقاف التنويه',()=>perform('maintenance',{active:false,revision:s.maintenance?.revision||0},'إيقاف التنويه؟')));out.append(m);
  const n=card('الإعلانات الداخلية','إعلان داخل التطبيق التجريبي، وليس Push.');const title=el('input'),body=el('textarea');title.placeholder='العنوان';title.maxLength=100;title.value=s.bulletin?.title||'';body.placeholder='المحتوى';body.maxLength=1000;body.value=s.bulletin?.body||'';n.append(title,body,action('نشر إعلان',()=>perform('bulletin',{active:true,title:title.value,body:body.value,revision:s.bulletin?.revision||0},'نشر إعلان تجريبي؟')),action('إيقاف الإعلان',()=>perform('bulletin',{active:false,title:s.bulletin?.title||'',body:s.bulletin?.body||'',revision:s.bulletin?.revision||0},'إيقاف الإعلان؟')));out.append(n);
- const r=card('التحديث الذكي V2',s.release?'الإصدار '+s.release.versionName+(s.release.stopped?' — متوقف':' — منشور'):'لا يوجد تحديث معتمد؛ يلزم APK موقّع ومتحقق منه.');if(s.release&&!s.release.stopped)r.append(action('إيقاف التوزيع',()=>perform('stop',{revision:s.release.revision},'إيقاف توزيع التحديث؟')));out.append(r,broadcastV2Panel({id:'hatchtracker',name:'HatchTracker'}),exmoreIndividualPanel('hatchtracker'));
+ const r=card('التحديث الذكي V2',s.release?'الإصدار '+s.release.versionName+(s.release.stopped?' — متوقف':' — منشور'):'لا يوجد تحديث معتمد؛ يلزم APK موقّع ومتحقق منه.');if(s.release&&!s.release.stopped)r.append(action('إيقاف التوزيع',()=>perform('stop',{revision:s.release.revision},'إيقاف توزيع التحديث؟')));r.append(action('إدارة الإصدار الرسمي',()=>navigate('updates')));out.append(r,broadcastV2Panel({id:'hatchtracker',name:'HatchTracker'}),exmoreIndividualPanel('hatchtracker'));
  }catch{status.textContent='تعذر التحقق؛ راجع الاتصال والقواعد.'}finally{load.disabled=false}}
  let busy=false;async function perform(op,input,prompt){if(busy||!confirm(prompt))return;busy=true;for(const btn of p.querySelectorAll('button'))btn.disabled=true;try{await window.appcoreHatchtrackerPilot(op,{...input,confirm:true});await refresh()}catch{status.textContent='تعذر تأكيد العملية؛ أعد تحميل الحالة.'}finally{busy=false;for(const btn of p.querySelectorAll('button'))btn.disabled=false}}
  refresh();
