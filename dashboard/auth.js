@@ -615,6 +615,29 @@ window.appcoreExmorePushStatus=async(id)=>{
  const check=requireSimpleOwner();if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid request');
  const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='exmore')throw Error('Unknown ExMore job');return v.status;
 };
+window.appcoreHatchtrackerPushDevices=async()=>{
+ const check=requireSimpleOwner(),snap=await getDocs(query(collection(db,'hatchtrackerPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ const rows=await Promise.all(snap.docs.map(async d=>{
+  const row=await getDoc(doc(db,'registeredDevices','hatchtracker','items',d.id)),v=row.data(),sub=d.data();
+  return row.exists()&&v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>0&&sub.platform==='android'&&sub.versionCode===v.versionCode?{id:d.id,platform:'android',versionCode:v.versionCode,lastSeen:v.lastSeen}:null;
+ }));check();return rows.filter(Boolean);
+};
+window.appcoreHatchtrackerInstallationPush=async(installation,notice,confirmed)=>{
+ const check=requireSimpleOwner(),title=notice?.title?.trim(),body=notice?.body?.trim();
+ if(confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation)||!title||title.length>80||!body||body.length>400)throw Error('Invalid HatchTracker notice');
+ const id=crypto.randomUUID();
+ await runTransaction(db,async tx=>{
+  const [app,reg,sub]=await Promise.all([tx.get(doc(db,'apps','hatchtracker')),tx.get(doc(db,'registeredDevices','hatchtracker','items',installation)),tx.get(doc(db,'hatchtrackerPushSubscriptions',installation))]);
+  check();const r=reg.data(),s=sub.data();
+  if(!app.data()?.modules?.includes('notifications')||!r||!s||r.platform!=='android'||s.platform!=='android'||!Number.isSafeInteger(r.versionCode)||r.versionCode<1||s.versionCode!==r.versionCode)throw Error('Target unavailable');
+  tx.set(doc(db,'webPushJobs',id),{appId:'hatchtracker',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ });return id;
+};
+window.appcoreHatchtrackerPushStatus=async(id)=>{
+ const check=requireSimpleOwner();if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('Invalid request');
+ const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='hatchtracker')throw Error('Unknown HatchTracker job');return v.status;
+};
+
 window.appcoreSonaInstallations=async()=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
