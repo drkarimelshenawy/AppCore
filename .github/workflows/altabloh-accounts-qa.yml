@@ -1,0 +1,37 @@
+name: AlTabloh AppCore isolated contract QA
+on:
+  push:
+    branches: [feat/altabloh-accounts-manager-20261201]
+    paths: ['.github/workflows/altabloh-accounts-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: altabloh-accounts-qa
+  cancel-in-progress: false
+jobs:
+  emulator:
+    if: github.ref == 'refs/heads/feat/altabloh-accounts-manager-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check dashboard and trusted operation syntax
+        run: |
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --check scripts/appcore-final-operations.mjs
+          node --check scripts/broadcast-v2.mjs
+      - name: Run offline delivery contract tests
+        run: node --test tests/broadcast-v2.test.mjs tests/altabloh-web-broadcast.test.mjs tests/simple-apk-trust.test.mjs
+      - name: Install emulator-only dependencies
+        run: npm install --no-save --no-package-lock --no-audit --no-fund firebase@11.10.0 @firebase/rules-unit-testing@4
+      - name: Verify account isolation and existing rules
+        run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/altabloh-account-rules.test.cjs tests/registry-rules.test.cjs tests/final-rules.test.cjs tests/operations-rules.test.cjs tests/firestore.test.cjs tests/sona3-pilot-rules.test.cjs'
