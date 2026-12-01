@@ -17,3 +17,6 @@ Owner requested deferral of all HatchTracker client edits until its ongoing deve
 
 ## Cutover safety gate
 The consolidated deployment workflow now fails before cloud authentication when the staged gateway-only account rules are present. This is an intentional temporary safeguard, not an operational deployment. Remove the guard only after the deferred HatchTracker migration and security/privacy approval. Legacy production rules remain unchanged. Run read-only CI and emulator tests on the isolated working branch. No production credentials or scheduled operations are needed for these tests.
+
+## Privacy and full gateway coverage
+See docs/registered-accounts-privacy-review.md for the bilingual draft notice, verified source App IDs, and unresolved retention/contact approval. An approved fresh registration now atomically removes the old deletion marker; no stale authentication can overwrite newer metadata. Synthetic signed App Check + mocked identity/transaction integration test added to the existing account test file. No real user or production service is called in tests.

@@ -22,6 +22,9 @@ test('gateway-only writes, separate approval, immutable firstSeen, atomic deleti
  await assertSucceeds(updateDoc(ref(g),{versionCode:2,lastSeen:serverTimestamp()}));if(!(await getDoc(ref(o))).data().firstSeen.isEqual(first))throw Error('firstSeen changed');await assertFails(updateDoc(ref(g),{firstSeen:serverTimestamp(),lastSeen:serverTimestamp()}));
  await assertFails(deleteDoc(ref(o)));await assertFails(deleteDoc(ref(a)));await assertFails(setDoc(marker(a),{deletedAt:serverTimestamp()}));
  const batch=writeBatch(a);batch.set(marker(a),{deletedAt:serverTimestamp()});batch.delete(ref(a));await assertSucceeds(batch.commit());
- await assertSucceeds(getDoc(marker(g)));await assertFails(getDoc(marker(b)));await assertFails(deleteDoc(marker(o)));await assertFails(setDoc(ref(a),data()));
+ await assertSucceeds(getDoc(marker(g)));await assertFails(getDoc(marker(b)));await assertFails(deleteDoc(marker(o)));await assertFails(deleteDoc(marker(g)));await assertFails(setDoc(ref(a),data()));
+ const restore=writeBatch(g);restore.set(ref(g),data());restore.delete(marker(g));await assertSucceeds(restore.commit());
+ if((await getDoc(marker(o))).exists())throw Error('Deletion marker not removed on approved new registration');
+ const remove=writeBatch(o);remove.set(marker(o),{deletedAt:serverTimestamp()});remove.delete(ref(o));await assertSucceeds(remove.commit());
  await assertSucceeds(setDoc(setting(o),{enabled:false,updatedAt:serverTimestamp()}));await assertFails(setDoc(ref(g),data()));
 });

@@ -682,7 +682,11 @@ service cloud.firestore {
   match /registeredAccountDeletionMarkers/{appId}/items/{uid} {
     // Minimal pseudonymous deletion marker; no email, name or token.
     allow get: if accountProject(appId) && (owner() || accountSelf(uid) || accountGateway(appId));
-    allow list, delete: if false;
+    allow list: if false;
+    // Only a trusted gateway may remove a marker in the same atomic fresh registration.
+    allow delete: if accountGateway(appId)
+      && !exists(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid))
+      && getAfter(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid)).data.firstSeen == request.time;
     allow create, update: if accountProject(appId) && (owner() || accountSelf(uid))
       && request.resource.data.keys().hasOnly(['deletedAt'])
       && request.resource.data.deletedAt == request.time

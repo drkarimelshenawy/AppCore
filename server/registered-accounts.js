@@ -59,7 +59,7 @@ export function accountRegistrationPlan({existing,marker,identity,platform,versi
  const deleted=field(marker,'deletedAt')?.timestampValue;if(marker&&(!deleted||!Number.isFinite(Date.parse(deleted))||identity.authTime*1000<=Date.parse(deleted)))reject(409,'fresh_consent_required');}
  const last=Date.parse(field(existing,'lastSeen')?.timestampValue??'');
  // An older login must not overwrite metadata recorded for a newer session.
- if(existing&&Number.isFinite(last)&&identity.authTime*1000<last&&consent!==true)return null;
+ if(existing&&Number.isFinite(last)&&identity.authTime*1000<last)return null;
  if(existing&&Number.isFinite(last)&&last>=identity.authTime*1000&&field(existing,'email')?.stringValue===identity.email&&field(existing,'displayName')?.stringValue===identity.displayName&&field(existing,'platform')?.stringValue===platform&&Number(field(existing,'versionCode')?.integerValue)===versionCode)return null;
  const fields={email:{stringValue:identity.email},displayName:{stringValue:identity.displayName},platform:{stringValue:platform},versionCode:{integerValue:String(versionCode)}};
  const updateTransforms=[{fieldPath:'lastSeen',setToServerValue:'REQUEST_TIME'}];if(!existing)updateTransforms.unshift({fieldPath:'firstSeen',setToServerValue:'REQUEST_TIME'});return {fields,updateTransforms};
@@ -92,6 +92,9 @@ export async function registeredAccountRequest(request,env,project,{fetchImpl=gl
  const plan=accountRegistrationPlan({existing,marker,identity,platform,versionCode:data.versionCode,consent:data.consent,now:time});
  if(!plan){await db.rollback(transaction);transaction=null;return respond(200,'already_registered')}
  const write={update:{name:database+'/documents/'+path,fields:plan.fields},updateMask:{fieldPaths:Object.keys(plan.fields)},updateTransforms:plan.updateTransforms,currentDocument:existing?{updateTime:existing.updateTime}:{exists:false}};
- await db.commit(transaction,[write]);transaction=null;return respond(200,'registered');
+ const writes=[write];
+ // Remove the minimal deletion marker only when a fresh, newly consented registration succeeds.
+ if(!existing&&marker){if(typeof marker.updateTime!=='string')reject(503,'storage_not_confirmed');writes.push({delete:database+'/documents/'+markerPath,currentDocument:{updateTime:marker.updateTime}});}
+ await db.commit(transaction,writes);transaction=null;return respond(200,'registered');
  }catch(e){return respond(e instanceof Rejected?e.status:503,e instanceof Rejected?e.code:'request_not_confirmed')}finally{if(transaction&&db)await db.rollback(transaction)}
 }
