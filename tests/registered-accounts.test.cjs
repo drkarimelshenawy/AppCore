@@ -16,6 +16,12 @@ test('verified Google account registry, immutable firstSeen, owner-only list, se
  await assertFails(setDoc(setting(a),{enabled:true,updatedAt:serverTimestamp()}));
  await assertFails(getDoc(setting(a)));
  await assertSucceeds(setDoc(setting(o),{enabled:true,updatedAt:serverTimestamp()}));
+ const approval=(db,app='hatchtracker')=>doc(db,'registeredAccountApprovals',app);
+ await assertFails(setDoc(ref(a),data()));
+ await assertFails(setDoc(approval(o),{mode:'isolated-pilot',approved:true}));
+ await assertFails(getDoc(approval(a)));
+ await env.withSecurityRulesDisabled(async ctx=>{await setDoc(approval(ctx.firestore()),{mode:'isolated-pilot',approved:true})});
+ await assertSucceeds(getDoc(approval(o)));
  await assertSucceeds(setDoc(setting(o,'exmore'),{enabled:true,updatedAt:serverTimestamp()}));
  await assertFails(setDoc(ref(a,'google-a','exmore'),data()));
  await assertFails(setDoc(ref(guest),data()));await assertFails(setDoc(ref(anon),data()));await assertFails(setDoc(ref(unverified),data()));

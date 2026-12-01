@@ -596,10 +596,20 @@ service cloud.firestore {
       && request.resource.data.enabled is bool && request.resource.data.updatedAt==request.time;
     allow list, delete: if false;
   }
+  // Separate integration approval. The dashboard can read but cannot grant trust.
+  // No production direct-client account registration is authorized by this contract.
+  match /registeredAccountApprovals/{appId} {
+    allow get: if owner() && appId in ['hatchtracker','exmore','altabloh','sona3'];
+    allow list, write: if false;
+  }
   match /registeredAccounts/{appId}/items/{uid} {
     function knownApp(){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
-    // Only the reviewed pilot contract may write; configuring a future app does not approve it.
+    // Direct Google-token registration remains an isolated pilot only. No live approval is created here.
+    // Production requires an app-attested gateway; a shared Firebase ID token alone cannot identify its originating app.
     function enabledApp(){return appId == 'hatchtracker'
+      && exists(/databases/$(database)/documents/registeredAccountApprovals/$(appId))
+      && get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data.mode == 'isolated-pilot'
+      && get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data.approved == true
       && exists(/databases/$(database)/documents/registeredAccountSettings/$(appId))
       && get(/databases/$(database)/documents/registeredAccountSettings/$(appId)).data.enabled == true;}
     function selfGoogle(){
