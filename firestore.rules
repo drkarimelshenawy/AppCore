@@ -672,7 +672,7 @@ service cloud.firestore {
     allow create, update: if owner() && accountProject(appId)
       && request.resource.data.keys().hasAll(['enabled','updatedAt'])
       && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
-      && request.resource.data.enabled is bool && request.resource.data.updatedAt==request.time;
+      && request.resource.data.enabled is bool && (appId!='sona3'||request.resource.data.enabled==false) && request.resource.data.updatedAt==request.time;
     allow list, delete: if false;
   }
   match /registeredAccountApprovals/{appId} {

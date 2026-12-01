@@ -33,6 +33,7 @@ export async function verifyAccountUser(token,apiKey,fetchImpl=globalThis.fetch,
  const u=(await r.json()).users?.[0];
  if(!u||u.localId!==c.sub||u.disabled===true||u.emailVerified!==true||u.email!==c.email||!u.providerUserInfo?.some(p=>p.providerId==='google.com')||!Number.isFinite(Number(u.validSince))||c.auth_time<Number(u.validSince))reject(401,'identity_not_confirmed');
  const name=typeof u.displayName==='string'?u.displayName:'';
+ if(typeof u.email!=='string'||typeof u.validSince!=='string'||!/^\d+$/.test(u.validSince))reject(401,'identity_not_confirmed');
  if(u.email.length>320||u.email.length<1||name.length>256)reject(422,'unsupported_identity');
  return {uid:u.localId,email:u.email,displayName:name,authTime:c.auth_time};
 }
@@ -53,15 +54,19 @@ function store(token,fetchImpl){
 }
 const field=(d,k)=>d?.fields?.[k];
 export function accountRegistrationPlan({existing,marker,identity,platform,versionCode,consent,now=nowSeconds()}){
+ if(!Number.isSafeInteger(identity.authTime)||identity.authTime<=0||identity.authTime>now)reject(401,'invalid_identity');
  if(!existing){if(consent!==true||identity.authTime<now-300)reject(409,'fresh_consent_required');
  const deleted=field(marker,'deletedAt')?.timestampValue;if(marker&&(!deleted||!Number.isFinite(Date.parse(deleted))||identity.authTime*1000<=Date.parse(deleted)))reject(409,'fresh_consent_required');}
  const last=Date.parse(field(existing,'lastSeen')?.timestampValue??'');
+ // An older login must not overwrite metadata recorded for a newer session.
+ if(existing&&Number.isFinite(last)&&identity.authTime*1000<last&&consent!==true)return null;
  if(existing&&Number.isFinite(last)&&last>=identity.authTime*1000&&field(existing,'email')?.stringValue===identity.email&&field(existing,'displayName')?.stringValue===identity.displayName&&field(existing,'platform')?.stringValue===platform&&Number(field(existing,'versionCode')?.integerValue)===versionCode)return null;
  const fields={email:{stringValue:identity.email},displayName:{stringValue:identity.displayName},platform:{stringValue:platform},versionCode:{integerValue:String(versionCode)}};
  const updateTransforms=[{fieldPath:'lastSeen',setToServerValue:'REQUEST_TIME'}];if(!existing)updateTransforms.unshift({fieldPath:'firstSeen',setToServerValue:'REQUEST_TIME'});return {fields,updateTransforms};
 }
 export function platformForApproval(approval,appId,project){
  if(!known.has(project)||field(approval,'approved')?.booleanValue!==true||field(approval,'mode')?.stringValue!=='attested-gateway')reject(403,'integration_not_approved');
+ if(typeof appId!=='string'||!appIdPattern.test(appId))reject(403,'wrong_application');
  if(field(approval,'androidAppId')?.stringValue===appId&&appId.includes(':android:'))return 'android';
  if(project==='altabloh'&&field(approval,'webAppId')?.stringValue===appId&&appId.includes(':web:'))return 'web';reject(403,'wrong_application');
 }

@@ -743,7 +743,7 @@ window.appcoreAccountSetting=async(project)=>{
  return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists(),integrationApproved:project!=='sona3'&&trusted?.mode==='attested-gateway'&&trusted?.approved===true&&typeof trusted?.gatewayUid==='string'};
 };
 window.appcoreSetAccountSetting=async(project,enabled)=>{
- requireAccountOwner(project);if(typeof enabled!=='boolean')throw Error('Invalid setting');const ticket=generation;
+ requireAccountOwner(project);if(typeof enabled!=='boolean'||(project==='sona3'&&enabled))throw Error('Invalid setting');const ticket=generation;
  await setDoc(doc(db,'registeredAccountSettings',project),{enabled,updatedAt:serverTimestamp()});
  requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended; verify setting');
  return window.appcoreAccountSetting(project);
