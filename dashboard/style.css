@@ -43,3 +43,6 @@ label{display:grid;gap:6px;margin:12px 0;color:var(--muted);font-size:13px}input
 
 /* Keep the credit at the end of content, and make account switch state readable in both themes. */
 .developer-footer{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:11px;opacity:.88}.accounts-toggle-row small{font-size:12px;line-height:1.45}.accounts-toggle-row strong{overflow-wrap:anywhere}.about-ka{display:block;aspect-ratio:96/91}.about-ka-light{display:none}body.light .about-ka-dark{display:none}body.light .about-ka-light{display:block}
+
+/* One horizontally scrollable application section bar. */
+.app-section-strip{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;max-width:100%;padding:3px 2px 9px;gap:8px;scrollbar-width:thin;overscroll-behavior-x:contain;align-items:stretch}.app-section-strip button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;white-space:nowrap;min-height:44px;padding:10px 13px}.app-section-strip .ui-icon{flex:none;width:19px;height:19px}.app-section-strip button[aria-current=page]{color:white;background:#086995;border-color:#258ed1;font-weight:650}.app-section-strip button[aria-current=page] .ui-icon{color:inherit}.app-section-strip button:focus-visible{outline-offset:-3px}.app-avatar img{object-fit:contain}

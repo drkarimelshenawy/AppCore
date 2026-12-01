@@ -19,5 +19,14 @@
       "https://al-tabloh.web.app/assets/icon-512.png",
       "https://al-tabloh--appcore-preview-6e7b7t0u.web.app/assets/icon-512.png"
     ]
+  },
+  {
+    "id": "hatchtracker",
+    "repo": "drkarimelshenawy/HatchTracker",
+    "branch": "feat/initial-foundation",
+    "path": "app/src/main/res/drawable-nodpi/hatch_icon_dark.png",
+    "commit": "9e6a905528b8d45c8c9b744869e987ab0c561aee",
+    "blob": "38530c2b05aeb8efaf1ee5beee0cead552487fc6",
+    "mirrors": []
   }
 ]
