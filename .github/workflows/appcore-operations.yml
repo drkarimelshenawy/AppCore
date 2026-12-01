@@ -31,6 +31,9 @@ jobs:
        (github.ref == 'refs/heads/feat/sona3-phase02-pilot' && github.event_name == 'workflow_dispatch' && inputs.confirm == true && inputs.operation == 'sonanotify'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    outputs:
+      operation: ${{ steps.request.outputs.operation }}
+      verification_id: ${{ steps.request.outputs.notification_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,10 +55,11 @@ jobs:
           const notification=['notify','webnotify','sonanotify','broadcast'].includes(v.operation);
           if(notification&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v.notificationId??''))throw Error('Invalid notification ID');
           const verify=v.operation==='verifyapk';
-          if(verify&&!/^(exmore|altabloh|sona3)_[a-f0-9]{64}$/.test(v.notificationId??''))throw Error('Invalid verification ID');
+          if(verify&&!/^(exmore|altabloh|sona3|hatchtracker)_[a-f0-9]{64}$/.test(v.notificationId??''))throw Error('Invalid verification ID');
           fs.appendFileSync(process.env.GITHUB_OUTPUT,'operation='+v.operation+'\nnotification_id='+(notification||verify?v.notificationId:'')+'\n');
           JS
       - uses: google-github-actions/auth@v3
+        if: steps.request.outputs.operation != 'verifyapk'
         id: auth
         with:
           workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
@@ -64,19 +68,6 @@ jobs:
           export_environment_variables: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/analytics.readonly
-      - name: Install APK verification tools
-        if: steps.request.outputs.operation == 'verifyapk'
-        run: sdkmanager "build-tools;35.0.0"
-      - name: Verify approved APK
-        if: steps.request.outputs.operation == 'verifyapk'
-        env:
-          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-          APPCORE_APK_RELEASE_TOKEN: ${{ secrets.APPCORE_APK_RELEASE_TOKEN }}
-          OPERATIONS_CONFIRM: 'true'
-          VERIFICATION_ID: ${{ steps.request.outputs.notification_id }}
-        run: |
-          set -euo pipefail
-          APPCORE_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" node scripts/releases/verify-request.mjs "$VERIFICATION_ID"
       - name: Run approved operation
         if: steps.request.outputs.operation != 'verifyapk'
         env:
@@ -110,3 +101,44 @@ jobs:
               exit "$rc";;
             *) exit 2;;
           esac
+
+  verify-apk:
+    needs: run
+    if: needs.run.outputs.operation == 'verifyapk' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - run: sdkmanager "build-tools;35.0.0"
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Verify owner-approved APK request
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          APPCORE_APK_RELEASE_TOKEN: ${{ github.token }}
+          OPERATIONS_CONFIRM: 'true'
+          VERIFICATION_ID: ${{ needs.run.outputs.verification_id }}
+        run: |
+          set -euo pipefail
+          APPCORE_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" node scripts/releases/verify-request.mjs "$VERIFICATION_ID"

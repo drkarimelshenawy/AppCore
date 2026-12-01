@@ -1,6 +1,6 @@
 import {targetFor,publicConfig} from '../dashboard/integration-v1.mjs';
 export async function readPublicConfig(project,platform,fetchImpl=(...args)=>globalThis.fetch(...args),scope='production'){
- if(!['pilot','production'].includes(scope)||(project==='hatchtracker'&&scope!=='pilot'))return new Response(null,{status:404});
+ if(!['pilot','production'].includes(scope))return new Response(null,{status:404});
  let target;try{target=targetFor(project,platform);}catch{return new Response(null,{status:404});}
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),5000);

@@ -1,0 +1,2 @@
+# Isolated essential pilot
+Additive rules only: anonymous devices, opt-in subscriptions, pilot maintenance and bulletin owner writes, optional release read and emergency stop. Dedicated pilot dashboard. Actual push dispatch and trusted release creation remain gated pending sender/verifier integration and signed device acceptance. No actual messages or update policies created.

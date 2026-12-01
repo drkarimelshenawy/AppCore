@@ -8,8 +8,7 @@ import {apkKey,candidateFromRecord,isCentralAsset} from './apk-trust.mjs';
 export function releaseKey(app, platform, channel) {
   const project = canonicalProjectId(app);
   if (!Object.hasOwn(releaseSources,project) || !['android','web'].includes(platform) ||
-      !['pilot','production'].includes(channel) || platform === 'web' && !releaseSources[project].web) throw Error('Unsupported release target');
-  if(project==='hatchtracker'&&(platform!=='android'||channel!=='pilot'))throw Error('HatchTracker pilot Android only');
+      !['pilot','production'].includes(channel) || platform === 'web' && !releaseSources[project].web || project==='hatchtracker' && channel!=='production') throw Error('Unsupported release target');
   return [project,platform,channel].join('_');
 }
 
@@ -25,26 +24,27 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       check();
       return snapshot.exists() ? snapshot.data() : null;
     }
-    // Stopping a published HatchTracker release must not depend on APK re-verification.
-    // Restarting distribution still requires the normal verified publication path.
-    if(action==='stop'){
-      if(key!=='hatchtracker_android_pilot'||input.confirm!==true)throw Error('Stop not permitted');
+    // Emergency stop or removal of enforcement must work even when the artifact host is down.
+    if(['stop','remove-enforcement'].includes(action)){
+      if(input.confirm!==true||channel==='production'&&!publicOrigin())throw Error('Publication not permitted here');
       return runTransaction(db,async tx=>{
-        const snap=await tx.get(ref);check();
-        const previous=snap.exists()?snap.data():null;
-        if(!previous||previous.state!=='published'||previous.projectId!=='hatchtracker'||previous.platform!=='android'||previous.channel!=='pilot')throw Error('Published release unavailable');
-        if(previous.revision!==input.expectedRevision)throw Error('Revision conflict');
-        if(previous.stopped)return previous;
-        const record={...previous,stopped:true,revision:previous.revision+1,updatedAt:serverTimestamp()};
-        tx.update(ref,{stopped:record.stopped,revision:record.revision,updatedAt:record.updatedAt});
-        return record;
+        const snapshot=await tx.get(ref);check();
+        if(!snapshot.exists())throw Error('No published V2 release');
+        const prior=snapshot.data();
+        if(prior.revision!==input.expectedRevision)throw Error('Revision conflict');
+        const record={...prior,revision:prior.revision+1,mode:action==='remove-enforcement'?'optional':prior.mode,
+          minimumVersion:action==='remove-enforcement'?0:prior.minimumVersion,mandatoryAt:action==='remove-enforcement'?0:prior.mandatoryAt,
+          availableAt:action==='remove-enforcement'&&prior.projectId==='exmore'?0:prior.availableAt,
+          stopped:action==='stop'?true:prior.stopped,updatedAt:serverTimestamp()};
+        tx.set(ref,record);return record;
       });
     }
     const policy = validatePolicy(input.policy,platform);
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
-    if(projectId==='hatchtracker' && (channel!=='pilot'||platform!=='android'||policy.mode!=='optional'||policy.minimumVersion!==0||policy.availableAt||policy.mandatoryAt||input.legacy===true))throw Error('HatchTracker pilot only; no production or legacy writes');
+    if (['exmore','hatchtracker'].includes(projectId) && (policy.mode!=='optional'||policy.minimumVersion||policy.availableAt||policy.mandatoryAt)) throw Error('SIMPLE accepts immediate optional policies only');
+    if(projectId==='hatchtracker'&&input.legacy===true)throw Error('Legacy distribution is not supported for HatchTracker');
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
     let candidate;
     if (platform === 'android') {

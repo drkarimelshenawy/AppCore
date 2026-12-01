@@ -3,19 +3,22 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#071426"><title>AppCore | مركز التحكم</title>
-<link rel="icon" type="image/svg+xml" href="./brand.svg"><link rel="stylesheet" href="./style.css?v=13">
+<link rel="icon" type="image/svg+xml" href="./brand.svg"><link rel="stylesheet" href="./style.css?v=accounts-ui-1">
 </head>
 <body>
 <a class="skip-link" href="#main">انتقل إلى المحتوى</a>
-<header class="topbar">
- <button id="menu" class="icon-button" type="button" aria-label="القائمة" aria-controls="nav" aria-expanded="false">☰</button>
- <a class="brand" href="#overview" aria-label="AppCore — الرئيسية"><img src="./brand.svg" alt="" width="38" height="38"><strong dir="ltr">App<span>Core</span></strong></a>
- <div class="top-search"><label for="navigation-search" class="sr-only">البحث في أقسام AppCore</label><input id="navigation-search" type="search" placeholder="بحث في الأقسام..." autocomplete="off" aria-controls="search-results"><div id="search-results" class="search-results" hidden></div></div>
- <div class="top-actions"><span id="connection" class="status-pill neutral">غير متحقق</span><button id="language" type="button" aria-label="Language / اللغة">English</button><button id="theme" class="icon-button" type="button" aria-label="تبديل المظهر" title="تبديل المظهر">◐</button><button id="login" type="button" disabled>الدخول بحساب Google</button></div>
+<header class="topbar minimal-header">
+ <button id="menu" class="header-icon" type="button" aria-label="القائمة" title="القائمة" aria-controls="nav" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+ <a class="brand" href="#overview" aria-label="AppCore — الرئيسية"><img src="./brand.svg" alt="" width="28" height="28"><strong dir="ltr">App<span>Core</span></strong></a>
+ <details id="connection-menu" class="header-disclosure connection-banner"><summary class="header-icon" title="حالة الاتصال" aria-label="حالة الاتصال"><span id="connection" class="status-pill neutral" role="status">غير متحقق</span></summary><div class="header-panel connection-details"><strong>حالة الاتصال</strong><p id="notice">لم يتم التحقق من الاتصال بالخادم.</p><p id="auth-status" role="status"></p></div></details>
+ <div class="header-spacer"></div>
+ <details id="search-menu" class="header-disclosure"><summary class="header-icon" title="البحث" aria-label="البحث"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></summary><div class="header-panel top-search"><label for="navigation-search" class="sr-only">البحث في أقسام AppCore</label><input id="navigation-search" type="search" placeholder="بحث في الأقسام..." autocomplete="off" aria-controls="search-results"><div id="search-results" class="search-results" hidden></div></div></details>
+ <button id="theme" class="header-icon" type="button" aria-label="تبديل المظهر" title="تبديل المظهر"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/></svg></button>
+ <details id="account-menu" class="header-disclosure"><summary class="header-icon" title="الحساب وتسجيل الدخول" aria-label="الحساب وتسجيل الدخول"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="9" r="3"/><path d="M6.4 19a6 6 0 0 1 11.2 0"/></svg></summary><div class="header-panel account-panel"><strong>الحساب</strong><button id="login" type="button" disabled>الدخول بحساب Google</button></div></details>
 </header>
 <div class="shell">
- <aside class="sidebar"><div class="sidebar-heading"><span class="eyebrow">WORKSPACE</span><strong>تطبيقاتي</strong><small>One Core. All Apps.</small></div><nav id="nav" aria-label="التنقل الرئيسي"></nav><div class="sidebar-footer"><span class="eyebrow">ENVIRONMENTS</span><p>الاختبار منفصل عن الإنتاج في أدوات النشر المدعومة.</p></div></aside>
- <div class="workspace"><div class="connection-banner"><span class="eyebrow">SYSTEM STATUS</span><p id="notice">لم يتم التحقق من الاتصال بالخادم.</p><p id="auth-status" role="status"></p></div><main id="main" tabindex="-1"></main><footer class="workspace-footer"><span dir="ltr">AppCore / Control Center</span><span>بيانات فعلية · صلاحيات الإدارة</span></footer><div class="developer-footer" dir="ltr">Developed by K.A</div></div>
+ <aside class="sidebar"><div class="sidebar-heading"><span class="eyebrow">WORKSPACE</span><strong>مركز القيادة</strong><small>Your Apps. One Core.</small></div><nav id="nav" aria-label="التنقل الرئيسي"></nav><div class="sidebar-footer"><span class="eyebrow">ENVIRONMENTS</span><p>الاختبار منفصل عن الإنتاج في أدوات النشر المدعومة.</p></div></aside>
+ <div class="workspace"><main id="main" tabindex="-1"></main><footer class="workspace-footer"><span dir="ltr">AppCore / Control Center</span><span>بيانات فعلية · صلاحيات الإدارة</span></footer><div class="developer-footer" dir="ltr">Developed by K.A</div></div>
 </div>
-<script src="./app.js?v=22" defer></script><script type="module" src="./auth.js?v=19"></script>
+<script src="./app.js?v=accounts-ui-1" defer></script><script type="module" src="./auth.js?v=accounts-ui-1"></script>
 </body></html>

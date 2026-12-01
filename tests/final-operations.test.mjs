@@ -83,3 +83,75 @@ test('Sona3 automatically registered device is targeted exclusively by its own r
  }});
  assert.equal((await api.sonanotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
 });
+
+test('Sona3 V2 single-device probe is exact-build, consent-gated, data-only and never targets a topic',async()=>{
+ const uid='probe-installation',name=root+'/webPushJobs/'+id,code=62015;
+ let allowed=false,claimed=false,sent=0,version=code;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('sona3'),installation:s(uid),title:s('V2 test'),body:s('One test device'),probeVersion:{integerValue:String(code)},status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/sona3Installations/'+uid))return Response.json({name:root+'/sona3Installations/'+uid,fields:{platform:s('android'),pushToken:s('fixture-token-1234567890'),versionCode:{integerValue:String(version)}}});
+  if(url.endsWith('/universalInstallations/sona3_android/items/'+uid))return Response.json({name:root+'/universalInstallations/sona3_android/items/'+uid,fields:{schemaVersion:{integerValue:'2'},projectId:s('sona3'),platform:s('android'),versionCode:{integerValue:String(code)},pushEnabled:{booleanValue:true},broadcastConsent:{booleanValue:allowed},features:{arrayValue:{values:[s('broadcast-v2'),s('version-targeting-v2')]}},lastSeen:job.createdAt}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  assert.equal(url,'https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send');assert.ok(claimed);
+  const m=JSON.parse(opts.body).message;assert.equal(m.token,'fixture-token-1234567890');assert.equal(m.topic,undefined);assert.equal(m.condition,undefined);assert.equal(m.notification,undefined);assert.equal(m.data.type,'appcore_broadcast_v2');assert.equal(m.data.versionCode,String(code));assert.equal(m.data.audience,'version');assert.equal(m.data.appcoreNotificationId,id);assert.equal(m.android.ttl,'300s');sent++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/not reported V2 consent/);assert.equal(claimed,false);allowed=true;version=62014;
+ await assert.rejects(api.webnotify(id),/build changed/);assert.equal(sent,0);version=code;
+ assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');assert.equal(sent,1);
+ await assert.rejects(api.webnotify(id));assert.equal(sent,1);
+});
+
+test('Sona3 group test preflights all chosen devices, exact scope, deduplicates and sends no topic',async()=>{
+ const name=root+'/webPushJobs/'+id,members=['first','second'],code=62015;
+ let allowed=false,claimed=false,sends=[],final,duplicate=false;
+ const api=createFinalOperations({token:'fixture',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('sona3'),probeInstallations:{arrayValue:{values:members.map(s)}},probeAudience:s('version'),probeGroupVersion:{integerValue:String(code)},probePlatform:s('android'),title:s('Test'),body:s('Group'),status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/sona3'))return Response.json({name:root+'/apps/sona3',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  const uid=url.split('/').at(-1);
+  if(url.includes('/sona3Installations/'))return Response.json({name:root+'/sona3Installations/'+uid,fields:{platform:s('android'),pushToken:s('fixture-token-1234567890-'+(duplicate?'first':uid)),versionCode:{integerValue:String(code)}}});
+  if(url.includes('/universalInstallations/'))return Response.json({name:root+'/universalInstallations/sona3_android/items/'+uid,fields:{projectId:s('sona3'),platform:s('android'),schemaVersion:{integerValue:'2'},versionCode:{integerValue:String(code)},pushEnabled:{booleanValue:true},broadcastConsent:{booleanValue:uid==='first'||allowed},features:{arrayValue:{values:[s('broadcast-v2'),s('version-targeting-v2')]}},lastSeen:job.createdAt}});
+  if(url.endsWith(':commit')){const w=JSON.parse(opts.body).writes[0];if(w.currentDocument.updateTime)claimed=true;else final=w.update.fields;return Response.json({})}
+  assert.ok(claimed);assert.ok(url.includes('fcm.googleapis.com'));const m=JSON.parse(opts.body).message;assert.equal(m.topic,undefined);assert.equal(m.notification,undefined);assert.equal(m.data.appcoreNotificationId,id);assert.equal(m.data.versionCode,String(code));assert.equal(m.data.audience,'version');sends.push(m.token);return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/no matching V2 consent/);assert.equal(claimed,false);allowed=true;duplicate=true;await assert.rejects(api.webnotify(id),/share a token/);assert.equal(sends.length,0);duplicate=false;
+ assert.equal((await api.webnotify(id)).accepted,2);assert.deepEqual(sends,['fixture-token-1234567890-first','fixture-token-1234567890-second']);assert.equal(final.probeAccepted.integerValue,'2');await assert.rejects(api.webnotify(id));assert.equal(sends.length,2);
+});
+
+test('ExMore individual notices require linked current installation and use scoped data only',async()=>{
+ const uid='exmore-installation-fixture',name=root+'/webPushJobs/'+id,token='synthetic-exmore-token-12345678';
+ let version=83,claimed=false,sends=0,linked=true;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{
+   appId:s('exmore'),installation:s(uid),title:s('Update'),body:s('Fixture'),status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/exmore'))return Response.json({name:root+'/apps/exmore',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/registeredDevices/exmore/items/'+uid))return linked?Response.json({name:root+'/registeredDevices/exmore/items/'+uid,fields:{platform:s('android'),versionCode:{integerValue:String(version)}}}):Response.json({},{status:404});
+  if(url.endsWith('/exmorePushSubscriptions/'+uid))return Response.json({name:root+'/exmorePushSubscriptions/'+uid,fields:{token:s(token)}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  assert.ok(claimed);const message=JSON.parse(opts.body).message;assert.equal(message.token,token);
+  assert.deepEqual(message.data,{projectId:'exmore',appcoreNotificationId:id,title:'Update',body:'Fixture'});
+  assert.ok(!Object.hasOwn(message,'notification'));sends++;return Response.json({name:'projects/appcore-2026/messages/fixture'});
+ }});
+ await assert.rejects(api.webnotify(id),/subscription unavailable/);assert.equal(sends,0);
+ version=84;linked=false;await assert.rejects(api.webnotify(id));assert.equal(sends,0);
+ linked=true;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');
+ await assert.rejects(api.webnotify(id),/Invalid ExMore request/);assert.equal(sends,1);
+});
+
+test('HatchTracker individual notices are version-linked, data-only and claimed once',async()=>{
+ const uid='hatchtracker-fixture',name=root+'/webPushJobs/'+id,token='synthetic-hatchtracker-token-12345678';
+ let subscribedVersion=2,linked=true,claimed=false,sends=0;
+ const api=createFinalOperations({token:'synthetic',clock:()=>now,fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/webPushJobs/'+id))return Response.json({name,updateTime:'fixture',fields:{appId:s('hatchtracker'),installation:s(uid),title:s('Update'),body:s('Fixture'),status:s(claimed?'sending':'queued'),createdAt:job.createdAt}});
+  if(url.endsWith('/apps/hatchtracker'))return Response.json({name:root+'/apps/hatchtracker',fields:{modules:{arrayValue:{values:[s('notifications')]}}}});
+  if(url.endsWith('/registeredDevices/hatchtracker/items/'+uid))return linked?Response.json({name:root+'/registeredDevices/hatchtracker/items/'+uid,fields:{platform:s('android'),versionCode:{integerValue:'1'}}}):Response.json({},{status:404});
+  if(url.endsWith('/hatchtrackerPushSubscriptions/'+uid))return Response.json({name:root+'/hatchtrackerPushSubscriptions/'+uid,fields:{platform:s('android'),versionCode:{integerValue:String(subscribedVersion)},token:s(token)}});
+  if(url.endsWith(':commit')){if(JSON.parse(opts.body).writes[0].currentDocument.updateTime)claimed=true;return Response.json({});}
+  if(url.endsWith('messages:send')){assert.ok(claimed);const message=JSON.parse(opts.body).message;assert.equal(message.token,token);assert.deepEqual(message.data,{projectId:'hatchtracker',appcoreNotificationId:id,title:'Update',body:'Fixture',versionCode:'1'});assert.ok(!Object.hasOwn(message,'notification'));sends++;return Response.json({name:'projects/appcore-2026/messages/fixture'});}
+  throw Error('Unexpected request '+url);
+ }});
+ await assert.rejects(api.webnotify(id),/subscription build changed/);assert.equal(sends,0);
+ subscribedVersion=1;linked=false;await assert.rejects(api.webnotify(id));assert.equal(sends,0);
+ linked=true;assert.equal((await api.webnotify(id)).status,'accepted_by_fcm');
+ await assert.rejects(api.webnotify(id),/Invalid HatchTracker request/);assert.equal(sends,1);
+});

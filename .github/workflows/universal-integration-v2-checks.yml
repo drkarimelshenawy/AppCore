@@ -1,0 +1,50 @@
+name: Universal integration focused acceptance
+on:
+  push:
+    branches: [feat/final-universal-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify code and isolated providers
+        run: |
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --check sdk/web/installation-v2.mjs
+          node --test tests/broadcast-v2.test.mjs tests/simple-apk-trust.test.mjs tests/safe-web-activation.test.mjs server/apk-upload.test.js server/operation-dispatch.test.js tests/final-operations.test.mjs
+      - run: npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+      - name: Verify isolated rules, old and new
+        run: npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-appcore 'node --test tests/universal-integration-v2.test.mjs tests/smart-update-v2.test.mjs tests/sona3-pilot-rules.test.cjs tests/registry-rules.test.cjs'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify an existing signed APK, never publish or install it
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          curl -fL --max-time 120 --max-filesize 4354089 https://github.com/drkarimelshenawy/Sona3/releases/download/v6.2.6-vc62007/Sona3-6.2.6-vc62007-signed.apk -o "$RUNNER_TEMP/known.apk"
+          APPCORE_AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" APPCORE_PACKAGE=com.sona3.app APPCORE_SIGNER_SHA256=e5a2449657887a0486dda20edad8884cfb3fc85393e22ecd998ef0509e7a1511 node scripts/releases/inspect-apk.mjs "$RUNNER_TEMP/known.apk" > "$RUNNER_TEMP/verified.json"
+          node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1]));if(a.sha256!=="524ff2aa2c5750e9b597bdd40e14ccefcbb41ed88d9ba1f185414f0d5c3f0217"||a.size!==4354089||a.versionCode!==62007)throw Error("Known APK mismatch");console.log("Verified original Sona3 release, package, certificate, hash, size and version")' "$RUNNER_TEMP/verified.json"
+      - name: Report deployed Web marker readiness without writing
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import {verifyWebMarker} from './dashboard/release-sources.mjs';
+          for(const id of ['altabloh','sona3']){
+            try{const v=await verifyWebMarker(id);console.log(id+': marker verified '+v.versionCode)}
+            catch{console.log(id+': deployed marker not verified; app integration remains required')}
+          }
+          JS

@@ -15,46 +15,21 @@ export function operationRequest(input,invocation=crypto.randomUUID()){
  const notify=['notify','webnotify','broadcast'].includes(input.operation);
  if(notify&&!uuid.test(input.notificationId??''))throw Error('Invalid job ID');
  const verify=input.operation==='verifyapk';
- if(verify&&!/^(exmore|altabloh|sona3)_[a-f0-9]{64}$/.test(input.notificationId??''))throw Error('Invalid verification ID');
+ if(verify&&!/^(exmore|altabloh|sona3|hatchtracker)_[a-f0-9]{64}$/.test(input.notificationId??''))throw Error('Invalid verification ID');
  if(!notify&&!verify&&input.notificationId)throw Error('Unexpected job ID');
  return {operation:input.operation,notificationId:notify||verify?input.notificationId:'',confirm:true,invocation};
 }
-// Reconcile the last exact path-changing commit, not just the latest workflow list.
-// This closes the gap between a GitHub write and the workflow appearing in Actions.
-export async function previousOperationReceipt(blobSha,readToken,fetchImpl){
- if(!readToken)throw new UpstreamError('operation_busy_or_unavailable',409);
- const headers={Authorization:'Bearer '+readToken,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'AppCore-operation-lock'};
- try{
-  const commits=await githubRequest(fetchImpl,repo+'/commits?sha='+encodeURIComponent(branch)+'&path='+encodeURIComponent(path)+'&per_page=1',{headers},'last_operation');
-  const commit=commits?.[0]?.sha;
-  if(!Array.isArray(commits)||!/^[a-f0-9]{40}$/.test(commit??''))throw Error('Missing receipt');
-  const file=await githubRequest(fetchImpl,repo+'/contents/'+path+'?ref='+commit,{headers},'last_operation_blob');
-  if(file.sha!==blobSha||file.path!==path)throw Error('Concurrent operation');
-  const data=await githubRequest(fetchImpl,repo+'/actions/workflows/appcore-operations.yml/runs?branch='+encodeURIComponent(branch)+'&head_sha='+commit+'&per_page=10',{headers},'last_operation_run');
-  if(!Array.isArray(data.workflow_runs))throw Error('Missing runs');
-  const runs=data.workflow_runs.filter(r=>r.head_sha===commit&&r.head_branch===branch);
-  return {commit,completed:runs.length>0&&runs.every(r=>r.status==='completed')};
- }catch{throw new UpstreamError('operation_busy_or_unavailable',409);}
-}
-export async function dispatchOperation(input,{token,readToken,fetchImpl=(...a)=>fetch(...a),invocation}={}){
+export async function dispatchOperation(input,{token,fetchImpl=(...a)=>fetch(...a),invocation}={}){
  const value=operationRequest(input,invocation);
  if(typeof token!=='string'||!token.trim())throw Error('Operation bridge not activated');
  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'AppCore-operations','Content-Type':'application/json'};
  const url=repo+'/contents/'+path;
  const old=await githubRequest(fetchImpl,url+'?ref='+encodeURIComponent(branch),{headers},'read_request');
  if(old.path!==path||!/^[0-9a-f]{40}$/.test(old.sha??''))throw new UpstreamError('read_request_contract',200);
- let previous;
  if(typeof old.content==='string'&&old.encoding==='base64'){
-  try{previous=JSON.parse(atob(old.content.replace(/\s/g,'')))}catch{}
+  let previous;try{previous=JSON.parse(atob(old.content.replace(/\s/g,'')))}catch{}
+  if(previous?.invocation===value.invocation)return {status:'already_requested'};
  }
- if(readToken){
-  const receipt=await previousOperationReceipt(old.sha,readToken,fetchImpl);
-  if(previous?.invocation===value.invocation){
-   if(previous.operation!==value.operation||previous.notificationId!==value.notificationId)throw new UpstreamError('invocation_conflict',409);
-   return {status:'requested',commit:receipt.commit};
-  }
-  if(!receipt.completed)throw new UpstreamError('operation_busy_or_unavailable',409);
- }else if(previous?.invocation===value.invocation)return {status:'already_requested'};
  const result=await githubRequest(fetchImpl,url,{method:'PUT',headers,body:JSON.stringify({branch,sha:old.sha,message:'AppCore: approve '+value.operation+' operation',content:btoa(JSON.stringify(value,null,2)+'\n')})},'write_request');
  if(!/^[0-9a-f]{40}$/.test(result.commit?.sha??''))throw new UpstreamError('write_request_contract',200);
  return {status:'requested',commit:result.commit.sha};
@@ -75,7 +50,7 @@ export async function ownerDispatch(request,env,authorize,dispatch=dispatchOpera
  let value;
  try{const raw=await request.text();if(raw.length>1024)throw Error();const key=request.headers.get('Idempotency-Key');if(key!==null&&!uuid.test(key))throw Error();value=operationRequest(JSON.parse(raw),key??crypto.randomUUID());}catch{return respond({error:'Invalid operation'},400)}
  if(!await idle(env.APPCORE_GITHUB_READ_TOKEN))return respond({error:'Owner operation busy or status unavailable',stage:'operation_busy_or_unavailable',upstreamStatus:null},409);
- try{return respond(await dispatch(value,{token:env.APPCORE_OPERATION_TOKEN,readToken:env.APPCORE_GITHUB_READ_TOKEN,invocation:value.invocation}),202)}
+ try{return respond(await dispatch(value,{token:env.APPCORE_OPERATION_TOKEN,invocation:value.invocation}),202)}
  catch(error){const stage=error instanceof UpstreamError?error.stage:'unknown',upstreamStatus=error instanceof UpstreamError?error.upstreamStatus:null;return respond({error:'Request not confirmed; inspect job status before retry',stage,upstreamStatus},upstreamStatus===409||upstreamStatus===422?409:502)}
 }
 // A scheduled cycle never intentionally replaces an active owner job. Fail closed on unavailable status.
@@ -94,7 +69,7 @@ export async function scheduledOperations(controller,env,dispatch=dispatchOperat
  // Daily aggregate imports; existing 30-minute service probes remain unchanged.
  if(!await idle(env.APPCORE_GITHUB_READ_TOKEN))return null;
  const invocation='cycle-'+Math.floor(t/86400000);
- return dispatch({operation:'cycle',confirm:true},{token:env.APPCORE_OPERATION_TOKEN,readToken:env.APPCORE_GITHUB_READ_TOKEN,invocation});
+ return dispatch({operation:'cycle',confirm:true},{token:env.APPCORE_OPERATION_TOKEN,invocation});
 }
 
 // Owner-only exact commit receipt, independent of the latest 10 integration cards.

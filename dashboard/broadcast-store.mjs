@@ -1,0 +1,38 @@
+import {broadcastTarget,supportsBroadcast,broadcastPlatforms} from './broadcast-contract.mjs';
+export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner,dispatch,publicOrigin,uuid=()=>crypto.randomUUID()}){
+ return async (action,input)=>{
+  const check=assertOwner(),project=input.projectId;
+  broadcastPlatforms(project,'all');
+  const app=project==='altabloh'?'3al-tabloh':project;
+  if(action==='capabilities'){
+   const platforms=broadcastPlatforms(project,'all'),records=await Promise.all(platforms.map(p=>getDoc(doc(db,'simpleTrustedCapabilities',project+'_'+p))));
+   check();return Object.fromEntries(platforms.map((p,i)=>[p,{all:supportsBroadcast(records[i].data(),'all'),version:supportsBroadcast(records[i].data(),'version')}]));
+  }
+  if(action==='list'){
+   // Limit applies before local filtering; no global audience estimates.
+   const r=await getDocs(query(collection(db,'simpleBroadcastJobs'),orderBy('createdAt','desc'),limit(50)));check();
+   return r.docs.map(d=>({id:d.id,...d.data()})).filter(d=>d.projectId===project);
+  }
+  if(!publicOrigin()||input.confirm!==true)throw Error('Explicit production approval required');
+  if(action==='queue'){
+   const target=broadcastTarget(project,input.platform,input.audience,input.versionCode);
+   const title=input.title?.trim(),body=input.body?.trim();
+   if(!title||title.length>80||!body||body.length>400)throw Error('Invalid notification');
+   const id=uuid(),ref=doc(db,'simpleBroadcastJobs',id);
+   await runTransaction(db,async tx=>{
+    const a=await tx.get(doc(db,'apps',app));check();
+    if(!a.data()?.modules?.includes('notifications'))throw Error('Notifications disabled');
+    tx.set(ref,{...target.job,title,body,status:'queued',createdAt:serverTimestamp()});
+   });return {id,status:'queued'};
+  }
+  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(input.id||''))throw Error('Invalid request');
+  const ref=doc(db,'simpleBroadcastJobs',input.id);
+  if(action==='cancel')return runTransaction(db,async tx=>{const d=(await tx.get(ref)).data();check();if(d?.projectId!==project||d.status!=='queued')throw Error('Not cancellable');tx.update(ref,{status:'cancelled'});return {status:'cancelled'}});
+  if(action==='send'){
+   const d=(await getDoc(ref)).data();check();if(d?.projectId!==project||d.status!=='queued')throw Error('Not queued');
+   // Provider runner uses the document revision to claim exactly once, even if a duplicate request reaches Actions.
+   try{return {status:'requested',commit:await dispatch('broadcast',input.id)}}catch{return {status:'unconfirmed'}}
+  }
+  throw Error('Unsupported action');
+ };
+}

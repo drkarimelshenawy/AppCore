@@ -1,8 +1,7 @@
+import {broadcastStore} from './broadcast-store.mjs';
+import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
-import {broadcastPlatforms,supportsBroadcast} from './broadcast-contract.mjs';
-import {centralNotifications} from './central-operations.mjs';
-import {maintenanceOperations} from './maintenance-operations.mjs';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
@@ -19,22 +18,18 @@ const owner = "bnPCGBPKIcT0zbMlOcd6Z6ttGr22";
 let generation = 0;
 let ready = false;
 const allowedModules = new Set(['releases','notifications','analytics','crashes','remote','alerts','web','content','database']);
-window.appcoreCreateApp = async (id,name,setup={}) => {
+const exmoreSimpleModules=new Set(['releases','notifications','remote','content']);
+window.appcoreCreateApp = async (id,name) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
  if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || typeof name !== 'string' || !name.trim() || name.length>100) throw new Error('Invalid app');
  if (canonicalProjectId(id)!==id || ['exmore','altabloh','appcore'].includes(id)) throw new Error('Reserved project identity');
- const requestedPlatforms=Array.isArray(setup.platforms)?[...new Set(setup.platforms)]:[];
- const requestedModules=Array.isArray(setup.modules)?[...new Set(setup.modules)]:[];
- const repository=String(setup.repository||'').trim(),requestedApplicationId=String(setup.applicationId||'').trim();
- if(requestedPlatforms.some(p=>!['android','web','ios'].includes(p))||requestedModules.some(m=>!allowedModules.has(m))||
-  repository&&!/^[A-Za-z0-9._-]{1,100}$/.test(repository)||requestedApplicationId&&!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(requestedApplicationId))throw Error('Invalid requested setup');
  const ticket=generation;
- await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if((await tx.get(ref)).exists()) throw new Error('App already exists');tx.set(ref,{...identityMetadata(id),name:name.trim(),connected:false,modules:[],requestedPlatforms,requestedModules,repository,requestedApplicationId,createdAt:serverTimestamp()});});
+ await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if((await tx.get(ref)).exists()) throw new Error('App already exists');tx.set(ref,{...identityMetadata(id),name:name.trim(),connected:false,modules:[],createdAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
 };
 window.appcoreSaveModules = async (id, modules) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
- if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m))) throw new Error('Invalid configuration');
+ if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m)||id==='exmore'&&!exmoreSimpleModules.has(m))) throw new Error('Invalid configuration');
  const ticket = generation;
  await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if(!(await tx.get(ref)).exists())throw new Error('App missing');tx.update(ref,{modules:[...new Set(modules)],updatedAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
@@ -117,13 +112,11 @@ window.appcoreCheckGateway=async(id)=>{
 };
 
 window.appcoreConfigDraft=async(id,platform,input,revision,scope='production')=>{
- if(id==='hatchtracker'&&(scope!=='pilot'||platform!=='android'))throw Error('HatchTracker pilot Android only');
  if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
  const ticket=generation,ref=doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform));
  if(input===undefined){return runTransaction(db,async tx=>{const d=await tx.get(ref);return d.exists()?d.data():{revision:0,config:normalizeConfig({})};});}
- const config=normalizeConfig(input);
- if(id==='hatchtracker'&&(Object.keys(config.flags).length||config.minimumVersion||config.message))throw Error('HatchTracker maintenance only');
+ const config=normalizeConfig(id==='exmore'?{...input,flags:{}}:input);
  return runTransaction(db,async tx=>{const app=await tx.get(doc(db,'apps',id)),old=await tx.get(ref);if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||!app.exists())throw Error('Session or app unavailable');const current=old.exists()?old.data().revision:0;if(current!==revision)throw Error('Revision conflict');tx.set(ref,{appId:id,platform,revision:current+1,config,updatedAt:serverTimestamp()});return {revision:current+1,config};});
 };
 
@@ -133,7 +126,7 @@ async function appcoreOperations(name,data){
  const app=await runTransaction(db,tx=>tx.get(doc(db,'apps',id)));
  if(!app.exists()||ticket!==generation)throw Error('App unavailable');
  const defaults=['releases','notifications','analytics','crashes','remote','alerts',...(id==='3al-tabloh'?['web','content','database']:[])];
- const modules=app.data().modules??defaults;
+ const modules=(app.data().modules??defaults).filter(m=>id!=='exmore'||exmoreSimpleModules.has(m));
  if(name==='publishRelease'){
   if(data.confirm!==true||!/^[A-Za-z0-9]{20}$/.test(data.draftId)||!(app.data().modules??defaults).includes('releases'))throw Error('Invalid publication');
   return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(id==='sona3'&&(!/^https:\/\/github\.com\/drkarimelshenawy\/Sona3\/releases\/download\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.apk$/.test(url.href)||!/^[a-f0-9]{64}$/.test(d.sha256??'')))throw Error('Invalid Sona3 signed release');if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),...(id==='sona3'?{sha256:d.sha256}:{}),mandatory:false,publishedAt:serverTimestamp()});
@@ -160,8 +153,18 @@ return {published:true,code:d.code};});
 }
 
 // Explicit owner publication; local functionality is never gated by this record.
+window.appcoreRemoteState=async(id,platform,scope)=>{
+ if(!ready||auth.currentUser?.uid!==owner||!['pilot','production'].includes(scope))throw Error('Unauthorized or invalid scope');
+ const ticket=generation,{targetFor}=await import('./integration-v1.mjs'),target=targetFor(id,platform);
+ const draft=await window.appcoreConfigDraft(id,platform,undefined,undefined,scope);
+ const published=await getDoc(doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform));
+ let allowed=true;if(id==='sona3'&&scope==='production'){const cap=await getDoc(doc(db,'simpleTrustedCapabilities','sona3_'+platform));allowed=cap.data()?.state==='verified'&&cap.data()?.remoteConfigV2===true;}
+ if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session changed');
+ const value=published.data(),valid=value&&value.expiresAt>Date.now();
+ return {draft,allowed,config:valid?{maintenance:value.maintenance,flags:value.flags}:{maintenance:false,flags:{}},expiresAt:valid?value.expiresAt:null};
+};
 window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='production')=>{
- if((['sona3','hatchtracker'].includes(id)&&scope!=='pilot')||(id==='hatchtracker'&&platform!=='android')||!['pilot','production'].includes(scope))throw Error('Invalid scope');
+ if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
  if(!ready||auth.currentUser?.uid!==owner||confirm!==true)throw Error('Unauthorized or unconfirmed');
  const {targetFor,publicConfig}=await import('./integration-v1.mjs');
  const target=targetFor(id,platform),ticket=generation;
@@ -170,7 +173,8 @@ window.appcorePublishConfig=async(id,platform,expectedRevision,confirm,scope='pr
   const draft=await tx.get(doc(db,scope==='pilot'?'pilotConfigDrafts':'configDrafts',configId(id,platform)));
   const ref=doc(db,scope==='pilot'?'pilotConfigs':'publicConfigs',target.projectId+'_'+platform),old=await tx.get(ref);
   if(ticket!==generation||auth.currentUser?.uid!==owner||!app.exists()||!(app.data().modules??['remote']).includes('remote')||!draft.exists()||draft.data().revision!==expectedRevision)throw Error('Draft changed');
-  const config=normalizeConfig(draft.data().config);
+  if(id==='sona3'&&scope==='production'){const cap=await tx.get(doc(db,'simpleTrustedCapabilities','sona3_'+platform));if(cap.data()?.state!=='verified'||cap.data()?.remoteConfigV2!==true)throw Error('Production remote control not verified for this platform');}
+  const config=normalizeConfig(id==='exmore'?{...draft.data().config,flags:{}}:draft.data().config);
   const value=publicConfig({schemaVersion:1,...target,revision:(old.exists()?old.data().revision:0)+1,expiresAt:Date.now()+23*3600000,maintenance:config.maintenance,flags:config.flags},target);
 
 tx.set(ref,value);
@@ -279,10 +283,10 @@ window.appcoreBulletin = async (id, action, input={}) => {
   const ticket=generation;
 
   if(!ready || user?.uid!==owner ||
-     !['exmore','3al-tabloh','sona3','hatchtracker'].includes(id))
+     !['exmore','3al-tabloh','sona3'].includes(id))
     throw Error('Unauthorized');
 
-  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(['sona3','hatchtracker'].includes(id)&&scope!=='pilot'))throw Error('Invalid scope');
+  const scope=input.scope??'production';if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
   const ref=doc(db,scope==='pilot'?'pilotBulletins':'publicBulletins',id);
 
   return runTransaction(db,async tx=>{
@@ -471,29 +475,13 @@ window.appcoreOperationalQueue=async(id,action,input={})=>{
 
 window.appcoreRegisteredDevices=async(id)=>{
  const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);
- if(!ready||user?.uid!==owner||!['exmore','altabloh','hatchtracker'].includes(project))throw Error('Unauthorized');
+ if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');
  const snap=await getDocs(query(collection(db,'registeredDevices',project,'items'),orderBy('lastSeen','desc'),limit(100)));
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
- return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({id:r.id,platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
+ const rows=snap.docs.map(d=>d.data());
+ return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
 };
 
-window.appcoreHatchtrackerRecipients=async()=>{
- const check=requireSimpleOwner();
- const cap=await getDoc(doc(db,'simpleTrustedCapabilities','hatchtracker_android'));check();
- if(cap.data()?.state!=='verified')return [];
- const snap=await getDocs(query(collection(db,'hatchtrackerPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));check();
- return snap.docs.map(d=>({id:d.id,platform:d.data().platform,versionCode:d.data().versionCode,lastSeen:d.data().updatedAt})).filter(v=>v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>0);
-};
-window.registerHatchtrackerPilot=async(confirm)=>{
- const check=requireSimpleOwner();if(confirm!==true)throw Error('Confirmation required');
- return runTransaction(db,async tx=>{
-  const ref=doc(db,'apps','hatchtracker'),record=await tx.get(ref);check();
-  if(record.exists())return {status:'already_registered'};
-  tx.set(ref,{...identityMetadata('hatchtracker'),name:'HatchTracker',englishName:'HatchTracker',channel:'development',state:'pilot',modules:['remote','notifications','releases'],createdAt:serverTimestamp()});
-  return {status:'registered'};
- });
-};
 window.appcoreWebPush=async(action,input={})=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  if(action==='list'){const snap=await getDocs(query(collection(db,'webPushSubscriptions'),orderBy('updatedAt','desc'),limit(30)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.docs.map(d=>({id:d.id,updatedAt:d.data().updatedAt}));}
@@ -523,20 +511,13 @@ window.appcoreSona3ProviderStatus=async()=>{
 };
 window.appcoreDiagnosticSnapshot=async(id)=>{const user=auth.currentUser,ticket=generation,project=canonicalProjectId(id);if(!ready||user?.uid!==owner||!['exmore','altabloh'].includes(project))throw Error('Unauthorized');const snap=await getDocs(query(collection(db,'diagnosticSnapshots'),where(documentId(),'==',project),limit(1)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.empty?null:snap.docs[0].data()};
 
-window.appcoreDispatchOperation=async(operation,notificationId='',stableInvocation)=>{
+window.appcoreDispatchOperation=async(operation,notificationId='')=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
- const key='appcore:operation:'+operation+':'+notificationId;let invocation=stableInvocation||sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
+ const key='appcore:operation:'+operation+':'+notificationId;let invocation=sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':invocation},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
- if(!r.ok){
-  let failure={};try{failure=await r.json()}catch{}
-  const error=Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب');
-  // This gateway response occurs before the write to GitHub. Transport failures
-  // and unconfirmed writes deliberately never get this retry marker.
-  if(r.status===409&&failure.stage==='operation_busy_or_unavailable')error.safeToRetry=true;
-  throw error;
- }
+ if(!r.ok){let failure={};try{failure=await r.json()}catch{}throw Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب')}
  const v=await r.json();
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
@@ -610,6 +591,53 @@ window.appcoreSonaPush=async(pairing,confirmed,notice=null)=>{
  return id;
 };
 
+// ExMore signed build 84+: only owner-visible linked push subscriptions.
+window.appcoreExmorePushDevices=async()=>{
+ const check=requireSimpleOwner();
+ const snap=await getDocs(query(collection(db,'exmorePushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ const rows=await Promise.all(snap.docs.map(async d=>{
+  const [row,alias]=await Promise.all([getDoc(doc(db,'registeredDevices','exmore','items',d.id)),getDoc(doc(db,'universalDeviceAliases','exmore_android','items',d.id))]);
+  const v=row.data();return row.exists()&&v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>=84?{id:d.id,name:alias.data()?.name||'',platform:v.platform,versionCode:v.versionCode,lastSeen:v.lastSeen}:null;
+ }));
+ check();return rows.filter(Boolean);
+};
+window.appcoreExmoreInstallationPush=async(installation,notice,confirmed)=>{
+ const check=requireSimpleOwner(),title=notice?.title?.trim(),body=notice?.body?.trim();
+ if(confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation)||!title||title.length>80||!body||body.length>400)throw Error('Invalid ExMore notice');
+ const id=crypto.randomUUID();
+ await runTransaction(db,async tx=>{
+  const [app,reg,sub]=await Promise.all([tx.get(doc(db,'apps','exmore')),tx.get(doc(db,'registeredDevices','exmore','items',installation)),tx.get(doc(db,'exmorePushSubscriptions',installation))]);
+  check();if(!app.data()?.modules?.includes('notifications')||!reg.exists()||reg.data().platform!=='android'||reg.data().versionCode<84||!sub.exists())throw Error('Target unavailable');
+  tx.set(doc(db,'webPushJobs',id),{appId:'exmore',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ });return id;
+};
+window.appcoreExmorePushStatus=async(id)=>{
+ const check=requireSimpleOwner();if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid request');
+ const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='exmore')throw Error('Unknown ExMore job');return v.status;
+};
+window.appcoreHatchtrackerPushDevices=async()=>{
+ const check=requireSimpleOwner(),snap=await getDocs(query(collection(db,'hatchtrackerPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ const rows=await Promise.all(snap.docs.map(async d=>{
+  const row=await getDoc(doc(db,'registeredDevices','hatchtracker','items',d.id)),v=row.data(),sub=d.data();
+  return row.exists()&&v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>0&&sub.platform==='android'&&sub.versionCode===v.versionCode?{id:d.id,platform:'android',versionCode:v.versionCode,lastSeen:v.lastSeen}:null;
+ }));check();return rows.filter(Boolean);
+};
+window.appcoreHatchtrackerInstallationPush=async(installation,notice,confirmed)=>{
+ const check=requireSimpleOwner(),title=notice?.title?.trim(),body=notice?.body?.trim();
+ if(confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation)||!title||title.length>80||!body||body.length>400)throw Error('Invalid HatchTracker notice');
+ const id=crypto.randomUUID();
+ await runTransaction(db,async tx=>{
+  const [app,reg,sub]=await Promise.all([tx.get(doc(db,'apps','hatchtracker')),tx.get(doc(db,'registeredDevices','hatchtracker','items',installation)),tx.get(doc(db,'hatchtrackerPushSubscriptions',installation))]);
+  check();const r=reg.data(),s=sub.data();
+  if(!app.data()?.modules?.includes('notifications')||!r||!s||r.platform!=='android'||s.platform!=='android'||!Number.isSafeInteger(r.versionCode)||r.versionCode<1||s.versionCode!==r.versionCode)throw Error('Target unavailable');
+  tx.set(doc(db,'webPushJobs',id),{appId:'hatchtracker',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ });return id;
+};
+window.appcoreHatchtrackerPushStatus=async(id)=>{
+ const check=requireSimpleOwner();if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('Invalid request');
+ const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='hatchtracker')throw Error('Unknown HatchTracker job');return v.status;
+};
+
 window.appcoreSonaInstallations=async()=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
@@ -621,8 +649,23 @@ window.appcoreSonaInstallationPush=async(installation,notice,confirmed)=>{
  if(!ready||auth.currentUser?.uid!==owner||confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation))throw Error('Invalid request');
  const title=notice?.title?.trim(),body=notice?.body?.trim();
  if(typeof title!=='string'||!title||title.length>80||typeof body!=='string'||!body||body.length>400)throw Error('Invalid notice');
- const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ const probe=notice?.probeVersion;if(probe!==undefined&&(!Number.isSafeInteger(probe)||probe<62011||probe>2100000000))throw Error('Invalid V2 probe build');
+ const id=crypto.randomUUID();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',installation,title,body,status:'queued',createdAt:serverTimestamp(),...(probe===undefined?{}:{probeVersion:probe})});
  return id;
+};
+
+window.appcoreSonaGroupProbe=async(action,input={})=>{
+ const check=requireSimpleOwner();
+ if(action==='read'){
+  if(!/^[a-f0-9-]{36}$/.test(input.id??''))throw Error('Invalid probe ID');
+  const snap=await getDoc(doc(db,'webPushJobs',input.id));check();const v=snap.data();
+  if(!v||v.appId!=='sona3'||!Array.isArray(v.probeInstallations))throw Error('Unknown group test');
+  return {status:v.status,accepted:v.probeAccepted??null,skipped:v.probeSkipped??null,uncertain:v.probeUncertain??null};
+ }
+ if(!['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)||action!=='queue'||input.confirm!==true)throw Error('Explicit test approval required');
+ const {ids,audience,versionCode,platform}=input,title=input.title?.trim(),body=input.body?.trim();
+ if(!Array.isArray(ids)||ids.length<1||ids.length>5||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(x))||!['android','web','all'].includes(platform)||!['all','version'].includes(audience)||!Number.isSafeInteger(versionCode)||versionCode>2100000000||(audience==='all'?versionCode!==0:versionCode<62011)||!title||title.length>80||!body||body.length>400)throw Error('Invalid group test');
+ const id=crypto.randomUUID();check();await setDoc(doc(db,'webPushJobs',id),{appId:'sona3',probeInstallations:ids,probeAudience:audience,probeGroupVersion:versionCode,probePlatform:platform,title,body,status:'queued',createdAt:serverTimestamp()});return id;
 };
 
 function requireSimpleOwner(){
@@ -673,61 +716,20 @@ window.appcoreStageApk=async(app,file,confirm)=>{
  if(staged.sha256!==sha||staged.size!==file.size||staged.url!==spec.url||!Number.isSafeInteger(staged.releaseId)||!Number.isSafeInteger(staged.assetId))throw Error('Invalid upload receipt');
  return {...staged,confirm:true};
 };
-window.appcoreBroadcastCapabilities=async(app)=>{
- const check=requireSimpleOwner(),project=canonicalProjectId(app),platforms=broadcastPlatforms(project,'all');
- const rows=await Promise.all(platforms.map(p=>getDoc(doc(db,'simpleTrustedCapabilities',project+'_'+p))));
- check();return Object.fromEntries(platforms.map((p,i)=>[p,{all:supportsBroadcast(rows[i].data(),'all'),version:supportsBroadcast(rows[i].data(),'version')}]));
-};
-window.appcoreSimpleNotifications=centralNotifications({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
- assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args)});
-window.appcoreSimpleMaintenance=maintenanceOperations({db,doc,getDoc,getDocs,query,collection,orderBy,limit,runTransaction,serverTimestamp,
- assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),status:commit=>window.appcoreOperationStatus(commit)});
-window.appcoreSimpleAliases=async(app,key,name)=>{
- const check=requireSimpleOwner(),project=canonicalProjectId(app);
- const {validAlias}=await import('./device-directory.mjs');
- const registry=collection(db,'simpleDeviceAliases',project,'items');
- if(key===undefined){
-  const result=await getDocs(query(registry,limit(200)));check();
-  return Object.fromEntries(result.docs.map(d=>[d.id,d.data().name]));
- }
- if(!/^(registered|installation|subscription|paired|administrative):[A-Za-z0-9_-]{1,128}$/.test(key))throw Error('Invalid registry identity');
- check();
- await setDoc(doc(registry,key),{name:validAlias(name),updatedAt:serverTimestamp()});
-};
-window.appcoreSimpleCapabilities=async(app,platform)=>{
- const check=requireSimpleOwner(),project=canonicalProjectId(app);
- const {summarizeCapabilityReports}=await import('./capability-summary.mjs');
- if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(project+'_'+platform))throw Error('Unsupported capability target');
- const snapshot=await getDocs(query(collection(db,'simpleCapabilityReports',project+'_'+platform,'items'),orderBy('reportedAt','desc'),limit(100)));
- check();
- return summarizeCapabilityReports(snapshot.docs.map(d=>d.data()),platform);
-};
-window.appcoreSimpleOverview=async app=>{
- const check=requireSimpleOwner(),project=canonicalProjectId(app);
- if(!['sona3','altabloh','exmore'].includes(project))throw Error('Invalid application');
- const targets=project==='exmore'?['android']:['android','web'];
- const [legacy,...records]=await Promise.all([
-  getDoc(doc(db,'publishedReleases',app)),
-  ...targets.map(platform=>getDoc(doc(db,'simpleReleases',project+'_'+platform+'_production')))
- ]);
- check();
- return Object.fromEntries(targets.map((platform,i)=>{
-  const v2=records[i].data(), current=platform==='android'?legacy.data():null;
-  if(v2&&(!current||v2.versionCode>=current.code))return [platform,{version:v2.versionName,code:v2.versionCode,stopped:v2.stopped}];
-  return [platform,current?{version:current.version,code:current.code}:null];
- }));
-};
 
-window.appcoreSimpleLegacyDevices=async app=>{
- const check=requireSimpleOwner(),project=canonicalProjectId(app);
- if(!['exmore','altabloh','sona3'].includes(project))throw Error('Invalid application');
- const [paired,registrations]=await Promise.all([
-  getDocs(query(collection(db,'pairedDevices',project,'items'),orderBy('lastSeen','desc'),limit(100))),
-  window.appcoreDevices(app,'list')
- ]);
- check();
- const fields=({id,platform,versionCode,lastSeen})=>({id,platform,versionCode,lastSeen});
- return {paired:paired.docs.map(d=>fields({...d.data(),id:d.id})),registrations:registrations.map(fields)};
+window.appcoreBroadcastV2=broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreUniversalInstallations=async(app,platform)=>{
+ const check=requireSimpleOwner(),project=canonicalProjectId(app),target=project+'_'+platform;
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target))throw Error('Unsupported target');
+ const snap=await getDocs(query(collection(db,'universalInstallations',target,'items'),orderBy('lastSeen','desc'),limit(100)));check();
+ const rows=snap.docs.map(d=>({id:d.id,...d.data()}));
+ const aliasSnap=await getDocs(query(collection(db,'universalDeviceAliases',target,'items'),limit(100)));check();const aliases=new Map(aliasSnap.docs.map(d=>[d.id,d.data().name]));
+ return {summary:summarizeInstallations(rows),rows:rows.map(d=>({id:d.id,name:aliases.get(d.id)||'',versionCode:d.versionCode,pushEnabled:d.pushEnabled,lastSeen:d.lastSeen,features:d.features}))};
+};
+window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
+ const check=requireSimpleOwner(),target=canonicalProjectId(app)+'_'+platform;
+ if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target)||! /^(?:[A-Za-z0-9_-]{1,128})$/.test(uid)||typeof name!=='string'||!name.trim()||name.length>60||/[\u0000-\u001f<>]/.test(name))throw Error('Invalid alias');
+ check();await setDoc(doc(db,'universalDeviceAliases',target,'items',uid),{name:name.trim(),updatedAt:serverTimestamp()});
 };
 
 /** Owner-only account directory. No tokens, device joins or data exports. */
@@ -763,4 +765,18 @@ window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
  const batch=writeBatch(db);batch.set(marker,{deletedAt:serverTimestamp()});batch.delete(ref);await batch.commit();
  const [remaining,blocked]=await Promise.all([getDocFromServer(ref),getDocFromServer(marker)]);
  if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||remaining.exists()||!blocked.exists())throw Error('Deletion not confirmed');
+};
+
+window.appcoreHatchtrackerPilot=async(action,input={})=>{
+ if(!ready||auth.currentUser?.uid!==owner)throw Error('Unauthorized');
+ const ticket=generation,check=()=>{if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended')};
+ const app=doc(db,'apps','hatchtracker'),config=doc(db,'pilotConfigs','hatchtracker_android'),bulletin=doc(db,'pilotBulletins','hatchtracker'),release=doc(db,'simpleReleases','hatchtracker_android_production');
+ if(action==='read'){const [x,c,b,r,d]=await Promise.all([getDoc(app),getDoc(config),getDoc(bulletin),getDoc(release),getDocs(query(collection(db,'registeredDevices','hatchtracker','items'),orderBy('lastSeen','desc'),limit(50)))]);check();return {registered:x.exists(),maintenance:c.data()||null,bulletin:b.data()||null,release:r.exists()?{versionName:r.data().versionName,stopped:r.data().stopped,revision:r.data().revision}:null,devices:d.docs.map(x=>({platform:x.data().platform,versionCode:x.data().versionCode,lastSeen:x.data().lastSeen}))};}
+ if(input.confirm!==true)throw Error('Confirmation required');
+ if(action==='register'){await runTransaction(db,async tx=>{const old=await tx.get(app);check();if(!old.exists())tx.set(app,{...identityMetadata('hatchtracker'),name:'HatchTracker',modules:['releases','notifications','remote','content'],channel:'development',state:'pilot',connected:false,createdAt:serverTimestamp()})});check();return}
+ const target=action==='maintenance'?config:action==='bulletin'?bulletin:action==='stop'?release:null;if(!target)throw Error('Invalid operation');
+ await runTransaction(db,async tx=>{const old=await tx.get(target);check();const revision=old.data()?.revision||0;if(revision!==input.revision)throw Error('Revision changed');
+ if(action==='maintenance'){if(typeof input.active!=='boolean')throw Error('Invalid maintenance');tx.set(target,{schemaVersion:1,projectId:'hatchtracker',platform:'android',revision:revision+1,expiresAt:Date.now()+21600000,maintenance:input.active,flags:{}})}
+ else if(action==='bulletin'){if(typeof input.active!=='boolean'||typeof input.title!=='string'||!input.title.trim()||input.title.length>100||typeof input.body!=='string'||!input.body.trim()||input.body.length>1000)throw Error('Invalid announcement');tx.set(target,{appId:'hatchtracker',title:input.title.trim(),body:input.body.trim(),active:input.active,revision:revision+1,updatedAt:serverTimestamp()})}
+ else{if(!old.exists())throw Error('No release');tx.update(target,{stopped:true,revision:revision+1,updatedAt:serverTimestamp()})}});check();
 };

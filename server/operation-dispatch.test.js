@@ -30,21 +30,3 @@ test('exact owner receipt denies anonymous access and returns only matching safe
  const body=await r.json();assert.equal(body.status,'completed');assert.equal(body.conclusion,'success');assert.equal(body.url,'https://github.com/drkarimelshenawy/AppCore/actions/runs/42');assert.doesNotMatch(JSON.stringify(body),/private|evil/);
  const missing=await ownerOperationStatus(req(),env,async()=>new Response(null),async()=>Response.json({workflow_runs:[]}));assert.equal((await missing.json()).status,'not-observed');
 });
-
-test('exact previous commit prevents overwriting a request before its workflow appears',async()=>{
- const previous='c'.repeat(40),blob='b'.repeat(40),invocation='00000000-0000-4000-8000-000000000003';
- const old={path:'.appcore/operation-request.json',sha:blob,encoding:'base64',content:btoa(JSON.stringify({operation:'health',notificationId:'',invocation}))};
- let writes=0,completed=false;
- const mock=async(url,options)=>{
-  if(options.method==='PUT'){writes++;return Response.json({commit:{sha}});}
-  if(url.includes('/commits?'))return Response.json([{sha:previous}]);
-  if(url.includes('/actions/'))return Response.json({workflow_runs:completed?[{head_sha:previous,head_branch:'feat/appcore-command-center',status:'completed'}]:[]});
-  return Response.json(old);
- };
- await assert.rejects(dispatchOperation({operation:'analytics',confirm:true},{token:'write',readToken:'read',invocation:job,fetchImpl:mock}),e=>e.stage==='operation_busy_or_unavailable');
- assert.equal(writes,0);
- assert.equal((await dispatchOperation({operation:'health',confirm:true},{token:'write',readToken:'read',invocation,fetchImpl:mock})).commit,previous);
- completed=true;
- assert.equal((await dispatchOperation({operation:'analytics',confirm:true},{token:'write',readToken:'read',invocation:job,fetchImpl:mock})).commit,sha);
- assert.equal(writes,1);
-});
