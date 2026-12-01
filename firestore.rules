@@ -160,6 +160,10 @@ service cloud.firestore {
         || (d.jobCollection == 'webPushJobs' && (
           (d.projectId == 'altabloh' && d.platform == 'web'
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.uid == d.target)
+          || (d.projectId == 'altabloh' && d.platform == 'android'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.appId == 'altabloh'
+            && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation == d.target
+            && exists(/databases/$(database)/documents/altablohAndroidPushSubscriptions/$(d.target)))
           || (d.projectId == 'sona3' && d.platform in ['android','web']
             && getAfter(/databases/$(database)/documents/webPushJobs/$(id)).data.installation == d.target
             && get(/databases/$(database)/documents/sona3Installations/$(d.target)).data.platform == d.platform)
@@ -592,6 +596,35 @@ service cloud.firestore {
         && (request.time >= resource.data.lastSeen + duration.value(1,'h') || request.resource.data.versionCode > resource.data.versionCode))
         || (appId != 'altabloh' && request.time >= resource.data.lastSeen + duration.value(1,'h')));
     allow delete: if owner() || installation();
+  }
+
+  // AlTabloh Android FCM consent is independent from the anonymous device registry.
+  match /altablohAndroidPushSubscriptions/{uid} {
+    function self() {return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous';}
+    function valid() {
+      let d=request.resource.data;
+      return d.keys().hasOnly(['platform','versionCode','token','updatedAt'])
+        && d.platform == 'android' && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
+        && d.token is string && d.token.size() >= 20 && d.token.size() <= 4096 && d.updatedAt == request.time;
+    }
+    allow read: if owner();
+    allow create: if self() && valid();
+    allow update: if self() && valid() && request.resource.data.versionCode >= resource.data.versionCode
+      && (request.time >= resource.data.updatedAt + duration.value(1,'m') || request.resource.data.versionCode > resource.data.versionCode);
+    allow delete: if owner() || self();
+  }
+  match /webPushJobs/{id} {
+    allow create: if owner() && id.matches('[a-f0-9-]{36}')
+      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.appId == 'altabloh' && request.resource.data.status == 'queued'
+      && request.resource.data.installation.matches('[A-Za-z0-9_-]{1,128}')
+      && request.resource.data.title is string && request.resource.data.title.size()>0 && request.resource.data.title.size()<=80
+      && request.resource.data.body is string && request.resource.data.body.size()>0 && request.resource.data.body.size()<=400
+      && request.resource.data.createdAt == request.time
+      && exists(/databases/$(database)/documents/altablohAndroidPushSubscriptions/$(request.resource.data.installation))
+      && getAfter(/databases/$(database)/documents/simpleOperations/$(id)).data.projectId == 'altabloh'
+      && getAfter(/databases/$(database)/documents/simpleOperations/$(id)).data.platform == 'android'
+      && getAfter(/databases/$(database)/documents/simpleOperations/$(id)).data.target == request.resource.data.installation;
   }
   // Explicit Web test subscription; tokens are never publicly readable.
   match /webPushSubscriptions/{uid} {

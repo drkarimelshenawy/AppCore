@@ -711,3 +711,8 @@ window.appcoreSimpleLegacyDevices=async app=>{
  const fields=({id,platform,versionCode,lastSeen})=>({id,platform,versionCode,lastSeen});
  return {paired:paired.docs.map(d=>fields({...d.data(),id:d.id})),registrations:registrations.map(fields)};
 };
+
+window.appcoreAlTablohAndroidPush=async()=>{
+ const check=requireSimpleOwner(),rows=await getDocs(query(collection(db,'altablohAndroidPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ check();return rows.docs.map(d=>({id:d.id,platform:d.data().platform,versionCode:d.data().versionCode,updatedAt:d.data().updatedAt}));
+};

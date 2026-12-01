@@ -4,6 +4,7 @@ export function notificationTarget(app, platform, target) {
   const project = canonicalProjectId(app);
   if (platform === 'android' && ['exmore','altabloh'].includes(project) && target === 'test') return {collection:'operationsNotifications', job:{appId:project,audience:'test'}};
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(target || '')) throw Error('Invalid device');
+  if (project === 'altabloh' && platform === 'android') return {collection:'webPushJobs', device:['altablohAndroidPushSubscriptions',target], job:{appId:project,installation:target}};
   if (project === 'altabloh' && platform === 'web') return {collection:'webPushJobs', device:['webPushSubscriptions',target], job:{uid:target}};
   if (project === 'sona3' && ['web','android'].includes(platform)) return {collection:'webPushJobs', device:['sona3Installations',target], job:{appId:project,installation:target}};
   throw Error('Unsupported audience');
