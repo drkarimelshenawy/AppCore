@@ -476,6 +476,15 @@ window.appcoreRegisteredDevices=async(id)=>{
  return {sampled:rows.length,active24h:rows.filter(r=>r.lastSeen?.toMillis?.()>Date.now()-86400000).length,rows:rows.map(r=>({id:r.id,platform:r.platform,versionCode:r.versionCode,lastSeen:r.lastSeen}))};
 };
 
+window.appcoreExmorePushDevices=async()=>{
+ const check=requireSimpleOwner();
+ const snap=await getDocs(query(collection(db,'exmorePushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ const rows=await Promise.all(snap.docs.map(async d=>{
+  const row=await getDoc(doc(db,'registeredDevices','exmore','items',d.id));
+  const v=row.data();return row.exists()&&v.platform==='android'&&v.versionCode>=84?{id:d.id,platform:v.platform,versionCode:v.versionCode,lastSeen:v.lastSeen}:null;
+ }));
+ check();return rows.filter(Boolean);
+};
 window.appcoreWebPush=async(action,input={})=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
  if(action==='list'){const snap=await getDocs(query(collection(db,'webPushSubscriptions'),orderBy('updatedAt','desc'),limit(30)));if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return snap.docs.map(d=>({id:d.id,updatedAt:d.data().updatedAt}));}
