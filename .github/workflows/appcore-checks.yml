@@ -25,6 +25,9 @@ jobs:
       - run: node -e 'JSON.parse(require("fs").readFileSync("firebase.json")); JSON.parse(require("fs").readFileSync("functions/package.json"))'
 
       - run: node --test functions/test/*.test.js
+      - run: node --test tests/final-operations.test.mjs tests/operations.test.mjs tests/broadcast-v2.test.mjs
+      - run: node --check dashboard/release-manager.mjs
+      - run: node --check dashboard/central-release.mjs
       - run: node -e 'JSON.parse(require("fs").readFileSync("firestore.indexes.json"))'
       - uses: actions/setup-java@v4
         with:
