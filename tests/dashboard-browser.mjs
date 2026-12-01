@@ -117,6 +117,8 @@ async function run(width,height){
  assert.equal(await page.locator('.release-step').count(),4);
  assert.equal(await page.locator('.release-advanced').filter({has:page.getByText('خيارات متقدمة',{exact:true})}).evaluate(x=>x.open),false);
  assert.equal(await page.getByLabel('اختيار APK').isVisible(),false);
+ assert.deepEqual(await page.getByRole('combobox',{name:'سياسة التحديث'}).locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['optional']);
+ await page.getByRole('combobox',{name:'التطبيق',exact:true}).selectOption('3al-tabloh');
  await page.getByRole('combobox',{name:'سياسة التحديث'}).selectOption('deadline');
  assert.equal(await page.getByLabel('موعد بدء الإلزام').isVisible(),true);
  await page.getByRole('combobox',{name:'سياسة التحديث'}).selectOption('optional');
