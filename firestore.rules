@@ -508,7 +508,8 @@ service cloud.firestore {
     let key = d.projectId + '_' + d.sha256;
     let a = get(/databases/$(database)/documents/simpleApkAttestations/$(key)).data;
     return d.sha256.matches('[a-f0-9]{64}') && a.verification == 'verified'
-      && a.projectId == d.projectId && a.applicationId == (d.projectId == 'exmore' ? 'com.exmore.app' : d.projectId == 'altabloh' ? 'com.altabloh.app' : 'com.sona3.app') && a.sha256 == d.sha256 && a.signerSha256 == d.signerSha256
+      && a.projectId == d.projectId && a.applicationId == (d.projectId == 'exmore' ? 'com.exmore.app' : d.projectId == 'altabloh' ? 'com.altabloh.app' : d.projectId == 'hatchtracker' ? 'com.hatchtracker.app' : 'com.sona3.app') && a.sha256 == d.sha256 && a.signerSha256 == d.signerSha256
+      && (d.projectId != 'hatchtracker' || d.signerSha256 == 'cb4fb170917ad565b33be0ebda9f7f97e2c21e59745739eba86253f6eff91c84')
       && a.url == d.url && a.size == d.size && a.versionCode == d.versionCode && a.versionName == d.versionName;
   }
   match /simpleApkAttestations/{id} {
@@ -520,10 +521,11 @@ service cloud.firestore {
     allow get: if owner();
     allow list: if owner() && request.query.limit <= 50;
     allow create: if owner() && request.resource.data.keys().hasOnly(['projectId','url','size','sha256','status','createdAt','releaseId','assetId'])
-      && request.resource.data.projectId in ['exmore','altabloh','sona3']
+      && request.resource.data.projectId in ['exmore','altabloh','sona3','hatchtracker']
       && request.resource.data.sha256.matches('[a-f0-9]{64}')
       && id == request.resource.data.projectId + '_' + request.resource.data.sha256
       && request.resource.data.url is string && request.resource.data.url.size() <= 400
+      && (request.resource.data.projectId != 'hatchtracker' || (!request.resource.data.keys().hasAny(['releaseId','assetId']) && request.resource.data.url.matches('https://github[.]com/drkarimelshenawy/HatchTracker/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+[.]apk')))
       && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 104857600
       && request.resource.data.status == 'queued' && request.resource.data.createdAt == request.time
       && ((!request.resource.data.keys().hasAny(['releaseId','assetId'])) || (request.resource.data.releaseId is int && request.resource.data.releaseId > 0 && request.resource.data.assetId is int && request.resource.data.assetId > 0
@@ -534,7 +536,8 @@ service cloud.firestore {
     let d = request.resource.data;
     return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
       && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
-      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3']
+      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3','hatchtracker']
+      && (d.projectId != 'hatchtracker' || (d.platform == 'android' && d.channel == 'production'))
       && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
       && d.state == state && d.revision is int && d.revision > 0
       && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
@@ -564,7 +567,7 @@ service cloud.firestore {
   }
   function simpleExmorePolicy() {
     let d = request.resource.data;
-    return d.projectId != 'exmore' || (d.platform == 'android' && d.mode == 'optional'
+    return !(d.projectId in ['exmore','hatchtracker']) || (d.platform == 'android' && d.mode == 'optional'
       && d.minimumVersion == 0 && d.availableAt == 0 && d.mandatoryAt == 0);
   }
   function existingExmoreEmergencyStop() {
@@ -573,7 +576,7 @@ service cloud.firestore {
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt']);
   }
   match /simpleReleases/{id} {
-    allow get: if owner() || (id in ['exmore_android_production','altabloh_android_production','altabloh_web_production','sona3_android_production','sona3_web_production'] && (!exists(/databases/$(database)/documents/simpleReleases/$(id)) || (resource.data.state == 'published' && resource.data.channel == 'production')));
+    allow get: if owner() || (id in ['exmore_android_production','altabloh_android_production','altabloh_web_production','sona3_android_production','sona3_web_production','hatchtracker_android_production'] && (!exists(/databases/$(database)/documents/simpleReleases/$(id)) || (resource.data.state == 'published' && resource.data.channel == 'production')));
     allow list: if owner();
     allow create: if owner() && simpleReleaseShape(id,'published') && simpleExmorePolicy() && request.resource.data.revision == 1;
     allow update: if owner() && simpleReleaseShape(id,'published')
