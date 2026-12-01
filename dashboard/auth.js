@@ -18,6 +18,7 @@ const owner = "bnPCGBPKIcT0zbMlOcd6Z6ttGr22";
 let generation = 0;
 let ready = false;
 const allowedModules = new Set(['releases','notifications','analytics','crashes','remote','alerts','web','content','database']);
+const exmoreSimpleModules=new Set(['releases','notifications','remote','content']);
 window.appcoreCreateApp = async (id,name) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
  if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || typeof name !== 'string' || !name.trim() || name.length>100) throw new Error('Invalid app');
@@ -28,7 +29,7 @@ window.appcoreCreateApp = async (id,name) => {
 };
 window.appcoreSaveModules = async (id, modules) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
- if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m))) throw new Error('Invalid configuration');
+ if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m)||id==='exmore'&&!exmoreSimpleModules.has(m))) throw new Error('Invalid configuration');
  const ticket = generation;
  await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if(!(await tx.get(ref)).exists())throw new Error('App missing');tx.update(ref,{modules:[...new Set(modules)],updatedAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
@@ -125,7 +126,7 @@ async function appcoreOperations(name,data){
  const app=await runTransaction(db,tx=>tx.get(doc(db,'apps',id)));
  if(!app.exists()||ticket!==generation)throw Error('App unavailable');
  const defaults=['releases','notifications','analytics','crashes','remote','alerts',...(id==='3al-tabloh'?['web','content','database']:[])];
- const modules=app.data().modules??defaults;
+ const modules=(app.data().modules??defaults).filter(m=>id!=='exmore'||exmoreSimpleModules.has(m));
  if(name==='publishRelease'){
   if(data.confirm!==true||!/^[A-Za-z0-9]{20}$/.test(data.draftId)||!(app.data().modules??defaults).includes('releases'))throw Error('Invalid publication');
   return runTransaction(db,async tx=>{const draft=await tx.get(doc(db,'releaseDrafts',data.draftId)),latest=await tx.get(doc(db,'publishedReleases',id));if(ticket!==generation||!draft.exists())throw Error('Unavailable');const d=draft.data();if(d.appId!==id||d.status!=='draft'||d.mandatory===true||!Number.isSafeInteger(d.code)||d.code<1||d.code>2100000000||typeof d.version!=='string'||!d.version.trim()||d.version.length>50||(latest.exists()&&latest.data().code>=d.code))throw Error('Invalid or stale release');const url=new URL(d.url);if(id==='sona3'&&(!/^https:\/\/github\.com\/drkarimelshenawy\/Sona3\/releases\/download\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.apk$/.test(url.href)||!/^[a-f0-9]{64}$/.test(d.sha256??'')))throw Error('Invalid Sona3 signed release');if(url.protocol!=='https:'||url.username||url.password)throw Error('Invalid URL');tx.set(doc(db,'publishedReleases',id),{appId:id,version:d.version,code:d.code,url:url.href,notes:String(d.notes||'').slice(0,4000),...(id==='sona3'?{sha256:d.sha256}:{}),mandatory:false,publishedAt:serverTimestamp()});
