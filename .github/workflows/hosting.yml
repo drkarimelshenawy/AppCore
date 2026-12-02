@@ -24,12 +24,12 @@ jobs:
       - run: npm install -g firebase-tools@15.22.1
       - run: node --check dashboard/app.js && test -s dashboard/index.html && test -s dashboard/style.css
       - name: Verify HatchTracker V2 routing and original logo for dashboard-only rollout
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))
         run: |
           node --check dashboard/release-manager.mjs
           node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/devices-accounts-routing.test.mjs tests/operational-polish.test.mjs
       - name: Verify unified accounts, devices and release UI before production
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))
         run: |
           node --input-type=module --check < dashboard/auth.js
           npm install --no-save --no-package-lock playwright@1.51.1
