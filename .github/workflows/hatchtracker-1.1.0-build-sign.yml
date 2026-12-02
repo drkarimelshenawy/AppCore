@@ -2,7 +2,7 @@ name: HatchTracker 1.1.0 verified build and signing
 on:
   push:
     branches: [feat/appcore-command-center]
-    paths: ['.github/workflows/hatchtracker-1.1.1-build-sign.yml']
+    paths: ['.github/workflows/hatchtracker-1.1.0-build-sign.yml']
   workflow_dispatch:
 permissions:
   contents: read
