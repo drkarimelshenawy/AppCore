@@ -1,4 +1,4 @@
-name: HatchTracker smart draft cumulative regression (no release)
+name: HatchTracker analytics cumulative regression (no release)
 on:
   push:
     branches: [feat/appcore-command-center]
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: f33479868c64e942dfc6f57702415141a1f17cdc
+          ref: 1638fa79eeabdc01e8d24534d68e1078e9dabaf2
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -34,7 +34,7 @@ jobs:
       - name: Compile and run all unit regressions without packaging APK
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = f33479868c64e942dfc6f57702415141a1f17cdc
+          test "$(git rev-parse HEAD)" = 1638fa79eeabdc01e8d24534d68e1078e9dabaf2
           gradle --no-daemon :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
       - uses: actions/upload-artifact@v4
         if: always()
