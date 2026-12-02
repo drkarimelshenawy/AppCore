@@ -83,7 +83,7 @@ test('reopening a verified candidate is read-only and preview is not publication
   let list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
   const states=()=>find(root,n=>n.children.length===5&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state);
   assert.deepEqual(states(),['done','prior','prior','done','pending']);assert.equal(walk(root).filter(n=>n.textContent==='فحص سابق مكتمل').length,2);
-  assert.equal(button(root,'طلب الفحص').hidden,true);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
+  const requestButton=button(root,'إعادة طلب الفحص');assert.ok(requestButton,'verified candidate retains a hidden retry control');assert.equal(requestButton.hidden,true);assert.equal(button(root,'متابعة الفحص').hidden,true);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
   root=make();await flush();await button(root,'جلب إصدارات GitHub').onclick();
   list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
   assert.deepEqual(calls,['read','attestation-read','read','attestation-read']);
