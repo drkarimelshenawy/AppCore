@@ -9,7 +9,7 @@ export function resolveApkOperationState({row=null,receipt=null,execution=null,u
  const saved=row?.status||'not-requested';
  const createdAt=receipt?.requestedAt??row?.createdAt?.toMillis?.();
  const elapsed=Number.isFinite(createdAt)?Math.max(0,Math.floor((now-createdAt)/1000)):null;
- const output=(status,canRequest=false)=>({status,canRequest,elapsed,commit:receipt?.commit||null,runUrl:typeof execution?.url==='string'&&/^https:\/\/github\.com\/drkarimelshenawy\/AppCore\/actions\/runs\/[0-9]+$/.test(execution.url)?execution.url:null,conclusion:execution?.conclusion||null});
+ const output=(status,canRequest=false)=>({status,canRequest,elapsed,reason:status==='retryable'?'تعذر تنزيل الملف أو إتاحته':status==='trust-required'?'لم تُعتمد هوية التوقيع أو بيانات الطلب':status==='rejected'?'لم يجتز الملف فحوص الهوية أو التوقيع أو البصمة':status==='workflow-failed'?'انتهى تشغيل GitHub دون نجاح؛ التفاصيل في سجل التشغيل':null,commit:receipt?.commit||null,runUrl:typeof execution?.url==='string'&&/^https:\/\/github\.com\/drkarimelshenawy\/AppCore\/actions\/runs\/[0-9]+$/.test(execution.url)?execution.url:null,conclusion:execution?.conclusion||null});
  if(saved==='not-requested')return output('not-requested',!receipt);
  if(saved==='rejected')return output('rejected');
  if(receipt?.commit){
@@ -27,4 +27,26 @@ export function resolveApkOperationState({row=null,receipt=null,execution=null,u
  if(receipt?.uncertain)return output(elapsed!==null&&elapsed>=120?'dispatch-delayed':'unconfirmed');
  if(saved==='retryable'||saved==='trust-required')return output(saved,true);
  return output('receipt-missing');
+}
+
+export function verificationStages(status,hasCandidate,verified,reviewed,evidence={}){
+ const submitted=['queued','queued-or-processed','dispatch-pending','dispatch-delayed','workflow-queued','workflow-running','workflow-failed','attestation-pending','receipt-missing','status-unavailable','retryable','trust-required','rejected','busy'].includes(status);
+ const started=['workflow-running','workflow-failed','attestation-pending'].includes(status);
+ const failure=['workflow-failed','retryable','trust-required','rejected'].includes(status);
+ return [
+  hasCandidate||verified?'done':'pending',
+  submitted||evidence.requestSaved?'done':verified||status==='requested'||status==='unconfirmed'?'unknown':'pending',
+  started||evidence.runnerStarted?'done':status==='workflow-queued'||status==='dispatch-pending'?'active':verified||status==='dispatch-delayed'||status==='receipt-missing'||status==='status-unavailable'?'unknown':failure?'unknown':'pending',
+  verified?'done':failure?'failed':status==='workflow-running'?'active':status==='attestation-pending'?'unknown':'pending',
+  reviewed&&verified?'done':'pending'
+ ];
+}
+// One bounded read-only loop per selected APK. No writes, dispatch, interval overlap or hidden-page reads.
+export function createVerificationFollower({read,eligible,onResult,onPause=()=>{},schedule=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id),now=()=>Date.now(),maxReads=12,maxMs=5*60*1000}){
+ let timer=null,epoch=0,reads=0,started=0,active=false,inFlight=false;
+ function stop(){epoch++;active=false;if(timer!==null)cancel(timer);timer=null}
+ function pause(reason){stop();onPause(reason)}
+ function next(e){if(!active||e!==epoch)return;if(!eligible()){pause('inactive');return}if(reads>=maxReads||now()-started>=maxMs){pause('limit');return}timer=schedule(()=>{timer=null;void tick(e)},Math.min(30000,10000+reads*2500))}
+ async function tick(e){if(!active||e!==epoch)return;if(!eligible()){pause('inactive');return}if(reads>=maxReads||now()-started>=maxMs){pause('limit');return}if(inFlight){next(e);return}inFlight=true;reads++;try{const value=await read();if(active&&e===epoch&&eligible())onResult(value)}catch{if(active&&e===epoch&&eligible())pause('read-error')}finally{inFlight=false}if(active&&e===epoch)next(e)}
+ return {start(){if(active)return;started=now();reads=0;active=true;next(++epoch)},stop,isActive:()=>active};
 }

@@ -54,7 +54,7 @@ try{
   await strip.getByRole('tab',{name:'التحديثات',exact:true}).click();
   await page.locator('.release-simple').waitFor();
   assert.equal(await page.locator('.release-simple select[aria-label="التطبيق"]').count(),0);
-  assert.equal(await page.locator('.release-source-cards').first().locator('button').count(),2);assert.equal(await page.locator('.release-stage-strip span').count(),3);
+  assert.equal(await page.locator('.release-source-cards').first().locator('button').count(),2);assert.equal(await page.locator('.verification-timeline > .verification-stage').count(),5);
   assert.equal(await page.getByText('خيارات متقدمة',{exact:true}).count(),0);
   assert.equal(await page.getByText('التحديثات الأصلية V1',{exact:true}).count(),0);
   await page.locator('.app-back').click();await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();

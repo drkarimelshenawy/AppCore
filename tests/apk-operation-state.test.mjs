@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {resolveApkOperationState,receiptForApk,storeApkReceipt} from '../dashboard/apk-operation-state.mjs';
+import {resolveApkOperationState,receiptForApk,storeApkReceipt,verificationStages,createVerificationFollower} from '../dashboard/apk-operation-state.mjs';
 const row={status:'queued'},receipt={commit:'a'.repeat(40),requestedAt:1000},now=181000;
 const state=(execution,extra={})=>resolveApkOperationState({row,receipt,execution,now,...extra});
 test('saved, delayed, queued and running are distinct and none allow resubmission',()=>{
@@ -26,4 +26,23 @@ test('receipt survives browser reopen; unsafe links are omitted',()=>{
  storeApkReceipt(key,receipt,new Map(),storage);assert.deepEqual(receiptForApk(key,new Map(),storage),receipt);const newer={commit:'b'.repeat(40),requestedAt:2000};storeApkReceipt(key,newer,new Map(),storage);assert.deepEqual(receiptForApk(key,new Map([[key,receipt]]),storage),newer);
  assert.equal(state({status:'in_progress',url:'https://evil.invalid'}).runUrl,null);
  assert.equal(state({status:'in_progress',url:'https://github.com/drkarimelshenawy/AppCore/actions/runs/123'}).runUrl,'https://github.com/drkarimelshenawy/AppCore/actions/runs/123');
+});
+
+test('timeline distinguishes confirmed execution, delay, failure and trusted attestation',()=>{
+ assert.deepEqual(verificationStages('dispatch-delayed',true,false,false),['done','done','unknown','pending','pending']);
+ assert.deepEqual(verificationStages('workflow-running',true,false,false),['done','done','done','active','pending']);
+ assert.deepEqual(verificationStages('workflow-failed',true,false,false),['done','done','done','failed','pending']);
+ assert.deepEqual(verificationStages('attestation-pending',true,false,false),['done','done','done','unknown','pending']);
+ assert.deepEqual(verificationStages('verified',true,true,false),['done','unknown','unknown','done','pending']);
+ assert.deepEqual(verificationStages('verified',true,true,false,{requestSaved:true,runnerStarted:true}),['done','done','done','done','pending']);
+});
+test('bounded follower reads only while eligible and stops at limit',async()=>{
+ let pending=null,count=0,eligible=true,paused=null;const follower=createVerificationFollower({read:async()=>++count,eligible:()=>eligible,onResult(){},onPause:r=>paused=r,schedule:fn=>{pending=fn;return 1},cancel:()=>{pending=null},maxReads:2});
+ const tick=async()=>{const fn=pending;pending=null;fn();await Promise.resolve();await Promise.resolve()};
+ follower.start();await tick();await tick();assert.equal(count,2);assert.equal(paused,'limit');assert.equal(pending,null);
+ follower.start();eligible=false;await tick();assert.equal(count,2);assert.equal(follower.isActive(),false);
+});
+test('stopped follower ignores an outstanding read',async()=>{
+ let task,resolveRead,updates=0;const follower=createVerificationFollower({read:()=>new Promise(r=>resolveRead=r),eligible:()=>true,onResult:()=>updates++,schedule:fn=>{task=fn;return 1},cancel:()=>{}});
+ follower.start();task();follower.stop();resolveRead({status:'verified'});await Promise.resolve();await Promise.resolve();assert.equal(updates,0);assert.equal(follower.isActive(),false);
 });

@@ -1,5 +1,5 @@
 import {broadcastStore} from './broadcast-store.mjs?v=update-notice-auto-2';
-import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs';
+import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=stage-flow-2';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
@@ -682,14 +682,14 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app),sha=candidate.sha256||String(candidate.digest||'').replace(/^sha256:/,'');
  const key=apkKey(project,sha),ref=doc(db,'simpleApkRequests',key),att=doc(db,'simpleApkAttestations',key);
  const trusted=await getDocFromServer(att);check();
- if(trusted.exists())return {record:candidateFromRecord(project,sha,trusted.data()),status:'verified'};
+ if(trusted.exists())return {record:candidateFromRecord(project,sha,trusted.data()),status:'verified',requestSaved:!!receiptForApk(key,apkOperationReceipts,localStorage)?.commit};
  const request=await getDocFromServer(ref);check();
  const row=request.exists()?request.data():null;
  const receipt=receiptForApk(key,apkOperationReceipts,localStorage);
  let execution=null,unavailable=false;
  if(receipt?.commit&&row){try{execution=await window.appcoreOperationStatus(receipt.commit)}catch{unavailable=true}check();}
  // A just-completed verifier may have written its attestation after the initial read.
- if(execution?.status==='completed'&&execution.conclusion==='success'){const fresh=await getDocFromServer(att);check();if(fresh.exists())return {record:candidateFromRecord(project,sha,fresh.data()),status:'verified'}}
+ if(execution?.status==='completed'&&execution.conclusion==='success'){const fresh=await getDocFromServer(att);check();if(fresh.exists())return {record:candidateFromRecord(project,sha,fresh.data()),status:'verified',requestSaved:true,runnerStarted:true}}
  const state=resolveApkOperationState({row,receipt,execution,unavailable,now:Date.now()});
  if(action==='read')return state;
  if(action!=='request'||candidate.confirm!==true||!validAsset(project,candidate.url,candidate.size,sha))throw Error('Invalid APK request');

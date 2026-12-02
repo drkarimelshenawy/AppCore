@@ -1,4 +1,5 @@
 import {distributionChoices} from './release-distribution.mjs';
+import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=stage-flow-2';
 import {canonicalProjectId} from './identity.mjs';
 import {localizedPresentation,presentationLimits} from './release-presentation.mjs';
 import {isCentralAsset} from './apk-trust.mjs';
@@ -87,9 +88,16 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   let dynamic=[];
   const pins = () => [...approvedApks,...dynamic].filter(a=>a.projectId===canonicalProjectId(app.value));
   const option = (s,value,label) => {const node=el('option',label);node.value=value;s.append(node)};
-  const stageStrip=el('div',undefined,'release-stage-strip');stageStrip.setAttribute('aria-live','polite');
+  const stageStrip=el('div',undefined,'release-stage-strip verification-timeline');stageStrip.setAttribute('aria-live','polite');
   const latest=el('p',undefined,'release-latest');latest.hidden=true;
-  function stages(){stageStrip.replaceChildren();for(const [label,state] of [[t('اختيار الملف','Choose file'),selected||activeCandidate()?'done':'pending'],[t('فحص الملف والتوقيع','Verify file and signature'),selected?'done':verificationState==='rejected'?'failed':'pending'],[t('معاينة واعتماد','Review and approve'),reviewed?'done':'pending']]){const n=el('span',label+' · '+(state==='done'?t('تم','Done'):state==='failed'?t('مرفوض','Rejected'):t('بانتظار','Pending')));n.dataset.state=state;stageStrip.append(n)}}
+  function stages(){
+    stageStrip.replaceChildren();const web=platform.value==='web',verified=!!selected;
+    const states=web?[verified?'done':'pending',reviewed?'done':'pending']:verificationStages(verificationState,!!activeCandidate(),verified,reviewed,verificationEvidence);
+    const labels=web?[t('التحقق من إصدار Web','Verify Web version'),t('المعاينة والاعتماد','Review and approve')]:[t('اختيار الملف','Choose file'),t('تسجيل طلب الفحص','Verification request saved'),t('بدء تشغيل المحرك','Verification runner started'),t('فحص الملف والتوقيع','Verify APK and signature'),t('المعاينة والاعتماد','Review and approve')];
+    for(const [i,label] of labels.entries()){const state=states[i],row=el('span',undefined,'verification-stage');row.dataset.state=state;
+      const mark=el('b',({done:'✓',failed:'!',active:'◷',unknown:'?',pending:'○'})[state],'verification-stage-mark');mark.setAttribute('aria-hidden','true');
+      const content=el('span',undefined,'verification-stage-label');content.append(el('strong',label),el('small',({done:t('تم','Done'),failed:t('لم ينجح','Failed'),active:t('قيد التنفيذ / الانتظار','Running / waiting'),unknown:t('غير مؤكد','Unconfirmed'),pending:t('لم يبدأ','Not started')})[state]));row.append(mark,content);stageStrip.append(row)}
+  }
   const report = message => { (writing?finalStatus:status).textContent=message; };
   function invalidate(){reviewed=false;preview.hidden=true;finalStatus.textContent='';publish.disabled=true;}
   function updateButtons(){publish.disabled=busy||loading||!selected||!reviewed;previewMessage.disabled=busy||loading||!selected;stages();}
@@ -151,7 +159,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       report(t('تم التحقق من إصدار Web على الموقع.','Web version verified on its deployed host.'));
       return;
     }
-    staged=null;verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);candidates=await discoverReleases(canonicalProjectId(app.value));
+    staged=null;resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);candidates=await discoverReleases(canonicalProjectId(app.value));
     latest.hidden=!candidates.length;latest.textContent=candidates.length?t('أول ملف في نتائج GitHub: ','First file in GitHub results: ')+candidates[0].name:'';
     assets.replaceChildren();option(assets,'',t('اختر إصدارًا','Select a release'));
     for(const [i,c] of candidates.entries())option(assets,String(i),c.name+(matchAttestation(c,pins())?' ✓':t(' — بانتظار اعتماد التوقيع',' — signer verification pending')));
@@ -161,22 +169,33 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const awaiting=new Set(['queued','queued-or-processed','requested','unconfirmed','dispatch-pending','dispatch-delayed','workflow-queued','workflow-running','status-unavailable','attestation-pending','receipt-missing']);
   const requestable=new Set(['not-requested','retryable','busy','trust-required','workflow-failed']);
   let verificationCanRequest=true;
-  const verificationReceipt=el('p',undefined,'verification-receipt');verificationReceipt.hidden=true;
+  const verificationReceipt=el('div',undefined,'verification-receipt');verificationReceipt.hidden=true;
+  const autoFollowHint=el('p',undefined,'verification-auto-hint');autoFollowHint.hidden=true;
+  let watchedCandidate=null,watchedScope='',automaticPaused=false,verificationEvidence={},pendingFollowRead=null;
+  const scopeKey=()=>[app.value,platform.value,channel.value].join(':');
+  const visible=()=>typeof document!=='undefined'&&panel.isConnected&&document.visibilityState==='visible'&&!panel.closest('[hidden]');
+  const mayFollow=()=>visible()&&platform.value==='android'&&!!watchedCandidate&&activeCandidate()===watchedCandidate&&scopeKey()===watchedScope&&awaiting.has(verificationState)&&!selected;
+  function readFollow(project,candidate){if(pendingFollowRead?.candidate===candidate&&pendingFollowRead.project===project)return pendingFollowRead.promise;const entry={project,candidate,promise:Promise.resolve().then(()=>verification('read',project,candidate))};pendingFollowRead=entry;const clear=()=>{if(pendingFollowRead===entry)pendingFollowRead=null};entry.promise.then(clear,clear);return entry.promise}
+  const follower=createVerificationFollower({eligible:()=>mayFollow(),read:async()=>{if(busy||loading)return null;const candidate=watchedCandidate,scope=watchedScope,project=app.value;const value=await readFollow(project,candidate);return mayFollow()&&candidate===watchedCandidate&&scope===watchedScope&&!busy&&!loading?value:null},onResult:value=>{if(value)showVerification(value)},onPause:reason=>{automaticPaused=true;autoFollowHint.hidden=false;autoFollowHint.textContent=reason==='inactive'?t('توقفت المتابعة عند مغادرة الصفحة أو إخفائها. يمكنك متابعة الطلب الحالي.','Follow-up paused when page was hidden or left. Check the existing request.'):reason==='limit'?t('انتهت مدة المتابعة التلقائية. استخدم متابعة الفحص لاستكمال القراءة دون طلب جديد.','Automatic follow-up limit reached. Check the existing request manually.'):t('تعذرت المتابعة التلقائية. استخدم متابعة الفحص دون إعادة الطلب.','Automatic follow-up failed. Check the existing request manually.')}});
+  function resetFollower(){follower.stop();watchedCandidate=null;watchedScope='';automaticPaused=false;autoFollowHint.hidden=true;}
+  function syncFollower(){const candidate=activeCandidate(),scope=scopeKey();if(candidate!==watchedCandidate||scope!==watchedScope){resetFollower();watchedCandidate=candidate;watchedScope=scope}if(!awaiting.has(verificationState)||selected||!candidate){resetFollower();return}if(!visible())return;if(!automaticPaused){autoFollowHint.hidden=false;autoFollowHint.textContent=t('متابعة تلقائية محدودة أثناء فتح الصفحة — قراءة فقط.','Limited automatic follow-up while this page is open — read only.');follower.start()}}
   function activeCandidate(){return staged||(source.value==='github'&&assets.value!==''?candidates[Number(assets.value)]:null)}
   function updateAssetLabels(){
     for(const [i,c] of candidates.entries()){const o=assets.options[i+1];if(!o)continue;const verified=matchAttestation(c,pins());const active=source.value==='github'&&assets.value===String(i)&&!staged;
       o.textContent=c.name+' — '+(verified?t('تم الفحص ✓','Verified ✓'):active&&awaiting.has(verificationState)?t('بانتظار نتيجة الفحص','Awaiting check'):t('لم يُعتمد بعد','Not verified'));}
   }
   function showVerification(result){
+    if(result.requestSaved||['queued','queued-or-processed','dispatch-pending','dispatch-delayed','workflow-queued','workflow-running','workflow-failed','attestation-pending','receipt-missing','status-unavailable','retryable','trust-required','rejected','busy'].includes(result.status))verificationEvidence.requestSaved=true;
+    if(result.runnerStarted||['workflow-running','workflow-failed','attestation-pending'].includes(result.status))verificationEvidence.runnerStarted=true;
     verificationState=result.record?'verified':result.status||'unconfirmed';verificationCanRequest=result.canRequest!==false;
     verificationReceipt.replaceChildren();verificationReceipt.hidden=true;
-    if(!result.record&&(Number.isFinite(result.elapsed)||result.runUrl||result.conclusion)){verificationReceipt.hidden=false;const parts=[];if(Number.isFinite(result.elapsed))parts.push(t('المدة منذ الطلب: ','Time since request: ')+Math.floor(result.elapsed/60)+':'+String(result.elapsed%60).padStart(2,'0'));if(result.conclusion)parts.push(t('نتيجة التشغيل: ','Run conclusion: ')+result.conclusion);verificationReceipt.append(el('small',parts.join(' · ')));if(typeof result.runUrl==='string'&&/^https:\/\/github\.com\/drkarimelshenawy\/AppCore\/actions\/runs\/[0-9]+$/.test(result.runUrl)){const link=el('a',t('عرض تفاصيل التشغيل','View run details'));link.href=result.runUrl;link.target='_blank';link.rel='noopener noreferrer';verificationReceipt.append(link)}}
-    if(result.record){if(!dynamic.some(x=>x.projectId===result.record.projectId&&x.sha256===result.record.sha256))dynamic.push(result.record);display(result.record);report(t('تم فحص التوقيع والملف بنجاح.','Signature and APK verified.'));return;}
+    if(!result.record&&(Number.isFinite(result.elapsed)||result.runUrl||result.conclusion||result.reason)){verificationReceipt.hidden=false;const parts=[];if(Number.isFinite(result.elapsed))parts.push(t('المدة منذ الطلب: ','Time since request: ')+Math.floor(result.elapsed/60)+':'+String(result.elapsed%60).padStart(2,'0'));if(result.conclusion)parts.push(t('نتيجة التشغيل: ','Run conclusion: ')+(({failure:t('فشل','Failure'),cancelled:t('أُلغي','Cancelled'),timed_out:t('انتهت المهلة','Timed out'),success:t('نجح التشغيل','Run succeeded'),startup_failure:t('فشل البدء','Startup failure')})[result.conclusion]||result.conclusion));if(result.reason)parts.push(t('السبب المتاح: ','Available reason: ')+result.reason);verificationReceipt.append(el('small',parts.join(' · ')));if(typeof result.runUrl==='string'&&/^https:\/\/github\.com\/drkarimelshenawy\/AppCore\/actions\/runs\/[0-9]+$/.test(result.runUrl)){const link=el('a',t('عرض تفاصيل التشغيل','View run details'));link.href=result.runUrl;link.target='_blank';link.rel='noopener noreferrer';verificationReceipt.append(link)}}
+    if(result.record){resetFollower();if(!dynamic.some(x=>x.projectId===result.record.projectId&&x.sha256===result.record.sha256))dynamic.push(result.record);display(result.record);report(t('تم فحص التوقيع والملف بنجاح.','Signature and APK verified.'));return;}
     const descriptions={
       'not-requested':t('لم يُطلب الفحص بعد.','Verification not requested.'),
       'queued':t('طلب الفحص محفوظ — بانتظار النتيجة.','Verification queued — awaiting result.'),
       'queued-or-processed':t('الطلب محفوظ — تابع النتيجة.','Request saved — check result.'),
-      'requested':t('جارٍ الفحص — بانتظار نتيجة الخادم.','Verification requested — awaiting result.'),
+      'requested':t('تم طلب الفحص — لم يتأكد بدء التشغيل بعد.','Verification requested — runner start not confirmed.'),
       'busy':t('الخادم مشغول، أعد طلب الفحص لاحقًا.','Runner busy; request verification later.'),
       'unconfirmed':t('لم يتأكد بدء الفحص؛ تابع النتيجة أولًا.','Dispatch unconfirmed; check result first.'),
       'dispatch-pending':t('تم تسجيل الطلب ولم يظهر تشغيله بعد.','Request saved; workflow not observed yet.'),
@@ -190,21 +209,21 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       'trust-required':t('شهادة توقيع التطبيق تحتاج اعتمادًا رسميًا قبل إعادة الفحص.','Official signer approval required before retry.'),
       'retryable':t('تعذر تنزيل الملف؛ يمكنك إعادة طلب الفحص.','Download failed; request verification again.'),
       'rejected':t('رُفض الملف: الهوية أو التوقيع أو البصمة غير متوافقة.','Rejected: identity, signature or digest mismatch.')};
-    report(descriptions[verificationState]||t('نتيجة الفحص غير مؤكدة.','Verification result uncertain.'));display(null);
+    report(descriptions[verificationState]||t('نتيجة الفحص غير مؤكدة.','Verification result uncertain.'));display(null);syncFollower();
   }
   const requestCheck=action(t('طلب الفحص','Request verification'),()=>run(async()=>{
     const candidate=activeCandidate();if(!candidate||!verification||!requestable.has(verificationState)||!verificationCanRequest)return;
     if(!confirm(t('طلب فحص الملف دون نشر سياسة تحديث؟','Request APK verification without publishing an update policy?')))return;
-    verificationState='requested';report(t('جارٍ طلب الفحص…','Requesting verification…'));refreshSource();
+    verificationEvidence={};verificationState='requested';stages();report(t('جارٍ طلب الفحص…','Requesting verification…'));refreshSource();
     try{showVerification(await verification('request',app.value,{...candidate,confirm:true}));}catch(error){verificationState='unconfirmed';refreshSource();throw error;}
   }));
   const followCheck=action(t('متابعة الفحص','Check verification result'),()=>run(async()=>{
     const candidate=activeCandidate();if(!candidate||!verification||!awaiting.has(verificationState))return;
-    report(t('جارٍ متابعة نتيجة الفحص…','Checking verification result…'));
-    showVerification(await verification('read',app.value,candidate));
+    follower.stop();automaticPaused=false;report(t('جارٍ متابعة نتيجة الفحص…','Checking verification result…'));
+    showVerification(await readFollow(app.value,candidate));
   }));
   assets.onchange=()=>run(async()=>{
-    staged=null;verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();report('');display(null);
+    staged=null;resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();report('');display(null);
     if(assets.value==='')return;
     const candidate=candidates[Number(assets.value)],match=matchAttestation(candidate,pins());
     if(match){showVerification({record:match});return;}
@@ -214,7 +233,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const upload=action(t('رفع ملف APK','Upload APK'),()=>run(async()=>{
     if(isHatch()||!stageApk||!verification||!file.files[0])return;
     if(!confirm(t('رفع الملف كمسودة خاصة ثم إتاحة ملف التوزيع العام فقط إذا نجح الفحص؟ لن يُنشر تحديث للمستخدمين الآن.','Stage the APK privately and make only the distribution file public after verification? This does not publish an update policy.')))return;
-    staged=await stageApk(app.value,file.files[0],true);verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();
+    staged=await stageApk(app.value,file.files[0],true);resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();
     showVerification(await verification('read',app.value,staged));
   }));
   const pending=select([],t('طلبات الفحص المحفوظة','Saved verification requests'));
@@ -227,12 +246,12 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     report(savedRequests.length?t('اختر طلبًا لمتابعته.','Choose a request to resume.'):t('لا توجد طلبات فحص محفوظة.','No saved verification requests.'));
   }));
   pending.onchange=()=>run(async()=>{
-    staged=pending.value===''?null:savedRequests[Number(pending.value)];assets.value='';verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);
+    staged=pending.value===''?null:savedRequests[Number(pending.value)];assets.value='';resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);
     if(!staged||!verification)return;
     try{showVerification(await verification('read',app.value,staged));}catch(error){verificationState='unconfirmed';throw error;}
   });
   file.onchange=()=>run(async()=>{
-    verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);staged=null;
+    resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);staged=null;
     try{display(await inspectSelectedApk(file.files[0],pins()));report(t('الملف مطابق للإصدار الموقّع المعتمد.','File matches the verified signed release.'));}
     catch(error){if(!file.files[0]||!stageApk||!production)throw error;report(t('ملف جديد: ارفع APK ثم اطلب الفحص.','New file: use Upload and verify APK.'));}
   });
@@ -305,7 +324,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
     policyHint.textContent=['exmore','hatchtracker'].includes(app.value)?t('الإجباري غير مدعوم في النسخة الحالية لهذا التطبيق.','Required updates are not supported by this client.'):t('الإجباري للخدمات المتصلة فقط؛ لا يعطّل البيانات المحلية.','Required for connected services only; local data remains accessible.');
   }
-  function clearSource(){latest.hidden=true;latest.textContent='';verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
+  function clearSource(){latest.hidden=true;latest.textContent='';resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
   source.onchange=clearSource;mode.onchange=()=>policyChanged();
   for(const node of [minimum,available,deadline,stopped,legacy,notes,...Object.values(messages)])node.addEventListener('input',invalidate);
   function step(number,title,description){const section=el('section',undefined,'release-step');const heading=el('div',undefined,'release-step-heading');heading.append(el('span',String(number),'release-step-number'),el('h3',title));section.append(heading);if(description)section.append(el('p',description,'release-step-description'));return section;}
@@ -314,7 +333,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     mode.replaceChildren();
     const modes=[['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')]];
     for(const [key,label] of (['exmore','hatchtracker'].includes(app.value)?modes.slice(0,1):modes))option(mode,key,label);
-    verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
+    resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
     pending.replaceChildren();savedRequests=[];advanced.open=false;history.open=false;messageFields.open=false;moreTiming.open=false;
     legacyRow.hidden=isHatch()||channel.value!=='production'||platform.value!=='android';
     discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
@@ -325,7 +344,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const one=step(1,t('نوع الإصدار والمنصة','Release type and platform'));
   const scope=el('div',undefined,'release-scope');if(!fixedApp)scope.append(wrap(t('التطبيق','Application'),app));scope.append(wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,current,emergency,noticeStatus,previous);
   const two=step(2,t('اختيار مصدر الإصدار','Release source'),t('اختر المصدر؛ لن يُنشر تحديث قبل فحصه واعتماده.','Choose a source; verification and approval are required.'));
-  two.append(sourceRow,sourceHint,discover,latest,ghRow,apkRow,upload,requestCheck,followCheck,stageStrip,status,verificationReceipt,metadata,technical,history);
+  two.append(sourceRow,sourceHint,discover,latest,ghRow,apkRow,upload,requestCheck,stageStrip,status,verificationReceipt,autoFollowHint,followCheck,metadata,technical,history);
   const three=step(3,t('سياسة التحديث وما الجديد','Update policy and what is new'));
   notes.placeholder=t('اكتب المميزات والتحسينات الجديدة (اختياري)','New features and improvements (optional)');
   three.append(policyCards,policyHint,wrap(t('ما الجديد في هذا التحديث؟ (اختياري)','What is new? (optional)'),notes));
