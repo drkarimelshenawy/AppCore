@@ -1,4 +1,4 @@
-name: Publish accepted HatchTracker 1.1.4 build 6 for AppCore discovery
+name: Stage signed HatchTracker 1.1.4 build 6 for AppCore discovery
 on:
   push:
     branches: [feat/appcore-command-center]
@@ -31,18 +31,18 @@ jobs:
         with:
           packages: 'build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
-      - name: Require explicit owner physical acceptance for exact signed artifact
+      - name: Require owner discovery approval and verify exact signed artifact
         shell: bash
         run: |
           set -euo pipefail
           file=.appcore/hatchtracker-1.1.4-acceptance.json
-          jq -e --arg source "$SOURCE" '.ownerAccepted==true and .source==$source and .versionName=="1.1.4" and .versionCode==6 and .physicalDevice.localRestore=="PASS" and .physicalDevice.driveRestore=="PASS" and .physicalDevice.driveContinuity=="PASS" and .physicalDevice.notificationAcceptance=="PASS" and .physicalDevice.upgrade=="PASS" and .physicalDevice.header=="PASS" and (.evidence|type=="string" and length>0)' "$file" >/dev/null
+          jq -e --arg source "$SOURCE" '.ownerApprovedDiscovery==true and .distributionApproved==false and .physicalAcceptance=="PENDING" and .source==$source and .versionName=="1.1.4" and .versionCode==6 and .run_id==46810856438 and .artifact_id==15572016067 and .artifact_sha256=="5304fe9c11cb53386a7b2751d5da5fe10d0f3a48e9812c66b85d8545af1d42b8"' "$file" >/dev/null
           run=$(jq -er '.run_id|tostring' "$file")
           artifact=$(jq -er '.artifact_id|tostring' "$file")
           digest=$(jq -er '.artifact_sha256' "$file")
           [[ "$run" =~ ^[0-9]+$ && "$artifact" =~ ^[0-9]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
           repo="$GITHUB_REPOSITORY"
-          gh api "repos/$repo/actions/runs/$run" | jq -e '.conclusion=="success" and .name=="HatchTracker 1.1.4 verified build and signing" and .path==".github/workflows/hatchtracker-1.1.0-build-sign.yml" and .head_branch=="feat/appcore-command-center"' >/dev/null
+          gh api "repos/$repo/actions/runs/$run" | jq -e '.conclusion=="success" and .name=="HatchTracker 1.1.4 verified build and signing" and .path==".github/workflows/hatchtracker-1.1.0-build-sign.yml" and .head_branch=="feat/appcore-command-center" and .head_sha=="1d120ef1b118255d903a6a5ff1fdc27dc796b3a4"' >/dev/null
           gh api "repos/$repo/actions/artifacts/$artifact" | jq -e --arg digest "sha256:$digest" --argjson run "$run" '.expired==false and .name=="HatchTracker-1.1.4-official-signed" and .digest==$digest and .workflow_run.id==$run' >/dev/null
           gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/signed.zip"
           printf '%s  %s\n' "$digest" "$RUNNER_TEMP/signed.zip" | sha256sum -c -
@@ -67,9 +67,9 @@ jobs:
           repo="$GITHUB_REPOSITORY"
           apk="$RUNNER_TEMP/hatch-release/HatchTracker-1.1.4-signed.apk"
           if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
-            gh release create "$TAG" "$apk" --repo "$repo" --target "$GITHUB_SHA" --title 'HatchTracker 1.1.4 — Build 6' --notes "Owner-accepted original signed APK from source $SOURCE; verified build $BUILD_RUN. No AppCore policy activation." --latest=false
+            gh release create "$TAG" "$apk" --repo "$repo" --target "$GITHUB_SHA" --title 'HatchTracker 1.1.4 — Build 6' --notes "Original signed APK from source $SOURCE; verified build $BUILD_RUN. Owner approved discovery/staging only. Physical device acceptance pending; no customer distribution approved. No AppCore policy activation." --latest=false
           fi
           gh api "repos/$repo/releases/tags/$TAG" | jq -e --arg sha "sha256:$APK_SHA" --argjson size "$APK_SIZE" '.draft==false and .prerelease==false and (.assets|length)==1 and .assets[0].name=="HatchTracker-1.1.4-signed.apk" and .assets[0].digest==$sha and .assets[0].size==$size' >/dev/null
           curl -fsSL --max-time 120 --proto '=https' --proto-redir '=https' "https://github.com/$repo/releases/download/$TAG/HatchTracker-1.1.4-signed.apk" -o "$RUNNER_TEMP/published.apk"
           printf '%s  %s\n' "$APK_SHA" "$RUNNER_TEMP/published.apk" | sha256sum -c -
-          echo "Transfer APK verified. Publish exact bytes to HatchTracker source repository using its acceptance-gated release job; then AppCore GitHub discovery can list it." >> "$GITHUB_STEP_SUMMARY"
+          echo "Transfer APK verified. Publish exact bytes to HatchTracker source repository using its discovery-only release job; then AppCore GitHub discovery can list it." >> "$GITHUB_STEP_SUMMARY"
