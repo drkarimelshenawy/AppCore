@@ -10,7 +10,7 @@ function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefine
 function card(title,detail){const n=el('section',undefined,'card');n.append(el('h2',title),el('p',detail));return n;}
 const pages=[
  ['accounts','الحسابات المسجلة','Registered Accounts','shield'],
- ['updates','التحديثات','Updates','download'],['followup','المتابعة','Monitoring','pulse'],['advanced','الأدوات المتقدمة','Advanced tools','terminal'],['devices','الأجهزة وأجهزتي','Devices','device'],['remote','التحكم عن بُعد','Remote controls','settings'],
+ ['updates','التحديثات','Updates','download'],['followup','المتابعة','Monitoring','pulse'],['advanced','الأدوات المتقدمة','Advanced tools','terminal'],['devices','الأجهزة والحسابات','Devices & Accounts','device'],['remote','التحكم عن بُعد','Remote controls','settings'],
  ['keepalive','حارس استمرارية الخدمات','Smart Active Keep-Alive','workflow'],
  ["overview","الرئيسية","Overview","home"],["apps","التطبيقات","Applications","layers"],["operations","العمليات وسير العمل","Operations","workflow"],["monitor","المراقبة والصحة","Monitoring","pulse"],["analytics","التحليلات والتشخيص","Analytics","chart"],["notifications","الإشعارات والأجهزة","Notifications","bell"],["logs","السجل والتدقيق","Audit","terminal"],["settings","الإعدادات والتكاملات","Settings","settings"]
 ];
@@ -64,7 +64,7 @@ function heading(title,detail,english){const n=el('div',undefined,'page-heading'
 function grid(cards,cls='card-grid'){const n=el('div',undefined,cls);n.append(...cards.filter(Boolean));return n}
 function metric(label,value,ico,detail){const n=el('section',undefined,'card metric-card'),r=el('div',undefined,'metric-icon');r.append(el('p',label),icon(ico));n.append(r,el('div',String(value),'metric'),el('small',detail));return n}
 function sectionHeading(label){const n=el('div',undefined,'section-heading');n.append(el('h2',label));main.append(n);return n}
-const dailyNav=[['overview','الرئيسية'],['apps','التطبيقات'],['updates','التحديثات'],['notifications','الإشعارات'],['devices','الأجهزة'],['accounts','الحسابات المسجلة'],['followup','الخدمات'],['logs','سجل العمليات'],['settings','الإعدادات']];
+const dailyNav=[['overview','الرئيسية'],['apps','التطبيقات'],['updates','التحديثات'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['followup','الخدمات'],['logs','سجل العمليات'],['settings','الإعدادات']];
 function fold(title,...nodes){const d=el('details',undefined,'daily-fold');d.append(el('summary',title),...nodes.filter(Boolean));return d}
 function stack(nodes){const d=el('div',undefined,'daily-stack');d.append(...nodes.filter(Boolean));return d}
 function step(n,title,...nodes){const box=el('section',undefined,'daily-step'),h=el('div',undefined,'daily-step-heading');h.append(el('span',String(n),'daily-step-number'),el('h2',title));box.append(h,...nodes.filter(Boolean));return box}
@@ -98,7 +98,7 @@ function applicationOverview(a){
  if(a.id==='hatchtracker')tile('الأجهزة في العينة',async()=>{const v=await hatch();return v.registered?String(v.devices.length):'لم يُتحقق من الربط'},'أحدث 50 تسجيلًا، ليس الإجمالي');
  else if(a.id==='sona3')tile('الأجهزة في العينة',async()=>String((await window.appcoreSonaInstallations()).length),'أحدث 100 تسجيلًا، ليس الإجمالي');
  else if(['exmore','3al-tabloh'].includes(a.id))tile('أجهزة Android في العينة',async()=>String((await window.appcoreRegisteredDevices(a.id)).sampled),'أحدث 100 تسجيلًا، ليس الإجمالي');
- if(a.id==='hatchtracker')tile('الحسابات المسجلة',async()=>{const v=await window.appcoreRegisteredAccounts(a.id,null);return v.next?v.rows.length+'+':String(v.rows.length)},'سجل الحسابات المتاح للإدارة');
+ if(accountRegistryReady(a))tile('الحسابات المسجلة',async()=>{const v=await window.appcoreRegisteredAccounts(accountProject(a),null);return v.next?v.rows.length+'+':String(v.rows.length)},'سجل الحسابات المتاح للإدارة');
  p.append(fold('بيانات التطبيق',el('p',a.projectId||a.id),a.applicationId?el('p',a.applicationId):null));return p;
 }
 function applicationCard(a){const c=el('article',undefined,'card app-card'),head=el('div',undefined,'app-heading'),t=el('div',undefined,'app-title');t.append(el('h2',a.name||a.id));t.append(appLinkBadge(a));head.append(appAvatar(a),t);const meta=el('div',undefined,'meta-line');for(const v of (a.platforms||[]))meta.append(el('span',String(v).toUpperCase(),'tag'));c.append(head,meta);c.append(fold('بيانات التطبيق',el('p',a.projectId||a.id),a.applicationId?el('p',a.applicationId):null,el('small',selected(a).length+' خدمات مخصصة — حالة التشغيل تُفحص بشكل مستقل.')));return c}
@@ -114,8 +114,11 @@ function healthSummary(){const p=card('صحة الخدمات','نتيجة آخر
 function quickActions(){const p=el('section',undefined,'quick-section'),r=el('div',undefined,'quick-grid');p.append(el('h2','إجراءات سريعة'));for(const [key,label,ico] of [['updates','التحديثات','download'],['followup','الخدمات','pulse'],['notifications','الإشعارات','bell'],['apps','التطبيقات','layers']]){const b=action('',()=>navigate(key));b.setAttribute('aria-label',label);b.append(icon(ico),el('span',label));r.append(b)}p.append(r);return p}
 function overview(){main.append(quickActions());sectionHeading('تطبيقاتي');main.append(apps.length?grid(apps.map(applicationRow),'app-list overview-apps'):empty('سجل الدخول بحساب الإدارة لعرض التطبيقات.'));main.append(healthSummary());main.append(fold('تفاصيل الإدارة',grid([metric('التطبيقات المدارة',connected?apps.length:'—','layers','سجلات Firestore'),metric('الوحدات المخصصة',connected?apps.reduce((n,a)=>n+selected(a).length,0):'—','code','ليست عدد الخدمات العاملة'),metric('الربط المسجل',connected?apps.filter(a=>a.connected===true).length:'—','device','حالة التسجيل فقط'),metric('اتصال الإدارة',connected?'OK':'—','shield','تم التحقق من Firestore')],'grid')))}
 function applications(){heading('إدارة التطبيقات','عرض التطبيقات وهويتها وإعدادات خدماتها.','Applications');const search=el('input');search.type='search';search.placeholder='بحث بالاسم أو المعرف...';search.setAttribute('aria-label','بحث التطبيقات');const toolbar=el('div',undefined,'app-filter'),list=el('div',undefined,'app-list');toolbar.append(search);main.append(toolbar,list);function draw(){const q=search.value.toLocaleLowerCase().trim();const matches=apps.filter(a=>[a.name,a.id,a.projectId,a.applicationId].some(v=>String(v||'').toLocaleLowerCase().includes(q)));list.replaceChildren(...matches.map(applicationRow));if(!matches.length)list.append(empty('لا توجد تطبيقات مطابقة.'))}search.oninput=draw;draw();if(connected)main.append(fold('إضافة تطبيق جديد',createAppPanel()))}
-const tabs=[['summary','نظرة عامة'],['releases','التحديثات'],['remote','التحكم'],['notifications','الإشعارات'],['devices','الأجهزة'],['analytics','التحليلات'],['operations','العمليات'],['audit','السجل']];
-function appTabs(a){return tabs.filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&['exmore','3al-tabloh','sona3','hatchtracker'].includes(a.id))||(a.id==='3al-tabloh'&&k==='operations')||(a.id==='3al-tabloh'&&k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
+const tabs=[['summary','نظرة عامة'],['releases','التحديثات'],['remote','التحكم'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['analytics','التحليلات'],['operations','العمليات'],['audit','السجل']];
+function accountProject(a){return a.id==='3al-tabloh'?'altabloh':a.id}
+function hasAccountScope(a){return ['exmore','3al-tabloh','hatchtracker'].includes(a.id)}
+function accountRegistryReady(a){return hasAccountScope(a)&&window.appcoreAccountRegistryAvailable?.(accountProject(a))===true}
+function appTabs(a){return tabs.map(([key,label])=>[key,key==='devices'&&!hasAccountScope(a)?'الأجهزة':label]).filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&['exmore','3al-tabloh','sona3','hatchtracker'].includes(a.id))||(a.id==='3al-tabloh'&&k==='operations')||(a.id==='3al-tabloh'&&k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
 function appSection(a,k){
  if(k==='summary')return [applicationOverview(a),canCheckAppLink(a.id)?gatewayPanel(a):null];
  if(k==='releases')return [];
@@ -291,6 +294,7 @@ function appWorkspace(a){
  scopeApp=a.id;
  const h=heading(a.name||a.id,a.projectId||a.id,'Application');h.classList.add('compact-app-heading');h.prepend(appAvatar(a));
  const back=action('كل التطبيقات',()=>navigate('apps'));back.classList.add('app-back');back.prepend(icon('arrow'));h.append(back);
+ const accountRequested=appTab==='accounts';if(accountRequested)appTab='devices';
  const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';
  const order=['summary','notifications','releases','remote','devices','analytics','operations','audit'];
  const glyphFor={summary:'home',notifications:'bell',releases:'download',remote:'settings',devices:'device',analytics:'chart',operations:'workflow',audit:'terminal'};
@@ -300,6 +304,7 @@ function appWorkspace(a){
  navBox.append(t);main.append(navBox);
  queueMicrotask(()=>{if(!t.isConnected||!selectedTab)return;const outer=t.getBoundingClientRect(),inner=selectedTab.getBoundingClientRect();if(inner.left<outer.left)t.scrollBy({left:inner.left-outer.left-8,behavior:'instant'});else if(inner.right>outer.right)t.scrollBy({left:inner.right-outer.right+8,behavior:'instant'});});
  if(appTab==='notifications'){main.append(notificationWorkspace(a));return}
+ if(appTab==='devices'){main.append(devicesAccountsWorkspace(a,accountRequested?'accounts':'devices',view=>navigate(a.id,view)));return}
  const nodes=integrationSection(a,appTab);
  if(appTab==='summary'){main.append(...nodes.filter(Boolean).slice(0,1),fold('إعدادات الربط والخدمات',...nodes.filter(Boolean).slice(1)))}
  else if(appTab==='releases')main.append(v2ReleasePanel(a.id));
@@ -309,11 +314,11 @@ function settingsPanel(){const p=card('بيئة العمل والتكاملات'
 function closeHeaderMenus(except){for(const d of document.querySelectorAll('.minimal-header .header-disclosure'))if(d!==except)d.open=false;}
 function closeNav(){document.querySelector('.sidebar').classList.remove('open');document.querySelector('#menu').setAttribute('aria-expanded','false')}
 function navigate(key,tab='summary'){appTab=tab;const hash='#'+encodeURIComponent(key)+(pages.some(p=>p[0]===key)?'':'/'+encodeURIComponent(tab));if(location.hash!==hash)history.pushState(null,'',hash);show(key);closeNav();closeHeaderMenus();main.focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'})}
-function show(key){active=key;main.replaceChildren();for(const b of nav.children)b.setAttribute('aria-current',String(b.dataset.key===key||(b.dataset.key==='apps'&&apps.some(a=>a.id===key))||(b.dataset.key==='followup'&&['monitor','keepalive'].includes(key))||(b.dataset.key==='advanced'&&key==='operations')));const page=pages.find(p=>p[0]===key);document.title='AppCore | '+(page?.[1]||apps.find(a=>a.id===key)?.name||'مركز التحكم');if(key==='overview'){overview();return}if(key==='apps'){applications();return}if(key==='accounts'){registeredAccounts();return}if(key==='hatch-pilot'){navigate('hatchtracker');return}if(key==='content'){navigate('overview');return}const a=apps.find(a=>a.id===key);if(a){appWorkspace(a);return}if(!page){overview();return}
+function show(key){active=key;main.replaceChildren();for(const b of nav.children)b.setAttribute('aria-current',String(b.dataset.key===key||(b.dataset.key==='devices'&&key==='accounts')||(b.dataset.key==='apps'&&apps.some(a=>a.id===key))||(b.dataset.key==='followup'&&['monitor','keepalive'].includes(key))||(b.dataset.key==='advanced'&&key==='operations')));const page=pages.find(p=>p[0]===key);document.title='AppCore | '+(page?.[1]||apps.find(a=>a.id===key)?.name||'مركز التحكم');if(key==='overview'){overview();return}if(key==='apps'){applications();return}if(key==='accounts'||key==='devices'){registeredDevicesAccounts(key);return}if(key==='hatch-pilot'){navigate('hatchtracker');return}if(key==='content'){navigate('overview');return}const a=apps.find(a=>a.id===key);if(a){appWorkspace(a);return}if(!page){overview();return}
  const [,,en]=page;const descriptions={operations:'اعتماد عمليات التشغيل الآمنة، وقراءة نتائج GitHub.',monitor:'فحص لحظي وسجل محفوظ؛ لا يعادل قياس التوافر المستمر.',analytics:'إحصائيات Android وWeb منفصلة، ولقطات تشخيص مجمعة.',notifications:'حدد التطبيق ونوع الرسالة، ثم راجع المستلمين والنتيجة.',content:'إدارة المسودات والنشر في نطاق الاختبار أو الإنتاج.',logs:'سجلات التحكم والتدقيق والتنبيهات الإدارية.',settings:'هوية المنصة وروابط إعداد الخدمات الخارجية.'};heading(page[1],descriptions[key],en);
  if(key==='advanced'){const p=card('مركز الأدوات المتقدمة','أدوات فنية واستثنائية، منفصلة عن الإدارة اليومية.');p.append(action('العمليات الفنية',()=>navigate('operations')),action('المراقبة التفصيلية',()=>navigate('monitor')),action('حارس الخدمات',()=>navigate('keepalive')));main.append(p);if(connected){const a=useAppPicker('advanced',x=>permitted(x,'remote'));if(a)main.append(a.id==='hatchtracker'?hatchtrackerSection('maintenance'):advancedConfigPanel(a),fold('استيراد تقارير الفحص',healthHistoryPanel()))}return}
  if(key==='followup'){main.append(publicHealthPanel(),healthSummary(),fold('عمليات المتابعة',action('فتح العمليات',()=>navigate('operations'))),fold('سجل الفحص والتنبيهات',action('فتح المراقبة',()=>navigate('monitor'))),fold('الحارس الذكي',action('فتح الحارس',()=>navigate('keepalive'))));return}
- if(key==='updates'||key==='devices'||key==='remote'){
+ if(key==='updates'||key==='remote'){
   if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
   const tab=key==='updates'?'releases':key;const target=useAppPicker(key,x=>appTabs(x).some(([k])=>k===tab));if(!target)return;
   const nodes=integrationSection(target,tab);
@@ -1002,11 +1007,33 @@ function sonaInstallationsPanel(single=false){
  p.append(load,out);return p;
 }
 
-function registeredAccounts(){
+function registeredDevicesAccounts(key){
+ heading('الأجهزة والحسابات','اختر التطبيق ثم السجل المطلوب؛ الحسابات منفصلة عن الأجهزة.','Devices & Accounts');
+ if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لعرض السجلات.'));return}
+ // Preserve the old #accounts bookmark and prefer a supported application on first entry.
+ if(key==='accounts'&&!apps.some(a=>a.id===scopeApp&&appTabs(a).some(([k])=>k==='devices')))scopeApp=apps.find(a=>a.id==='hatchtracker')?.id||apps.find(hasAccountScope)?.id||scopeApp;
+ const a=useAppPicker(key,x=>appTabs(x).some(([k])=>k==='devices'));if(!a)return;
+ main.append(devicesAccountsWorkspace(a,key==='accounts'?'accounts':'devices',view=>navigate(view==='accounts'?'accounts':'devices')));
+}
+function devicesAccountsWorkspace(a,requested,onView){
+ const root=el('section',undefined,'devices-accounts-workspace');
+ if(!connected){root.append(empty('سجل الدخول بحساب الإدارة لعرض السجلات.'));return root}
+ const hasAccounts=hasAccountScope(a),view=hasAccounts&&requested==='accounts'?'accounts':'devices';
+ if(hasAccounts){
+  const control=el('div',undefined,'devices-accounts-switch');control.setAttribute('role','group');control.setAttribute('aria-label','نوع السجل');
+  for(const [key,label,ico] of [['devices','الأجهزة','device'],['accounts','الحسابات المسجلة','shield']]){
+   const b=action(label,()=>{if(key!==view)onView(key)});b.prepend(icon(ico));b.setAttribute('aria-pressed',String(key===view));control.append(b);
+  }
+  root.append(control);
+ }
+ if(view==='accounts')root.append(registeredAccountsPanel(a));else root.append(chooseTool(appSection(a,'devices')));
+ return root;
+}
+function registeredAccountsPanel(a){
  const t=(ar,en)=>document.documentElement.lang==='en'?en:ar;
- heading(t('الحسابات المسجلة','Registered Accounts'),t('حسابات Google الموثقة، منفصلة عن الأجهزة.','Verified Google identities, separate from installations.'),'Registered Accounts');
- if(!connected){main.append(empty(t('سجل الدخول بحساب المالك.','Sign in as owner.')));return}
- const panel=card('HatchTracker',t('البيانات خاصة بالإدارة. الإصدار والمنصة معلنان من التطبيق وليسا إثباتًا للجهاز.','Owner-only data. Platform and version are client-reported, not device attestation.'));
+ const panel=card(t('الحسابات المسجلة','Registered Accounts'),t('البيانات خاصة بالإدارة. الإصدار والمنصة معلنان من التطبيق وليسا إثباتًا للجهاز.','Owner-only data. Platform and version are client-reported, not device attestation.'));
+ if(!accountRegistryReady(a)){panel.append(empty(t('تكامل الحسابات لهذا التطبيق لم يُفعّل بعد.','Account registry for this app is not active yet.')));return panel}
+ const project=accountProject(a);
  const out=el('div'),status=el('p'),search=el('input'),load=action(t('تحميل الحسابات','Load accounts'),()=>fetchPage(null),true),next=action(t('الصفحة التالية','Next page'),()=>fetchPage(cursor));
  status.setAttribute('role','status');search.type='search';search.placeholder=t('بحث في الصفحة الحالية','Search current page');search.setAttribute('aria-label',search.placeholder);
  let cursor=null,current=null,rows=[],busy=false;
@@ -1015,12 +1042,12 @@ function registeredAccounts(){
  const date=formatRecordedTime;
  for(const r of matches){
   const item=el('section',undefined,'account-record');const name=el('h3');name.textContent=r.displayName||'—';const email=el('p');email.textContent=r.email||'—';email.dir='ltr';
-  item.append(name,email,el('p','HatchTracker · '+r.platform+' · v'+r.versionCode),el('p',t('أول دخول: ','First sign-in: ')+date(r.firstSeen)),el('p',t('آخر دخول: ','Last sign-in: ')+date(r.lastSeen)));
-  const remove=action(t('حذف سجل الحساب','Delete account record'),async()=>{if(busy||!confirm(t('حذف سجل الحساب بناءً على طلب صاحبه؟ لن تحذف بيانات العمل المحلية أو حساب Google.','Delete this registry record at the account holder’s request? This will not delete local workspace data or the Google account.')))return;remove.disabled=true;try{await window.appcoreDeleteRegisteredAccount('hatchtracker',r.id,true);await fetchPage(current)}catch{status.textContent=t('تعذر تأكيد الحذف.','Deletion not confirmed.')}finally{remove.disabled=false}});
+  item.append(name,email,el('p',(a.name||a.id)+' · '+r.platform+' · v'+r.versionCode),el('p',t('أول دخول: ','First sign-in: ')+date(r.firstSeen)),el('p',t('آخر دخول: ','Last sign-in: ')+date(r.lastSeen)));
+  const remove=action(t('حذف سجل الحساب','Delete account record'),async()=>{if(busy||!confirm(t('حذف سجل الحساب بناءً على طلب صاحبه؟ لن تحذف بيانات العمل المحلية أو حساب Google.','Delete this registry record at the account holder’s request? This will not delete local workspace data or the Google account.')))return;remove.disabled=true;try{await window.appcoreDeleteRegisteredAccount(project,r.id,true);await fetchPage(current)}catch{status.textContent=t('تعذر تأكيد الحذف.','Deletion not confirmed.')}finally{remove.disabled=false}});
   item.append(remove);out.append(item)
  }}
- async function fetchPage(after){if(busy)return;busy=true;load.disabled=next.disabled=true;out.replaceChildren();rows=[];status.textContent=t('جارٍ التحميل...','Loading…');try{const result=await window.appcoreRegisteredAccounts('hatchtracker',after);if(!panel.isConnected||!connected)return;rows=result.rows;current=after;cursor=result.next;status.textContent=t('عدد الحسابات في الصفحة: ','Accounts on page: ')+rows.length;render()}catch{cursor=null;status.textContent=t('تعذر قراءة الحسابات؛ تحقق من الصلاحيات ونشر القواعد.','Could not read accounts; verify permissions and deployed rules.')}finally{busy=false;load.disabled=false;next.disabled=!cursor}}
- search.oninput=render;const first=action(t('الصفحة الأولى','First page'),()=>fetchPage(null));panel.append(search,load,first,next,status,out);main.append(panel);void fetchPage(null)
+ async function fetchPage(after){if(busy)return;busy=true;load.disabled=next.disabled=true;out.replaceChildren();rows=[];status.textContent=t('جارٍ التحميل...','Loading…');try{const result=await window.appcoreRegisteredAccounts(project,after);if(!panel.isConnected||!connected)return;rows=result.rows;current=after;cursor=result.next;status.textContent=t('عدد الحسابات في الصفحة: ','Accounts on page: ')+rows.length;render()}catch{cursor=null;status.textContent=t('تعذر قراءة الحسابات؛ تحقق من الصلاحيات ونشر القواعد.','Could not read accounts; verify permissions and deployed rules.')}finally{busy=false;load.disabled=false;next.disabled=!cursor}}
+ search.oninput=render;const first=action(t('الصفحة الأولى','First page'),()=>fetchPage(null));panel.append(search,load,first,next,status,out);queueMicrotask(()=>{if(panel.isConnected&&connected)void fetchPage(null)});return panel
 }
 
 function hatchtrackerSection(kind){

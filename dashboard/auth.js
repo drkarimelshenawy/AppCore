@@ -733,8 +733,10 @@ window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
 };
 
 /** Owner-only account directory. No tokens, device joins or data exports. */
+// Current deployed registry scope. Extend only with the approved secure account cutover.
+window.appcoreAccountRegistryAvailable=project=>ready&&auth.currentUser?.uid===owner&&project==='hatchtracker';
 window.appcoreRegisteredAccounts=async(project,cursor=null)=>{
- if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker')throw Error('Unauthorized');
+ if(!window.appcoreAccountRegistryAvailable(project))throw Error('Unauthorized');
  if(cursor!==null&&(typeof cursor!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(cursor)))throw Error('Invalid cursor');
  const ticket=generation,ref=collection(db,'registeredAccounts',project,'items');
  const constraints=[orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(50)];

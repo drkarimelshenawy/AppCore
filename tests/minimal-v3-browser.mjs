@@ -13,7 +13,7 @@ window.appcoreHealthRuns=async()=>[];
 window.appcoreCheckGateway=async id=>({ok:true,appId:id});
 window.appcoreHatchtrackerPilot=async op=>{if(op!=='read')throw Error('fixture read only');return {registered:true,devices:[{platform:'android',versionCode:5}],maintenance:null,bulletin:null,release:null}};
 window.appcoreSimpleRelease=async op=>{if(!['read','readDraft'].includes(op))throw Error('fixture read only');return null};
-window.appcoreRemoteState=async()=>({published:true,config:{maintenance:false}});window.appcoreRegisteredDevices=async()=>({sampled:2,rows:[]});window.appcoreSonaInstallations=async()=>[];window.appcoreRegisteredAccounts=async()=>({rows:[],next:null});
+window.appcoreRemoteState=async()=>({published:true,config:{maintenance:false}});window.appcoreRegisteredDevices=async()=>({sampled:2,rows:[]});window.appcoreSonaInstallations=async()=>[];window.appcoreAccountRegistryAvailable=project=>project==='hatchtracker';window.appcoreRegisteredAccounts=async project=>{if(project!=='hatchtracker')throw Error('wrong scope');return {rows:[{id:'fixture',displayName:'Fixture Account',email:'fixture@example.invalid',platform:'android',versionCode:5}],next:null}};
 window.__session=()=>window.dispatchEvent(new CustomEvent('appcore-data',{detail:{connected:true,apps:[{id:'exmore',name:'ExMore',platforms:['android']},{id:'3al-tabloh',name:'ع التابلوه',platforms:['android','web']},{id:'sona3',name:'صُنّاع الحياة',platforms:['android','web'],modules:['notifications','releases','remote']},{id:'hatchtracker',name:'HatchTracker',platforms:['android'],modules:['notifications','releases','remote','content']}]}}));
 document.querySelector('#login').disabled=false;
 `;
@@ -44,7 +44,7 @@ try{
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
   await page.locator('.app-overview').waitFor();assert.equal(await page.locator('.overview-tiles .overview-tile').count(),3);await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
   const strip=page.locator('.app-section-strip');
-  assert.equal(await page.locator('.nav-item').count(),9);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
+  assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
   assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
   assert.equal(await strip.getByRole('tab').count(),8);
   assert.equal(await strip.getByRole('tab',{name:'المحتوى',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'إدارة التطبيق',exact:true}).count(),0);
@@ -58,10 +58,22 @@ try{
   assert.equal(await page.getByText('خيارات متقدمة',{exact:true}).count(),0);
   assert.equal(await page.getByText('التحديثات الأصلية V1',{exact:true}).count(),0);
   await page.locator('.app-back').click();await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();
-  await page.locator('.app-section-strip').getByRole('tab',{name:'الأجهزة',exact:true}).click();
+  await page.locator('.app-section-strip').getByRole('tab',{name:'الأجهزة والحسابات',exact:true}).click();
   await page.getByText('android · بناء 5',{exact:true}).waitFor();
   assert.equal(await page.getByText('وضع الصيانة',{exact:true}).count(),0);
   assert.equal(await page.getByText('إشعار جماعي',{exact:true}).count(),0);
+  await page.locator('.devices-accounts-switch').getByRole('button',{name:'الحسابات المسجلة',exact:true}).click();
+  await page.getByText('fixture@example.invalid',{exact:true}).waitFor();
+  assert.equal(await page.locator('.app-section-strip').getByRole('tab',{name:'الأجهزة والحسابات',exact:true}).getAttribute('aria-selected'),'true');
+  assert.equal(await page.locator('.devices-accounts-workspace').getByText('android · بناء 5',{exact:true}).count(),0);
+  await page.locator('.devices-accounts-switch').getByRole('button',{name:'الأجهزة',exact:true}).click();
+  await page.getByText('android · بناء 5',{exact:true}).waitFor();
+  await page.evaluate(()=>{location.hash='#accounts'});await page.locator('.devices-accounts-switch').waitFor();
+  await page.getByText('fixture@example.invalid',{exact:true}).waitFor();
+  await page.locator('.toolbar select').selectOption('exmore');await page.getByText('تكامل الحسابات لهذا التطبيق لم يُفعّل بعد.',{exact:true}).waitFor();
+  assert.equal(await page.getByText('fixture@example.invalid',{exact:true}).count(),0);
+  await page.locator('.toolbar select').selectOption('sona3');await page.locator('.devices-accounts-workspace').waitFor();
+  assert.equal(await page.locator('.devices-accounts-switch').count(),0);
   assert.deepEqual(errors,[],'browser errors '+width);await page.close();console.log('PASS MINIMAL V3 '+width+'px');
  }
 }finally{await browser.close();server.close()}
