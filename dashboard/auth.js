@@ -1,8 +1,8 @@
 import {broadcastStore} from './broadcast-store.mjs?v=update-notice-auto-2';
-import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=stage-flow-2';
+import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=operation-timeline-3';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
-import {centralReleaseStore} from './central-release.mjs';
+import {centralReleaseStore} from './central-release.mjs?v=archive-candidate-1';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
@@ -682,7 +682,7 @@ function requireSimpleOwner(){
  check();
  return check;
 }
-window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
+window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,archivePublications:true,readArchive:async key=>{const snapshot=await getDocsFromServer(query(collection(db,'simpleReleaseArchive',key,'revisions'),orderBy('revision','desc'),limit(30)));return snapshot.docs.map(d=>d.data())},
  publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
 const apkOperationReceipts=new Map(),apkDispatching=new Set(),apkRecoveryAttempts=new Map();
 window.appcoreApkVerification=async(action,app,candidate)=>{

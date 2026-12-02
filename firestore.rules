@@ -585,6 +585,22 @@ service cloud.firestore {
       && request.resource.data.versionCode >= resource.data.versionCode
       && (request.resource.data.platform != 'android' || request.resource.data.versionCode > resource.data.versionCode || request.resource.data.sha256 == resource.data.sha256);
   }
+  // Owner-only immutable archive: exact snapshots of the verified release before/after a publication.
+  // Existing emergency-stop and public release read paths are unchanged.
+  match /simpleReleaseArchive/{id}/revisions/{rev} {
+    function releasePath(){return /databases/$(database)/documents/simpleReleases/$(id);}
+    function currentMatches(){return exists(releasePath()) && request.resource.data == get(releasePath()).data;}
+    function afterMatches(){return request.resource.data == getAfter(releasePath()).data;}
+    allow get: if owner();
+    allow list: if owner() && request.query.limit <= 30;
+    allow create: if owner()
+      && request.resource.data.state == 'published'
+      && request.resource.data.revision is int && request.resource.data.revision > 0
+      && rev == string(request.resource.data.revision)
+      && id == request.resource.data.projectId+'_'+request.resource.data.platform+'_'+request.resource.data.channel
+      && (currentMatches() || afterMatches());
+    allow update, delete: if false;
+  }
   match /simpleReleaseDrafts/{id} {
     allow read: if owner();
     allow create: if owner() && simpleReleaseShape(id,'prepared') && simpleExmorePolicy() && request.resource.data.revision == 1;

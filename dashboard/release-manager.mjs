@@ -1,5 +1,5 @@
 import {distributionChoices} from './release-distribution.mjs';
-import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=stage-flow-2';
+import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=operation-timeline-3';
 import {canonicalProjectId} from './identity.mjs';
 import {localizedPresentation,presentationLimits} from './release-presentation.mjs';
 import {isCentralAsset} from './apk-trust.mjs';
@@ -33,8 +33,10 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const finalStatus=el('p');finalStatus.setAttribute('role','status');
   let reviewed=false,loading=false,writing=false;
   const current = el('p'), metadata = el('p'), technical=el('details'), technicalText=el('p');
-  const previous=el('details',undefined,'release-observed-history'),previousRows=el('div');
-  previous.append(el('summary',t('الإصدارات المنشورة التي تمت مراجعتها','Observed published releases')),el('small',t('سجل مؤقت لهذه الجلسة، وليس أرشيفًا كاملًا. ملفات GitHub السابقة متاحة من اختيار المصدر.','Session-only observations, not a complete archive. Previous GitHub assets remain available in the source picker.')),previousRows);
+  const previous=el('details',undefined,'release-observed-history'),previousRows=el('div'),archiveRows=el('div');
+  let archiveReadGeneration=0;
+  const archiveLoad=action(t('تحميل سجل التوزيع المحفوظ','Load saved publication history'),async()=>{if(archiveLoad.disabled)return;const ticket=++archiveReadGeneration,scope=target();archiveLoad.disabled=true;archiveRows.replaceChildren(el('p',t('جارٍ تحميل السجل…','Loading history…')));try{const rows=await api('history',scope);if(ticket!==archiveReadGeneration||!previous.isConnected)return;if(!Array.isArray(rows)||rows.length>30)throw Error('Invalid archive');archiveRows.replaceChildren();if(!rows.length)archiveRows.append(el('p',t('لا توجد مراجعات نشر مؤرشفة بعد.','No archived publication revisions yet.')));for(const row of rows){const date=row.updatedAt?.toDate?.()?.toLocaleString?.()||'';archiveRows.append(el('p',row.versionName+' ('+row.versionCode+') · '+t('مراجعة ','Revision ')+row.revision+' · '+date+' · '+(row.stopped?t('متوقف وقت التسجيل','Stopped when recorded'):t('غير متوقف وقت التسجيل','Not stopped when recorded'))))}}catch{if(ticket===archiveReadGeneration)archiveRows.replaceChildren(el('p',t('تعذر قراءة السجل المحفوظ.','Saved history unavailable.')))}finally{if(ticket===archiveReadGeneration)archiveLoad.disabled=false}});
+  previous.append(el('summary',t('سجل الإصدارات الموزعة','Publication history')),el('small',t('السجل المحفوظ يوثق النشر منذ تفعيله؛ ليس إثباتًا لوصول التحديث للأجهزة. آخر 30 مراجعة.','Saved history records publication since activation; it does not prove delivery. Latest 30 revisions.')),archiveLoad,archiveRows,el('small',t('مراجعات الجلسة الحالية:','Current session observations:')),previousRows);
   function observePublished(record){
     const key=[app.value,platform.value,channel.value].join(':');const list=observedHistory.get(key)||[];
     if(record?.state==='published'&&Number.isSafeInteger(record.versionCode)&&record.versionCode>0){
@@ -117,7 +119,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode==='required'?t('إجباري للخدمات المتصلة','Required for online services'):record.mode==='optional'?t('اختياري','Optional'):t('سياسة سابقة','Previous policy')) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
   async function load() {
-    const request=++generation, scope=target();
+    const request=++generation, scope=target();archiveReadGeneration++;archiveLoad.disabled=false;archiveRows.replaceChildren();
     loading=true;invalidate();published=null;display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.textContent='';previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
     mode.value='optional';minimum.value='0';available.value=deadline.value=notes.value='';stopped.checked=false;policyChanged(false);
     for(const node of Object.values(messages))node.value='';preview.hidden=true;

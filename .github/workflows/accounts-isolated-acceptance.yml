@@ -1,0 +1,33 @@
+name: Account integration isolated acceptance
+on:
+  push:
+    branches: [feat/accounts-cutover-reconciled-20261202]
+    paths: ['.github/workflows/accounts-isolated-acceptance.yml','server/registered-accounts.js','firestore.rules']
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    if: contains(github.event.head_commit.message, '[approved-isolated-account-test]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Account gateway, UI, and cutover guard tests
+        run: |
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --test server/registered-accounts.test.js tests/registered-accounts-client.test.mjs tests/account-cutover-guard.test.mjs tests/devices-accounts-routing.test.mjs server/operation-dispatch.test.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Account and release rules in isolated emulator
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4 firebase-tools@15.22.1
+          npx firebase emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/registered-accounts.test.cjs tests/release-archive.test.mjs tests/smart-update-v2.test.mjs tests/update-notice-rules.test.cjs'
+      - name: Confirm production deployment remains blocked
+        run: |
+          if node scripts/guard-account-cutover.mjs; then exit 1; fi
