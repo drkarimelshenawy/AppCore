@@ -14,5 +14,13 @@
     "commit": "e76dbd293d2258815ac15b48905d33226dcb5aec",
     "blob": "7e9e08bed73f4ad91541d76a890edd9e38b68317",
     "sha256": "35f8b31a824d2db41da2278548a44dbff15e58159d93015f9c1a4096de57b9cc"
+  },
+  "hatchtracker": {
+    "repo": "drkarimelshenawy/HatchTracker",
+    "branch": "feat/initial-foundation",
+    "path": "app/src/main/res/drawable-nodpi/hatch_icon_dark.png",
+    "commit": "9e6a905528b8d45c8c9b744869e987ab0c561aee",
+    "blob": "38530c2b05aeb8efaf1ee5beee0cead552487fc6",
+    "sha256": "4b2194d1e6036f7d6160de8414da8fc3414a610e4817b4b0b43cd82fdb98667c"
   }
 }
