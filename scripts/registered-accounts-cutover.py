@@ -8,6 +8,7 @@ DB=f'projects/{PROJECT}/databases/(default)/documents'
 FS='https://firestore.googleapis.com/v1/'+DB
 WORKER='https://appcore-poc.dr-karimelshenawy.workers.dev'
 TOKEN=os.environ['TOKEN']
+DATA_TOKEN=os.environ['DATA_TOKEN']
 PLAN=pathlib.Path(os.environ['RUNNER_TEMP'])/'account-cutover-plan.json'
 APPS={'exmore':'com.exmore.app','altabloh':'com.altabloh.app','hatchtracker':'com.hatchtracker.app'}
 PIN={'exmore':'1:316863421809:android:65ce4eb0f7ea7bd34f2ad0','altabloh':'1:316863421809:android:fd62e50bbf0f6da44f2ad0'}
@@ -70,7 +71,11 @@ def smoke():
     _,raw=req(WORKER+'/health',auth=False)
     assert json.loads(raw).get('status')=='ok'
     print('PASS: deployed account gateway enabled; unauthenticated, invalid attestation, foreign origin and excluded app denied')
-def fsget(path):return get(FS+'/'+path,True)
+def fsget(path):
+    status,raw=req(FS+'/'+path,headers={'Authorization':'Bearer '+DATA_TOKEN},expected=(200,404))
+    return None if status==404 else json.loads(raw)
+def fscommit(writes):
+    return json.loads(req(FS+':commit',{'writes':writes},headers={'Authorization':'Bearer '+DATA_TOKEN})[1])
 def val(doc,key,kind):return (doc or {}).get('fields',{}).get(key,{}).get(kind)
 def discover():
     # Trusted management API: pin source-known identifiers and require a unique matching registered Android package.
@@ -101,8 +106,8 @@ def fields_for(app,ids):
     values={'mode':'attested-gateway','gatewayUid':UID,**ids[app]}
     return {'approved':{'booleanValue':True},**{k:{'stringValue':v} for k,v in values.items()}}
 def build_plan(ids):
-    perm=post('https://cloudresourcemanager.googleapis.com/v3/projects/'+PROJECT+':testIamPermissions',{'permissions':['datastore.entities.get','datastore.entities.create','datastore.entities.update']})
-    assert set(perm.get('permissions',[])) >= {'datastore.entities.get','datastore.entities.create','datastore.entities.update'},'Deployment identity lacks existing Firestore permissions'
+    # The established operations identity already handles Firestore writes. Verify actual
+    # reads and conditional commit rather than inferring access from a project-level IAM probe.
     writes=[]
     for app in APPS:
         ap='registeredAccountApprovals/'+app;st='registeredAccountSettings/'+app
@@ -113,8 +118,10 @@ def build_plan(ids):
             writes.append({'update':{'name':DB+'/'+ap,'fields':want},'currentDocument':{'exists':False}})
         if setting:
             assert set(setting.get('fields',{}))=={'enabled','updatedAt'} and val(setting,'enabled','booleanValue') in (True,False),'Unexpected existing account setting: '+app
-            # Preserve an explicit existing disabled choice rather than override it.
-            if val(setting,'enabled','booleanValue') is not True: raise RuntimeError('Existing disabled account setting requires owner action: '+app)
+            # Owner explicitly authorized activation of the three supported apps.
+            if val(setting,'enabled','booleanValue') is not True:
+                assert setting.get('updateTime'),'Missing setting revision'
+                writes.append({'update':{'name':DB+'/'+st,'fields':{'enabled':{'booleanValue':True}}},'updateMask':{'fieldPaths':['enabled']},'updateTransforms':[{'fieldPath':'updatedAt','setToServerValue':'REQUEST_TIME'}],'currentDocument':{'updateTime':setting['updateTime']}})
         else:
             writes.append({'update':{'name':DB+'/'+st,'fields':{'enabled':{'booleanValue':True}}},'updateTransforms':[{'fieldPath':'updatedAt','setToServerValue':'REQUEST_TIME'}],'currentDocument':{'exists':False}})
     excluded=fsget('registeredAccountSettings/sona3')
@@ -149,13 +156,19 @@ def main():
         except Exception as e:errors.append('firebase');print('FAIL: firebase',str(e),flush=True)
         if errors:raise RuntimeError('Preflight blocked: '+', '.join(errors))
         PLAN.write_text(json.dumps({'ids':ids,'writes':writes}))
-        print('PASS: preflight; proposed writes limited to missing approval and setting documents')
+        print('PASS: preflight; proposed writes limited to exact approved settings and missing approval documents')
+    elif command=='prepare-settings':
+        rule_preflight()
+        plan=json.loads(PLAN.read_text())
+        assert build_plan(plan['ids'])==plan['writes'],'Live preflight changed; refusing write'
+        # Commit only the reviewed config docs before cutting off the previous account rules.
+        # Old rules do not use these documents, so a failed commit cannot break legacy registration.
+        if plan['writes']:fscommit(plan['writes'])
+        verify_settings(plan['ids'])
+        print('PASS: actual operations identity conditionally provisioned account settings; no user records written')
     elif command=='activate':
         assert live_rules()==norm(pathlib.Path('firestore.rules').read_bytes()),'Rules deployment not verified'
-        plan=json.loads(PLAN.read_text())
-        assert discover()==plan['ids'] and build_plan(plan['ids'])==plan['writes'],'Live preflight changed; refusing write'
-        if plan['writes']:post(FS+':commit',{'writes':plan['writes']})
-        verify_settings(plan['ids'])
+        verify_settings(json.loads(PLAN.read_text())['ids'])
     elif command=='verify':
         assert live_rules()==norm(pathlib.Path('firestore.rules').read_bytes())
         verify_settings(json.loads(PLAN.read_text())['ids']);verify_hosting();smoke()

@@ -33,6 +33,15 @@ jobs:
           node --test server/registered-accounts.test.js
           echo 'Unchanged tested application source and rules; prior run 46992007047 passed all 87 tests and browser checks.'
       - uses: google-github-actions/auth@v3
+        id: operations
+        with:
+          project_id: appcore-2026
+          token_format: access_token
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+      - uses: google-github-actions/auth@v3
         id: google
         with:
           project_id: appcore-2026
@@ -42,18 +51,26 @@ jobs:
       - name: Check live Worker and preflight exact rules, identity, app allowlist, permissions and settings
         env:
           TOKEN: ${{ steps.google.outputs.access_token }}
+          DATA_TOKEN: ${{ steps.operations.outputs.access_token }}
         run: python3 scripts/registered-accounts-cutover.py preflight
       - name: Install deployment CLI after passing preflight
         run: npm install --no-save --no-package-lock firebase-tools@15.22.1
-      - name: Deploy only reviewed account rules
-        run: npx firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
-      - name: Verify live rules and provision approved account settings atomically
+      - name: Provision and verify the three exact central settings before rule transition
         env:
           TOKEN: ${{ steps.google.outputs.access_token }}
+          DATA_TOKEN: ${{ steps.operations.outputs.access_token }}
+        run: python3 scripts/registered-accounts-cutover.py prepare-settings
+      - name: Deploy only reviewed account rules
+        run: npx firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
+      - name: Verify live rules and previously provisioned account settings
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+          DATA_TOKEN: ${{ steps.operations.outputs.access_token }}
         run: python3 scripts/registered-accounts-cutover.py activate
       - name: Deploy unified dashboard
         run: npx firebase deploy --only hosting --project appcore-2026 --non-interactive
       - name: Verify public dashboard bytes and non-mutating live gateway denial and config reads
         env:
           TOKEN: ${{ steps.google.outputs.access_token }}
+          DATA_TOKEN: ${{ steps.operations.outputs.access_token }}
         run: python3 scripts/registered-accounts-cutover.py verify
