@@ -11,7 +11,7 @@ test('account scope stays independent of device scope and current authorization'
  assert.match(ui,/function hasAccountScope\(a\)\{return \['exmore','3al-tabloh','hatchtracker'\]/);
  assert.match(ui,/a.id==='3al-tabloh'\?'altabloh':a.id/);
  assert.match(ui,/window.appcoreAccountRegistryAvailable\?\.\(accountProject\(a\)\)===true/);
- assert.match(auth,/window.appcoreAccountRegistryAvailable=project=>ready&&auth.currentUser\?\.uid===owner&&project==='hatchtracker'/);
+ assert.match(auth,/window.appcoreAccountRegistryAvailable=project=>ready&&auth.currentUser\?\.uid===owner&&accountProjects.has\(project\)/);
  assert.match(ui,/if\(!accountRegistryReady\(a\)\)\{panel.append\(empty/);
  assert.match(ui,/window.appcoreRegisteredAccounts\(project,after\)/);
  assert.match(ui,/if\(view==='accounts'\)root.append\(registeredAccountsPanel\(a\)\);else root.append\(chooseTool\(appSection\(a,'devices'\)\)\)/);

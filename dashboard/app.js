@@ -1053,9 +1053,12 @@ function devicesAccountsWorkspace(a,requested,onView){
 }
 function registeredAccountsPanel(a){
  const t=(ar,en)=>document.documentElement.lang==='en'?en:ar;
- const panel=card(t('الحسابات المسجلة','Registered Accounts'),t('البيانات خاصة بالإدارة. الإصدار والمنصة معلنان من التطبيق وليسا إثباتًا للجهاز.','Owner-only data. Platform and version are client-reported, not device attestation.'));
+ const panel=card(t('الحسابات المسجلة','Registered Accounts'),t('البيانات خاصة بالإدارة. المنصة معتمدة من تكامل التطبيق، ورقم البناء معلن من التطبيق.','Owner-only data. Platform is derived from approved app identity; version is client-reported.'));
  if(!accountRegistryReady(a)){panel.append(empty(t('تكامل الحسابات لهذا التطبيق لم يُفعّل بعد.','Account registry for this app is not active yet.')));return panel}
  const project=accountProject(a);
+ const integrationState=el('p',t('جارٍ مراجعة إعداد التكامل…','Checking integration configuration…'));integrationState.setAttribute('role','status');panel.append(integrationState);
+ async function readIntegration(){try{const state=await window.appcoreAccountSetting(project);if(!panel.isConnected||!connected)return;integrationState.textContent=state.integrationApproved?(state.enabled?t('التكامل معتمد ومفعّل بالإعدادات؛ تحقق من سجلات الحسابات الفعلية.','Integration approved and enabled in settings; verify actual account records.'):t('التكامل معتمد لكن التسجيل غير مفعّل.','Integration approved but registration disabled.')):t('اعتماد التكامل الأمني لم يكتمل.','Security integration approval is pending.')}catch{if(panel.isConnected&&connected)integrationState.textContent=t('تعذر التحقق من اعتماد التكامل.','Integration approval could not be checked.')}}
+ queueMicrotask(()=>{if(panel.isConnected&&connected&&typeof window.appcoreAccountSetting==='function')void readIntegration()});
  const out=el('div'),status=el('p'),search=el('input'),load=action(t('تحميل الحسابات','Load accounts'),()=>fetchPage(null),true),next=action(t('الصفحة التالية','Next page'),()=>fetchPage(cursor));
  status.setAttribute('role','status');search.type='search';search.placeholder=t('بحث في الصفحة الحالية','Search current page');search.setAttribute('aria-label',search.placeholder);
  let cursor=null,current=null,rows=[],busy=false;

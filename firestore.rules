@@ -663,29 +663,60 @@ service cloud.firestore {
   }
   // Google identities are separate from anonymous installation records.
   // Explicit allowlist per app: extend only after its consent and identity integration are approved.
+  function accountProject(appId){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
+  function accountGatewayIdentity(d){
+    return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom'
+      && request.auth.token.get('registeredAccountsGateway',false) == true
+      && d.gatewayUid == request.auth.uid && d.approved == true && d.mode == 'attested-gateway';
+  }
+  function accountGateway(appId){
+    return appId in ['hatchtracker','exmore','altabloh']
+      && accountGatewayIdentity(get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data);
+  }
+  match /registeredAccountSettings/{appId} {
+    allow get: if accountProject(appId) && (owner() || accountGateway(appId));
+    allow create, update: if owner() && accountProject(appId)
+      && request.resource.data.keys().hasAll(['enabled','updatedAt'])
+      && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
+      && request.resource.data.enabled is bool && (appId!='sona3'||request.resource.data.enabled==false) && request.resource.data.updatedAt==request.time;
+    allow list, delete: if false;
+  }
+  match /registeredAccountApprovals/{appId} {
+    allow get: if accountProject(appId) && (owner() || (appId != 'sona3' && accountGatewayIdentity(resource.data)));
+    allow list, write: if false;
+  }
+  match /registeredAccountDeletionMarkers/{appId}/items/{uid} {
+    // Minimal pseudonymous deletion marker; no email, name or token.
+    allow get: if accountProject(appId) && (owner() || accountGateway(appId));
+    allow list: if false;
+    // Only a trusted gateway may remove a marker in the same atomic fresh registration.
+    allow delete: if accountGateway(appId)
+      && !exists(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid))
+      && getAfter(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid)).data.firstSeen == request.time;
+    allow create, update: if accountProject(appId) && owner()
+      && request.resource.data.keys().hasOnly(['deletedAt'])
+      && request.resource.data.deletedAt == request.time
+      && !existsAfter(/databases/$(database)/documents/registeredAccounts/$(appId)/items/$(uid));
+  }
   match /registeredAccounts/{appId}/items/{uid} {
-    function enabledApp(){return appId == 'hatchtracker';}
-    function selfGoogle(){
-      return enabledApp() && request.auth != null && request.auth.uid == uid
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && request.auth.token.email_verified == true
-        && request.auth.token.email is string;
-    }
+    function enabledApp(){return accountGateway(appId)
+      && get(/databases/$(database)/documents/registeredAccountSettings/$(appId)).data.enabled == true;}
     function validAccount(){
       let d=request.resource.data;
       return d.keys().hasAll(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
         && d.keys().hasOnly(['email','displayName','platform','versionCode','firstSeen','lastSeen'])
-        && d.email == request.auth.token.email && d.email.size()>0 && d.email.size()<=320
+        && d.email is string && d.email.size()>0 && d.email.size()<=320
         && d.displayName is string && d.displayName.size()<=256
-        && d.displayName == request.auth.token.get('name','')
-        && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+        && (d.platform=='android' || (appId=='altabloh' && d.platform=='web'))
+        && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
         && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
     }
-    allow get: if enabledApp() && (owner() || selfGoogle());
-    allow list: if enabledApp() && owner() && request.query.limit<=50;
-    allow create: if selfGoogle() && validAccount() && request.resource.data.firstSeen==request.time;
-    allow update: if selfGoogle() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
-    allow delete: if enabledApp() && (owner() || selfGoogle());
+    allow get: if accountProject(appId) && (owner() || accountGateway(appId));
+    allow list: if accountProject(appId) && owner() && request.query.limit<=50;
+    allow create: if enabledApp() && validAccount() && request.resource.data.firstSeen==request.time;
+    allow update: if enabledApp() && validAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
+    allow delete: if accountProject(appId) && owner()
+      && getAfter(/databases/$(database)/documents/registeredAccountDeletionMarkers/$(appId)/items/$(uid)).data.deletedAt == request.time;
   }
   // HatchTracker isolated essential pilot; preserve all existing application rules.
   match /registeredDevices/hatchtracker/items/{uid} {
