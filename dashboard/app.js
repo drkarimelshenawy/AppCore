@@ -71,11 +71,13 @@ function step(n,title,...nodes){const box=el('section',undefined,'daily-step'),h
 function chooseTool(nodes){const list=nodes.filter(Boolean);if(!list.length)return empty('لا توجد أدوات متاحة لهذا النطاق.');if(list.length===1)return list[0];const root=el('div',undefined,'daily-tools'),label=el('label','اختر المهمة'),select=el('select');select.setAttribute('aria-label','اختر المهمة');const area=el('div');list.forEach((n,i)=>{const o=el('option',n.querySelector('h2')?.textContent||'أداة '+(i+1));o.value=String(i);select.append(o);n.hidden=i!==0;area.append(n)});select.onchange=()=>list.forEach((n,i)=>n.hidden=String(i)!==select.value);label.append(select);root.append(label,area);return root}
 function rawDetails(value){const d=el('details',undefined,'structured-details');d.append(el('summary','عرض البيانات التقنية (JSON)'),el('pre',JSON.stringify(value,null,2),'console-output'));return d}
 function empty(text){return el('div',text,'empty')}
+function hatchtrackerIconSource(){return document.body.classList.contains('light')?'./app-logos/hatchtracker-light.png':'./app-logos/hatchtracker.png'}
+function refreshThemeIcons(){for(const img of document.querySelectorAll('img[data-hatchtracker-icon]'))img.src=hatchtrackerIconSource()}
 function appAvatar(a){
  const id=a.id==='altabloh'?'3al-tabloh':a.id,n=el('div',undefined,'app-avatar'),i=el('img');
  const fallback=()=>{n.replaceChildren(icon('layers'));n.classList.add('logo-unavailable');n.title='لم يتوفر شعار موثق لهذا التطبيق'};
  if(id!=='appcore'&&!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id||'')){fallback();return n}
- i.alt='';i.width=48;i.height=48;i.decoding='async';i.onerror=fallback;i.src=id==='appcore'?'./brand.svg':'./app-logos/'+id+'.png';n.append(i);n.title='شعار '+(a.name||id);return n
+ i.alt='';i.width=48;i.height=48;i.decoding='async';i.onerror=fallback;i.src=id==='appcore'?'./brand.svg':id==='hatchtracker'?hatchtrackerIconSource():'./app-logos/'+id+'.png';if(id==='hatchtracker')i.dataset.hatchtrackerIcon='true';n.append(i);n.title='شعار '+(a.name||id);return n
 }
 function applicationRow(a){
  const b=action('',()=>navigate(a.id));b.className='app-list-row';b.setAttribute('aria-label','إدارة '+(a.name||a.id));b.append(appAvatar(a));
@@ -326,7 +328,7 @@ function show(key){active=key;main.replaceChildren();for(const b of nav.children
  const target=useAppPicker(key,key==='content'?x=>permitted(x,'content')||permitted(x,'database'):key==='analytics'?x=>x.id==='sona3'||permitted(x,'analytics')||permitted(x,'crashes'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?x=>x.id==='sona3'||supported(x):()=>true);if(!target)return;
  if(key==='notifications'){main.append(notificationWorkspace(target));return}const cards=integrationSection(target,key==='logs'?'audit':key);main.append(stack(cards))}
 for(const [key,label] of dailyNav){const [, ,en,ico]=pages.find(p=>p[0]===key);const b=action(label,()=>navigate(key));b.className='nav-item';b.prepend(icon(ico));b.dataset.key=key;b.title=en;nav.append(b)}
-function toggleTheme(){const light=document.body.classList.toggle('light');try{localStorage.setItem('appcore:theme',light?'light':'dark')}catch{}document.querySelector('#theme').setAttribute('aria-pressed',String(light))}
+function toggleTheme(){const light=document.body.classList.toggle('light');refreshThemeIcons();try{localStorage.setItem('appcore:theme',light?'light':'dark')}catch{}document.querySelector('#theme').setAttribute('aria-pressed',String(light))}
 try{if(localStorage.getItem('appcore:theme')==='light')document.body.classList.add('light')}catch{}
 document.querySelector('#theme').setAttribute('aria-pressed',String(document.body.classList.contains('light')));document.querySelector('#theme').onclick=toggleTheme;
 const menu=document.querySelector('#menu');menu.onclick=()=>{closeHeaderMenus();const open=document.querySelector('.sidebar').classList.toggle('open');menu.setAttribute('aria-expanded',String(open))};document.addEventListener('click',e=>{const side=document.querySelector('.sidebar');if(side.classList.contains('open')&&!side.contains(e.target)&&!menu.contains(e.target))closeNav()});document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeNav();closeHeaderMenus();document.querySelector('#search-results').hidden=true}});

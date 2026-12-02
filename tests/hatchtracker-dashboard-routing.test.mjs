@@ -21,3 +21,11 @@ test('official logo bytes and provenance match',()=>{
  assert.equal(createHash('sha256').update(logo).digest('hex'),'4b2194d1e6036f7d6160de8414da8fc3414a610e4817b4b0b43cd82fdb98667c');
  assert.equal(JSON.parse(read('docs/app-logo-lock.json')).hatchtracker.blob,'38530c2b05aeb8efaf1ee5beee0cead552487fc6');
 });
+
+test('light-mode icon is original and changes with theme',()=>{
+ const light=readFileSync(new URL('../dashboard/app-logos/hatchtracker-light.png',import.meta.url));
+ assert.equal(createHash('sha256').update(light).digest('hex'),'e3f4aa8003a00e6a3a85da4973d898bef2311eebf716200794e7026bc633a137');
+ assert.equal(JSON.parse(read('docs/app-logo-lock.json'))['hatchtracker-light'].blob,'71bc4331b2895195874ef9226c6a896ffcad0bf2');
+ assert.match(ui,/function hatchtrackerIconSource\(\)/);
+ assert.match(ui,/classList\.toggle\('light'\);refreshThemeIcons\(\)/);
+});

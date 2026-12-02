@@ -11,7 +11,7 @@ const browser=await chromium.launch({headless:true});
 const fixture=`
 window.appcoreHealthRuns=async()=>[];
 window.appcoreCheckGateway=async id=>({ok:true,appId:id});
-window.__session=()=>window.dispatchEvent(new CustomEvent('appcore-data',{detail:{connected:true,apps:[{id:'exmore',name:'ExMore',platforms:['android']},{id:'3al-tabloh',name:'ع التابلوه',platforms:['android','web']},{id:'sona3',name:'صُنّاع الحياة',platforms:['android','web'],modules:['notifications','releases','remote']}]}}));
+window.__session=()=>window.dispatchEvent(new CustomEvent('appcore-data',{detail:{connected:true,apps:[{id:'exmore',name:'ExMore',platforms:['android']},{id:'3al-tabloh',name:'ع التابلوه',platforms:['android','web']},{id:'sona3',name:'صُنّاع الحياة',platforms:['android','web'],modules:['notifications','releases','remote']},{id:'hatchtracker',name:'HatchTracker',platforms:['android'],modules:['notifications','releases','remote','content']}]}}));
 document.querySelector('#login').disabled=false;
 `;
 try{
@@ -21,7 +21,8 @@ try{
   await page.route('**/auth.js?*',r=>r.fulfill({status:200,contentType:'text/javascript',body:fixture}));
   await page.route(url=>!url.href.startsWith(base),r=>r.abort());
   await page.goto(base);await page.waitForFunction(()=>typeof window.__session==='function');await page.evaluate(()=>window.__session());
-  assert.equal(await page.locator('.app-list-row').count(),3);
+  assert.equal(await page.locator('.app-list-row').count(),4);
+  const hatchIcon=page.locator('img[data-hatchtracker-icon]').first();assert.match(await hatchIcon.getAttribute('src'),/hatchtracker\.png$/);await hatchIcon.evaluate(n=>n.decode());
   assert.equal(await page.locator('.quick-section button').count(),4);
   assert.equal(await page.locator('.minimal-header').evaluate(e=>Math.round(e.getBoundingClientRect().height)),56);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'overflow '+width);
@@ -36,6 +37,7 @@ try{
   await page.locator('#connection-menu summary').click();assert.equal(await page.locator('#notice').isVisible(),true);
   await page.keyboard.press('Escape');assert.equal(await page.locator('#connection-menu').evaluate(n=>n.open),false);
   await page.locator('#theme').click();assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('light')),true);
+  assert.match(await hatchIcon.getAttribute('src'),/hatchtracker-light\.png$/);await hatchIcon.evaluate(n=>n.decode());
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
   await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
   const strip=page.locator('.app-section-strip');

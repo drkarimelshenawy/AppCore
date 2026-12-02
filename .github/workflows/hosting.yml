@@ -40,7 +40,7 @@ jobs:
         if: github.ref == 'refs/heads/feat/appcore-command-center'
         run: |
           set -euo pipefail
-          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs central-release.mjs app-logos/hatchtracker.png; do
+          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs central-release.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png; do
             if [ ! -f "dashboard/$file" ]; then continue; fi
             matched=false
             for attempt in $(seq 1 8); do

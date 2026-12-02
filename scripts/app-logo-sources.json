@@ -28,5 +28,14 @@
     "commit": "9e6a905528b8d45c8c9b744869e987ab0c561aee",
     "blob": "38530c2b05aeb8efaf1ee5beee0cead552487fc6",
     "mirrors": []
+  },
+  {
+    "id": "hatchtracker-light",
+    "repo": "drkarimelshenawy/HatchTracker",
+    "branch": "feat/initial-foundation",
+    "path": "app/src/main/res/drawable-nodpi/hatch_icon_light.png",
+    "commit": "9e6a905528b8d45c8c9b744869e987ab0c561aee",
+    "blob": "71bc4331b2895195874ef9226c6a896ffcad0bf2",
+    "mirrors": []
   }
 ]
