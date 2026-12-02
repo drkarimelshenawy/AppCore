@@ -2,11 +2,23 @@
   "target": "appcore-poc",
   "entrypoint": "server/worker-poc.js",
   "addBindings": [
-    {"type":"durable_object_namespace","name":"APPCORE_KEEPALIVE","class_name":"KeepAlive"}
+    {
+      "type": "durable_object_namespace",
+      "name": "APPCORE_KEEPALIVE",
+      "class_name": "KeepAlive"
+    }
   ],
-  "sqliteMigration": {"new_sqlite_classes":["KeepAlive"],"new_tag":"sona3-keepalive-v1"},
-  "retainObservedSchedules": ["*/30 * * * *"],
+  "sqliteMigration": {
+    "new_sqlite_classes": [
+      "KeepAlive"
+    ],
+    "new_tag": "sona3-keepalive-v1"
+  },
+  "retainObservedSchedules": [],
   "addSchedule": "*/5 * * * *",
-  "vars": {"SONA3_KEEPALIVE_ARMED":"false","SONA3_MONITOR_ENABLED":"false"},
+  "vars": {
+    "SONA3_KEEPALIVE_ARMED": "false",
+    "SONA3_MONITOR_ENABLED": "false"
+  },
   "preserveExistingBindingsAndCompatibility": true
 }
