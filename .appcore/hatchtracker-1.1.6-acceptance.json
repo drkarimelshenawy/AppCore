@@ -1,0 +1,11 @@
+{
+  "ownerApprovedDiscovery": true,
+  "distributionApproved": false,
+  "physicalAcceptance": "PENDING",
+  "source": "1882ff0511d5565a58ec4948941f0a01464558a3",
+  "versionName": "1.1.6",
+  "versionCode": 8,
+  "run_id": 46934236300,
+  "artifact_id": 15635847793,
+  "artifact_sha256": "6d8adbc0fa82bcd73351cd58bdb6e835f58e25850d49118815b1039e1fd12234"
+}
