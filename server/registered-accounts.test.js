@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {accountRegistrationPlan,platformForApproval,registeredAccountRequest,verifyAccountApp} from './registered-accounts.js';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {accountRegistrationPlan,platformForApproval,registeredAccountRequest,verifyAccountApp,accountGatewayProof} from './registered-accounts.js';
 const identity={uid:'user',email:'qa@example.test',displayName:'QA',authTime:1000};const field=(stringValue)=>({stringValue});
 test('first registration and re-registration require recent consent; firstSeen only on create',()=>{const args={identity,platform:'android',versionCode:2,now:1100};assert.throws(()=>accountRegistrationPlan({...args,consent:false}),/fresh_consent_required/);assert.throws(()=>accountRegistrationPlan({...args,consent:true,marker:{fields:{deletedAt:{timestampValue:new Date(1000001).toISOString()}}}}),/fresh_consent_required/);assert.equal(accountRegistrationPlan({...args,consent:true}).updateTransforms[0].fieldPath,'firstSeen');const existing={fields:{lastSeen:{timestampValue:new Date(900000).toISOString()}}};assert.deepEqual(accountRegistrationPlan({...args,existing,consent:false}).updateTransforms.map(t=>t.fieldPath),['lastSeen']);assert.throws(()=>accountRegistrationPlan({...args,consent:true,now:1400}),/fresh_consent_required/)});
 test('attested app must map to approved project and platform',()=>{const id='1:316863421809:android:aa';const a={fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(id)}};assert.equal(platformForApproval(a,id,'hatchtracker'),'android');assert.throws(()=>platformForApproval(a,'1:316863421809:android:bb','hatchtracker'),/wrong_application/);assert.throws(()=>platformForApproval(a,id,'sona3'),/integration_not_approved/)});
@@ -64,4 +64,19 @@ test('gateway request validates identity, app mapping, settings and atomic fresh
  assert.equal(commits[0][0].update.fields.versionCode.integerValue,'5');assert.equal(commits[0][1].delete.endsWith('/registeredAccountDeletionMarkers/exmore/items/'+user),true);
  assert.deepEqual(commits[0][0].updateTransforms.map(t=>t.fieldPath),['firstSeen','lastSeen']);assert.ok(rollback>=2);
  marker=false;assert.equal((await report(true)).status,200);assert.equal(commits[1].length,1);
+});
+
+test('gateway credential proof is WIF-gated, confirms actual identity and never returns tokens',async()=>{
+ const url='https://example.test/internal/registered-accounts-proof',now=2000,uid='appcore-accounts-gateway-47f0d1bd3a';
+ const env={ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'qa-key',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'qa-proof-only'};
+ const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const token=b64({alg:'RS256'})+'.'+b64({sub:uid,aud:'appcore-2026',iss:'https://securetoken.google.com/appcore-2026',iat:1900,exp:2500,firebase:{sign_in_provider:'custom'},registeredAccountsGateway:true})+'.AA';
+ let calls=0;
+ const fetchImpl=async u=>{calls++;if(u.startsWith('https://securetoken.googleapis.com/'))return Response.json({id_token:token});if(u.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({users:[{localId:uid}]});throw Error('unexpected network')};
+ const req=()=>new Request(url,{method:'POST',headers:{Authorization:'Bearer a.b.c'}});
+ assert.equal((await accountGatewayProof(new Request(url,{method:'POST'}),env,{fetchImpl,acquire:async()=>{}})).status,401);
+ assert.equal((await accountGatewayProof(req(),env,{fetchImpl,acquire:async()=>{throw Error('denied')}})).status,403);
+ assert.equal(calls,0);
+ const r=await accountGatewayProof(req(),env,{fetchImpl,now:()=>now,acquire:async()=>{}});
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:'gateway_verified',writeTested:false});assert.equal(calls,2);
 });

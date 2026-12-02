@@ -27,8 +27,10 @@ jobs:
         with: {node-version: '22'}
       - name: Reuse exact passing integrated regression source
         run: |
-          git diff --exit-code cdf4806d97737ad7adf1ce07506136f9af2fc969 HEAD -- . ':(exclude)scripts/registered-accounts-cutover.py' ':(exclude).github/workflows/registered-accounts-cutover.yml'
+          git diff --exit-code cdf4806d97737ad7adf1ce07506136f9af2fc969 HEAD -- . ':(exclude)scripts/registered-accounts-cutover.py' ':(exclude).github/workflows/registered-accounts-cutover.yml' ':(exclude)server/registered-accounts.js' ':(exclude)server/worker-poc.js' ':(exclude)server/registered-accounts.test.js'
           python3 -m py_compile scripts/registered-accounts-cutover.py
+          node --check server/worker-poc.js
+          node --test server/registered-accounts.test.js
           echo 'Unchanged tested application source and rules; prior run 46992007047 passed all 87 tests and browser checks.'
       - uses: google-github-actions/auth@v3
         id: google

@@ -1,5 +1,6 @@
 import {ownerApkUpload} from './apk-upload.js';
-import {registeredAccountRequest} from './registered-accounts.js';
+import {registeredAccountRequest,accountGatewayProof} from './registered-accounts.js';
+import {createGithubWif} from './google-wif.js';
 import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
 import {keepAliveAdmin,pulseStub,isSona3Preview} from './keepalive/gateway.js';
 export {KeepAlive};
@@ -34,6 +35,7 @@ export default {
   const path=new URL(request.url).pathname;
   const accountRoute=/^\/api\/v1\/apps\/(hatchtracker|exmore|altabloh)\/registered-account$/.exec(path);
   if(accountRoute)return registeredAccountRequest(request,env,accountRoute[1]);
+  if(path==='/internal/registered-accounts-proof')return accountGatewayProof(request,env,{acquire:createGithubWif()});
   if(path==='/api/admin/keepalive/sona3'||path==='/api/admin/keepalive/sona3/health')return keepAliveAdmin(request,env,readApp);
   if(path==='/api/admin/apk-upload')return ownerApkUpload(request,env,readApp);
   if(path==='/api/admin/operations')return ownerDispatch(request,env,readApp);

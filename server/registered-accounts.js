@@ -98,3 +98,20 @@ export async function registeredAccountRequest(request,env,project,{fetchImpl=gl
  await db.commit(transaction,writes);transaction=null;return respond(200,'registered');
  }catch(e){return respond(e instanceof Rejected?e.status:503,e instanceof Rejected?e.code:'request_not_confirmed')}finally{if(transaction&&db)await db.rollback(transaction)}
 }
+
+/** Read-only proof through the existing trusted GitHub WIF gate. Never returns a credential or user data. */
+export async function accountGatewayProof(request,env,{acquire,fetchImpl=globalThis.fetch,now=nowSeconds}={}){
+ const auth=request.headers.get('Authorization')||'';
+ if(request.method!=='POST'||request.headers.has('Origin')||!/^Bearer [-\w]+\.[-\w]+\.[-\w]+$/.test(auth)||auth.length>16400)return new Response(null,{status:401});
+ try{await acquire(auth.slice(7));}catch{return new Response(null,{status:403});}
+ try{
+  if(env.ACCOUNTS_GATEWAY_ENABLED!=='true'||!env.ACCOUNTS_FIREBASE_API_KEY||!env.ACCOUNTS_GATEWAY_REFRESH_TOKEN)reject(503,'integration_disabled');
+  const token=await gatewayToken(env,fetchImpl,now());
+  if(jwt(token).claims.sub!=='appcore-accounts-gateway-47f0d1bd3a')reject(503,'gateway_identity_mismatch');
+  const status=await jsonFetch(fetchImpl,'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(env.ACCOUNTS_FIREBASE_API_KEY),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})});
+  if(!status.ok)reject(503,'gateway_identity_not_confirmed');
+  const u=(await status.json()).users?.[0];
+  if(u?.localId!=='appcore-accounts-gateway-47f0d1bd3a'||u.disabled===true)reject(503,'gateway_identity_not_confirmed');
+  return Response.json({status:'gateway_verified',writeTested:false},{headers:{'Cache-Control':'no-store'}});
+ }catch(e){return Response.json({status:e instanceof Rejected?e.code:'gateway_unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});}
+}

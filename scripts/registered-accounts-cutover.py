@@ -86,12 +86,16 @@ def discover():
         result[app]={'androidAppId':aid}
     assert any(x.get('appId')==WEB and x.get('state','ACTIVE')=='ACTIVE' for x in web.get('apps',[])),'Approved Web Firebase app missing'
     result['altabloh']['webAppId']=WEB
-    # Confirm the dedicated Firebase Auth identity and claim without logging its attributes.
-    identity=post('https://identitytoolkit.googleapis.com/v1/projects/'+PROJECT+'/accounts:lookup',{'localId':[UID]})
-    users=identity.get('users',[])
-    assert len(users)==1 and users[0].get('localId')==UID and not users[0].get('disabled',False),'Dedicated gateway identity missing/disabled'
-    assert json.loads(users[0].get('customAttributes','{}')).get('registeredAccountsGateway') is True,'Dedicated claim missing'
-    print('PASS: Firebase app identifiers and dedicated gateway claim verified')
+    print('PASS: Firebase app identifiers verified')
+    # Verify the actual secret-backed Firebase credential inside the Worker using the existing WIF gate.
+    audience='https://iam.googleapis.com/projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github'
+    oidc_url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']+'&audience='+urllib.parse.quote(audience,safe='')
+    _,raw=req(oidc_url,auth=False,headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+    subject=json.loads(raw)['value']
+    print('::add-mask::'+subject,flush=True)
+    _,raw=req(WORKER+'/internal/registered-accounts-proof',{},auth=False,headers={'Authorization':'Bearer '+subject},expected=(200,))
+    assert json.loads(raw)=={'status':'gateway_verified','writeTested':False},'Gateway proof not confirmed'
+    print('PASS: actual Cloudflare gateway Firebase credential and dedicated identity verified')
     return result
 def fields_for(app,ids):
     values={'mode':'attested-gateway','gatewayUid':UID,**ids[app]}
