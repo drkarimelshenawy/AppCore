@@ -8,7 +8,7 @@ import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDoc, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocs, getDocFromServer, getDocsFromServer, writeBatch, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -733,20 +733,38 @@ window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
 };
 
 /** Owner-only account directory. No tokens, device joins or data exports. */
+const accountProjects=new Set(['hatchtracker','exmore','altabloh','sona3']);
+function requireAccountOwner(project){if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');}
+window.appcoreAccountSetting=async(project)=>{
+ requireAccountOwner(project);const ticket=generation;
+ const [snap,approval]=await Promise.all([getDocFromServer(doc(db,'registeredAccountSettings',project)),getDocFromServer(doc(db,'registeredAccountApprovals',project))]);
+ requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended');
+ const trusted=approval.exists()?approval.data():null;
+ return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists(),integrationApproved:project!=='sona3'&&trusted?.mode==='attested-gateway'&&trusted?.approved===true&&typeof trusted?.gatewayUid==='string'};
+};
+window.appcoreSetAccountSetting=async(project,enabled)=>{
+ requireAccountOwner(project);if(typeof enabled!=='boolean'||(project==='sona3'&&enabled))throw Error('Invalid setting');const ticket=generation;
+ await setDoc(doc(db,'registeredAccountSettings',project),{enabled,updatedAt:serverTimestamp()});
+ requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended; verify setting');
+ return window.appcoreAccountSetting(project);
+};
 window.appcoreRegisteredAccounts=async(project,cursor=null)=>{
- if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker')throw Error('Unauthorized');
+ if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');
  if(cursor!==null&&(typeof cursor!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(cursor)))throw Error('Invalid cursor');
  const ticket=generation,ref=collection(db,'registeredAccounts',project,'items');
  const constraints=[orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(50)];
- const snap=await getDocs(query(ref,...constraints));
+ const snap=await getDocsFromServer(query(ref,...constraints));
  if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended');
  return {rows:snap.docs.map(d=>{const r=d.data();return {id:d.id,email:r.email,displayName:r.displayName,platform:r.platform,versionCode:r.versionCode,firstSeen:r.firstSeen,lastSeen:r.lastSeen}}),next:snap.size===50?snap.docs.at(-1).id:null};
 };
 window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
- if(!ready||auth.currentUser?.uid!==owner||project!=='hatchtracker'||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
+ if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project)||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
  const ticket=generation;
- await deleteDoc(doc(db,'registeredAccounts',project,'items',uid));
- if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended; verify deletion');
+ const ref=doc(db,'registeredAccounts',project,'items',uid);
+ const marker=doc(db,'registeredAccountDeletionMarkers',project,'items',uid);
+ const batch=writeBatch(db);batch.set(marker,{deletedAt:serverTimestamp()});batch.delete(ref);await batch.commit();
+ const [remaining,blocked]=await Promise.all([getDocFromServer(ref),getDocFromServer(marker)]);
+ if(ticket!==generation||!ready||auth.currentUser?.uid!==owner||remaining.exists()||!blocked.exists())throw Error('Deletion not confirmed');
 };
 
 window.appcoreHatchtrackerPilot=async(action,input={})=>{

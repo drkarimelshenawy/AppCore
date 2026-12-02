@@ -1,4 +1,5 @@
 import {canonicalProjectId} from './identity.mjs';
+import {distributionChoices} from './release-distribution.mjs';
 import {localizedPresentation,presentationLimits} from './release-presentation.mjs';
 import {isCentralAsset} from './apk-trust.mjs';
 import {approvedApks} from './verified-apks.mjs';
@@ -10,7 +11,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
   if (apps.some(a => a.id === scopeApp)) app.value = scopeApp;
   const platform = select([],t('المنصة','Platform'));
-  const channel = select([['pilot',t('اختبار','Pilot')],...(production ? [['production',t('إنتاج','Production')]] : [])],t('القناة','Channel'));
+  const channel = select(distributionChoices({production,english}),t('نوع الإصدار','Release type'));
+  const distributionHint=el('p',undefined,'release-step-description');
   panel.classList.add('release-simple');
   const source=select([['github',t('إصدار من GitHub','GitHub release')],['file',t('ملف APK من الجهاز','APK from device')]],t('مصدر التحديث','Update source'));
   const assets = select([],t('الإصدار من GitHub','GitHub release'));
@@ -64,7 +66,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     notify.hidden=!published||channel.value!=='production'||published.stopped;
     emergency.hidden=!published;stopNow.disabled=busy||loading||!published||published.stopped;removeEnforcement.disabled=busy||loading||!published||!(published.minimumVersion||['required','deadline'].includes(published.mode));
   }
-  const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode) : t('لا يوجد إصدار منشور في هذه القناة.','No published release in this channel.');
+  const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
   async function load() {
     const request=++generation, scope=target();
     loading=true;invalidate();display(null); published=draft=null; current.textContent='';report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
@@ -90,14 +92,14 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
         if(!value&&saved.sha256&&verification){const result=await verification('read',scope.app,saved);value=result.record;}
         if(request===generation)display(value);
       }
-    } catch {if(request===generation)report(t('تعذر قراءة القناة. تحقق من اتصال الحساب وقواعد الوصول.','Could not read this channel. Check authentication and access rules.'))}
+    } catch {if(request===generation)report(t('تعذر قراءة بيانات نوع الإصدار. تحقق من الاتصال والصلاحيات.','Could not read this release type. Check authentication and access rules.'))}
     finally{if(request===generation){loading=false;display(selected);}}
   }
   async function run(fn) {
     if(busy||loading)return;
     busy=true;
     for(const node of [app,platform,channel,source,assets,file,discover,requestCheck,followCheck,upload,showRequests,pending,mode,minimum,available,deadline,stopped,legacy,notes,...Object.values(messages),previewMessage,save,publish,stopNow,removeEnforcement])node.disabled=true;
-    try{await fn()}catch(error){report(error.message==='Revision conflict'?t('عُدّل السجل في جلسة أخرى. أعد تحميل القناة.','Another session changed this record. Reload the channel.'):t('تعذر إكمال الإجراء: ','Action failed: ')+error.message)}
+    try{await fn()}catch(error){report(error.message==='Revision conflict'?t('عُدّل السجل في جلسة أخرى. أعد تحميل بيانات الإصدار.','Another session changed this record. Reload the release.'):t('تعذر إكمال الإجراء: ','Action failed: ')+error.message)}
     finally{
       busy=false;
       for(const node of [app,platform,channel,source,assets,file,discover,requestCheck,followCheck,upload,showRequests,pending,mode,minimum,available,deadline,stopped,legacy,notes,...Object.values(messages)])node.disabled=false;
@@ -191,7 +193,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
       if(mode.value==='scheduled'&&!available.value){report(t('حدد موعد النشر أولًا.','Choose the publication date first.'));return;}
       const policy={mode:mode.value,minimumVersion:Number(minimum.value),availableAt:available.value?Date.parse(available.value):0,
         mandatoryAt:deadline.value?Date.parse(deadline.value):0,stopped:stopped.checked};
-      if(command==='publish' && !confirm(t('نشر الإصدار والسياسة في قناة '+channel.selectedOptions[0].textContent+'؟','Publish this release and policy to '+channel.value+'?'))) return;
+      if(command==='publish' && !confirm(t('تأكيد نشر الإصدار والسياسة: '+channel.selectedOptions[0].textContent+'؟','Publish this release and policy to '+channel.value+'?'))) return;
       const result=await api(command,{...target(),policy,url:selected.url,versionCode:selected.versionCode,
         sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:!isHatch()&&legacy.checked});
       if(command==='prepare')draft=result;
@@ -258,10 +260,10 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     discover.textContent=platform.value==='web'?t('التحقق من النسخة المنشورة','Verify deployed version'):t('جلب إصدارات GitHub','Discover GitHub releases');
     refreshSource();policyChanged(false);void load();
   }
-  app.onchange=()=>{channel.replaceChildren();if(isHatch()){option(channel,'production',t('رسمي','Official'));source.value='github';}else{option(channel,'pilot',t('اختبار','Pilot'));if(production)option(channel,'production',t('إنتاج','Production'));}platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
+  app.onchange=()=>{const choices=distributionChoices({production,hatchtracker:isHatch(),english});channel.replaceChildren();for(const [value,label] of choices)option(channel,value,label);channel.value=choices[0][0];if(isHatch())source.value='github';distributionHint.textContent=isHatch()?t('HatchTracker يستخدم التوزيع النهائي المعتمد فقط. النشر يحتاج الفحص والتأكيد.','HatchTracker uses the approved final distribution only. Verification and confirmation required.'):production?t('النهائية للمستخدمين، والتجريبية لنطاق الاختبار فقط.','Final releases are for users; QA releases are restricted to testing.'):t('هذا النطاق يسمح بالاختبار فقط.','This environment permits testing only.');platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
-  const one=step(1,t('اختيار التطبيق','Choose application'),t('اختر القناة المعتمدة للتطبيق.','Choose the approved application channel.'));
-  const scope=el('div',undefined,'release-scope');scope.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('القناة','Channel'),channel));one.append(scope,current,emergency);
+  const one=step(1,t('اختيار التطبيق','Choose application'));
+  const scope=el('div',undefined,'release-scope');scope.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,distributionHint,current,emergency);
   const two=step(2,t('اختيار الإصدار','Choose release'),t('اختر طريقة واحدة. AppCore يفحص الملف قبل النشر.','Choose one source. AppCore verifies the file before publication.'));
   two.append(sourceRow,discover,ghRow,apkRow,upload,requestCheck,followCheck,status,metadata,technical,history);
   const three=step(3,t('نوع التحديث والمميزات','Update type and release notes'));

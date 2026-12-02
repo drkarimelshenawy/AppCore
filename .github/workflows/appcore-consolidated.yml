@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Block incompatible account-rule cutover
+        run: node scripts/guard-account-cutover.mjs
       - name: Verify code
         run: |
           node --test server/google-*.test.js tests/operations.test.mjs tests/health-record.test.mjs tests/record-health-write.test.mjs tests/final-operations.test.mjs
