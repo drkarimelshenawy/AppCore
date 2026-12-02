@@ -35,8 +35,8 @@ export function verificationStages(status,hasCandidate,verified,reviewed,evidenc
  const failure=['workflow-failed','retryable','trust-required','rejected'].includes(status);
  return [
   hasCandidate||verified?'done':'pending',
-  submitted||evidence.requestSaved?'done':verified||status==='requested'||status==='unconfirmed'?'unknown':'pending',
-  started||evidence.runnerStarted?'done':status==='workflow-queued'||status==='dispatch-pending'?'active':verified||status==='dispatch-delayed'||status==='receipt-missing'||status==='status-unavailable'?'unknown':failure?'unknown':'pending',
+  submitted||evidence.requestSaved?'done':verified?'prior':status==='requested'||status==='unconfirmed'?'unknown':'pending',
+  started||evidence.runnerStarted?'done':verified?'prior':status==='workflow-queued'||status==='dispatch-pending'?'active':status==='dispatch-delayed'||status==='receipt-missing'||status==='status-unavailable'?'unknown':failure?'unknown':'pending',
   verified?'done':failure?'failed':status==='workflow-running'?'active':status==='attestation-pending'?'unknown':'pending',
   reviewed&&verified?'done':'pending'
  ];
