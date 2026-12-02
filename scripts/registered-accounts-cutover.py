@@ -13,7 +13,7 @@ APPS={'exmore':'com.exmore.app','altabloh':'com.altabloh.app','hatchtracker':'co
 PIN={'exmore':'1:316863421809:android:65ce4eb0f7ea7bd34f2ad0','altabloh':'1:316863421809:android:fd62e50bbf0f6da44f2ad0'}
 WEB='1:316863421809:web:a202bfa2f3c2d36d4f2ad0'
 def req(url, body=None, auth=True, method=None, headers=None, expected=(200,)):
-    h={'Cache-Control':'no-cache'}
+    h={'Cache-Control':'no-cache','User-Agent':'AppCore-Operational-Verification/1.0','Accept':'application/json'}
     if auth: h['Authorization']='Bearer '+TOKEN
     if body is not None: h['Content-Type']='application/json'
     if headers: h.update(headers)
@@ -21,7 +21,19 @@ def req(url, body=None, auth=True, method=None, headers=None, expected=(200,)):
     try:
         with urllib.request.urlopen(r,timeout=30) as res: status,raw=res.status,res.read()
     except urllib.error.HTTPError as e: status,raw=e.code,e.read()
-    if status not in expected: raise RuntimeError(f'Unexpected HTTP {status}: {urllib.parse.urlsplit(url).path}')
+    if status not in expected:
+        # Only disclose bounded classifications, never credentials, user records or raw error payloads.
+        try:
+            obj=json.loads(raw)
+            value=obj.get('status') if isinstance(obj,dict) else None
+            detail=value if isinstance(value,str) and re.fullmatch(r'[a-z_]{1,60}',value) else 'json-error'
+            if isinstance(obj,dict) and isinstance(obj.get('error'),dict):
+                error_status=obj['error'].get('status','')
+                if re.fullmatch(r'[A-Z_]{1,60}',str(error_status)):detail=error_status
+        except (ValueError,TypeError):
+            content=raw[:4096].lower()
+            detail='cloudflare-edge' if b'cloudflare' in content or b'error 1010' in content else 'non-json-response'
+        raise RuntimeError(f'Unexpected HTTP {status} ({detail}): {urllib.parse.urlsplit(url).path}')
     return status,raw
 def get(url, missing=False):
     status,raw=req(url,expected=(200,404) if missing else (200,))
@@ -44,6 +56,8 @@ def rule_preflight():
     assert live_rules() in (old,new),'Live rules do not match reviewed baseline or candidate'
     print('PASS: only account-rule block changed; live rules match reviewed source')
 def smoke():
+    _,raw=req(WORKER+'/health',auth=False)
+    assert json.loads(raw).get('status')=='ok'
     for app in APPS:
         path=WORKER+'/api/v1/apps/'+app+'/registered-account'
         _,raw=req(path,{'versionCode':1,'consent':True},auth=False,expected=(401,))
@@ -122,7 +136,14 @@ def verify_hosting():
 def main():
     command=sys.argv[1]
     if command=='preflight':
-        rule_preflight();smoke();ids=discover();writes=build_plan(ids)
+        errors=[]
+        for label,check in [('rules',rule_preflight),('worker',smoke)]:
+            try:check()
+            except Exception as e:errors.append(label);print('FAIL:',label,str(e),flush=True)
+        try:
+            ids=discover();writes=build_plan(ids)
+        except Exception as e:errors.append('firebase');print('FAIL: firebase',str(e),flush=True)
+        if errors:raise RuntimeError('Preflight blocked: '+', '.join(errors))
         PLAN.write_text(json.dumps({'ids':ids,'writes':writes}))
         print('PASS: preflight; proposed writes limited to missing approval and setting documents')
     elif command=='activate':

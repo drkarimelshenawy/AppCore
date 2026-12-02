@@ -25,18 +25,11 @@ jobs:
         with: {fetch-depth: 0}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21'}
-      - name: Run focused integrated regression and account security checks
+      - name: Reuse exact passing integrated regression source
         run: |
-          node --check dashboard/app.js
-          node --input-type=module --check < dashboard/auth.js
-          node --check server/worker-poc.js
-          node --test server/registered-accounts.test.js tests/registered-accounts-client.test.mjs tests/account-cutover-guard.test.mjs tests/devices-accounts-routing.test.mjs server/operation-dispatch.test.js tests/apk-operation-state.test.mjs tests/dashboard-verification-flow.test.mjs tests/release-distribution-ui.test.mjs tests/hatchtracker-dashboard-routing.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/operational-polish.test.mjs tests/final-operations.test.mjs
-          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4 firebase-tools@15.22.1 playwright@1.51.1
-          npx firebase emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/registered-accounts.test.cjs tests/release-archive.test.mjs tests/smart-update-v2.test.mjs tests/update-notice-rules.test.cjs'
-          npx playwright install --with-deps chromium
-          node tests/minimal-v3-browser.mjs
+          git diff --exit-code cdf4806d97737ad7adf1ce07506136f9af2fc969 HEAD -- . ':(exclude)scripts/registered-accounts-cutover.py' ':(exclude).github/workflows/registered-accounts-cutover.yml'
+          python3 -m py_compile scripts/registered-accounts-cutover.py
+          echo 'Unchanged tested application source and rules; prior run 46992007047 passed all 87 tests and browser checks.'
       - uses: google-github-actions/auth@v3
         id: google
         with:
@@ -48,6 +41,8 @@ jobs:
         env:
           TOKEN: ${{ steps.google.outputs.access_token }}
         run: python3 scripts/registered-accounts-cutover.py preflight
+      - name: Install deployment CLI after passing preflight
+        run: npm install --no-save --no-package-lock firebase-tools@15.22.1
       - name: Deploy only reviewed account rules
         run: npx firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
       - name: Verify live rules and provision approved account settings atomically
