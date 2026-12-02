@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -25,10 +27,22 @@ jobs:
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
         run: |
           node --check dashboard/release-manager.mjs
-          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs
+          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs
+      - uses: actions/setup-java@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-update-notice-rules]')
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test update notice Firestore rules in emulator
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-update-notice-rules]')
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          firebase emulators:exec --only firestore --project demo-appcore-update-notice 'node --test tests/update-notice-rules.test.cjs'
       - uses: google-github-actions/auth@v3
+        id: google
         with:
           project_id: appcore-2026
+          token_format: access_token
           workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
           service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
       - name: Confirm integrated dashboard before production deploy
@@ -37,12 +51,31 @@ jobs:
           grep -Fq 'أجهزة صُنّاع الحياة وإشعاراتها' dashboard/app.js
           grep -Fq "window.appcoreSonaPush" dashboard/auth.js
           node --test tests/final-operations.test.mjs
+      - name: Validate and deploy only the additive update-notice rules
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-update-notice-rules]')
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,pathlib
+          def get(url):
+              return json.loads(subprocess.check_output(['curl','-fsS','--max-time','30','-H','Authorization: Bearer '+os.environ['TOKEN'],url]))
+          release=get('https://firebaserules.googleapis.com/v1/projects/appcore-2026/releases/cloud.firestore')
+          source=get('https://firebaserules.googleapis.com/v1/'+release['rulesetName'])['source']['files']
+          assert len(source)==1
+          def norm(s):return s.replace(b'\r\n',b'\n').strip()
+          previous=subprocess.check_output(['git','show','dd89ef0b407f3d73ae9d8dceb1fe065803f4bf11:firestore.rules'])
+          current=pathlib.Path('firestore.rules').read_bytes()
+          assert norm(source[0]['content'].encode()) in (norm(previous),norm(current)), 'Live rules differ from reviewed baseline; refusing overwrite'
+          PY
+          firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
       - run: firebase deploy --only hosting --project appcore-2026 --non-interactive
       - name: Verify live integrated assets and preserve prior rollback reference
         if: github.ref == 'refs/heads/feat/appcore-command-center'
         run: |
           set -euo pipefail
-          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs central-release.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png; do
+          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs central-release.mjs broadcast-contract.mjs broadcast-store.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png; do
             if [ ! -f "dashboard/$file" ]; then continue; fi
             matched=false
             for attempt in $(seq 1 8); do

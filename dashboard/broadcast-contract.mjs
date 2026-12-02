@@ -6,8 +6,8 @@ export function broadcastPlatforms(project,platform){
 }
 export function broadcastTarget(project,platform,audience,versionCode=0){
  const platforms=broadcastPlatforms(project,platform);
- if(!['all','version'].includes(audience)||!Number.isSafeInteger(versionCode)||versionCode<0||versionCode>2100000000||audience==='version'&&versionCode<1||audience==='all'&&versionCode!==0)throw Error('Invalid broadcast audience');
- return {collection:'simpleBroadcastJobs',capabilities:platforms.map(k=>project+'_'+k),job:{projectId:project,platform,audience,versionCode},target:audience==='all'?'all-users':'version-'+versionCode};
+ if(!['all','version','update'].includes(audience)||audience==='update'&&platform!=='android'||!Number.isSafeInteger(versionCode)||versionCode<0||versionCode>2100000000||['version','update'].includes(audience)&&versionCode<1||audience==='all'&&versionCode!==0)throw Error('Invalid broadcast audience');
+ return {collection:'simpleBroadcastJobs',capabilities:platforms.map(k=>project+'_'+k),job:{projectId:project,platform,audience,versionCode},target:audience==='all'?'all-users':audience==='update'?'update-'+versionCode:'version-'+versionCode};
 }
 export function supportsBroadcast(record,audience){
  return record?.state==='verified'&&record.broadcastV2===true&&(audience!=='version'||record.versionTargetingV2===true);
@@ -15,6 +15,26 @@ export function supportsBroadcast(record,audience){
 export function providerTarget(project,platform,audience,versionCode){
  const b=broadcastTarget(project,platform,audience,versionCode);
  if(platform!=='android')throw Error('Web broadcasts use consented installation tokens, not topics');
- const topics=b.capabilities.map(key=>'appcore_v2_'+key+(audience==='version'?'_v'+versionCode:'_all'));
+ const topics=b.capabilities.map(key=>'appcore_v2_'+key+(audience==='update'?'_updates':audience==='version'?'_v'+versionCode:'_all'));
  return topics.length===1?{topic:topics[0]}:{condition:topics.map(t=>"'"+t+"' in topics").join(' || ')};
+}
+
+// Only new clients opt in to the update-specific topic. Never send an APK URL.
+export function updateNotice(project,versionCode){
+ broadcastTarget(project,'android','update',versionCode);
+ return {projectId:project,platform:'android',audience:'update',versionCode,title:'يتوفر تحديث جديد',body:'اضغط للتحقق من التحديث المتاح.'};
+}
+export function matchesPublishedUpdate(record,project,versionCode,now=Date.now()){
+ return record?.projectId===project&&record.platform==='android'&&record.channel==='production'&&record.state==='published'&&record.versionCode===versionCode&&record.stopped===false&&Number.isSafeInteger(record.availableAt)&&record.availableAt>=0&&record.availableAt<=now;
+}
+export function updateNoticeMessage(target,id,v){
+ return {...target,data:{type:'appcore_update_v2',appcoreNotificationId:id,projectId:v.project,platform:'android',channel:'production',versionCode:String(v.versionCode)},android:{priority:'HIGH',ttl:'86400s'}};
+}
+// Stable per-project/build ID: one approved notification job per published Android build.
+export async function updateNoticeId(project,code,cryptoImpl=globalThis.crypto){
+ broadcastTarget(project,'android','update',code);
+ const digest=new Uint8Array(await cryptoImpl.subtle.digest('SHA-256',new TextEncoder().encode('appcore-update-v2:'+project+':'+code)));
+ digest[6]=(digest[6]&15)|0x50;digest[8]=(digest[8]&63)|0x80;
+ const h=Array.from(digest.slice(0,16),v=>v.toString(16).padStart(2,'0')).join('');
+ return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 }

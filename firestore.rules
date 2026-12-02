@@ -599,12 +599,22 @@ service cloud.firestore {
     return app.modules is list && app.modules.hasAny(['notifications'])
       && (d.platform in ['android','all'] || (d.platform == 'web' && d.projectId in ['altabloh','sona3']));
   }
+  // Update notices are Android production only; require an existing active published release.
+  function validUpdateNotice(d) {
+    let release = get(/databases/$(database)/documents/simpleReleases/$(d.projectId + '_android_production')).data;
+    let app = get(/databases/$(database)/documents/apps/$(d.projectId == 'altabloh' ? '3al-tabloh' : d.projectId)).data;
+    return d.platform == 'android' && app.modules.hasAll(['notifications','releases'])
+      && release.projectId == d.projectId && release.platform == 'android' && release.channel == 'production'
+      && release.state == 'published' && release.versionCode == d.versionCode && release.stopped == false
+      && release.availableAt is int && release.availableAt >= 0 && release.availableAt <= request.time.toMillis();
+  }
   match /simpleBroadcastJobs/{id} {
     function valid() {
       let d = request.resource.data;
       return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt'])
-        && d.projectId in ['exmore','altabloh','sona3','hatchtracker'] && d.audience in ['all','version']
-        && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience == 'version' && d.versionCode > 0 && d.versionCode <= 2100000000))
+        && d.projectId in ['exmore','altabloh','sona3','hatchtracker'] && d.audience in ['all','version','update']
+        && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience in ['version','update'] && d.versionCode > 0 && d.versionCode <= 2100000000))
+        && (d.audience != 'update' || validUpdateNotice(d))
         && d.title is string && d.title.size() > 0 && d.title.size() <= 80
         && d.body is string && d.body.size() > 0 && d.body.size() <= 400
         && d.status == 'queued' && d.createdAt == request.time && validBroadcastScope(d);

@@ -5,7 +5,7 @@ import {isCentralAsset} from './apk-trust.mjs';
 import {approvedApks} from './verified-apks.mjs';
 import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
 
-export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=false,api,production,onNotify,english = false,verification,stageApk,listRequests}) {
+export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=false,api,production,onNotify,updateNotify,english = false,verification,stageApk,listRequests}) {
   const t = (ar,en) => english ? en : ar;
   const panel = card(t('إدارة التحديثات','Update manager'),t('أربع خطوات لنشر تحديث جديد.','Four steps to publish an update.'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
@@ -33,9 +33,20 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   let reviewed=false,loading=false,writing=false;
   const current = el('p'), metadata = el('p'), technical=el('details'), technicalText=el('p');
   technical.append(el('summary',t('تفاصيل فنية (اختياري)','Technical details (optional)')),technicalText);technical.hidden=true;
-  const notify=action(t('تجهيز إشعار الإصدار','Prepare release notification'),()=>{
-    if(published&&channel.value==='production'&&!published.stopped)onNotify(app.value,published);
-  });
+  const notifyOnPublish=el('input');notifyOnPublish.type='checkbox';notifyOnPublish.checked=false;
+  const notifyRow=el('label',undefined,'release-update-notify');
+  notifyRow.append(notifyOnPublish,el('span',t('إشعار المستخدمين بالتحديث الجديد','Notify users of the new update')));
+  const notify=action(t('إرسال إشعار التحديث المنشور','Send published update notice'),()=>run(async()=>{
+    if(!published||!canNotify()||!confirm(t('إرسال إشعار التحديث للأجهزة الداعمة؟','Send update notice to supported devices?')))return;
+    report(await sendUpdateNotice(published));
+  }));
+  function canNotify(){return !!updateNotify&&production&&platform.value==='android'&&channel.value==='production'}
+  async function sendUpdateNotice(record){
+    try{
+      const result=await updateNotify(canonicalProjectId(app.value),record.versionCode);
+      return result.existing?t('يوجد طلب إشعار سابق لهذا الإصدار؛ راجع سجل الإرسال.','An update notice already exists. Check send history.'):result.status==='requested'?t('تم طلب إرسال إشعار التحديث؛ تابع سجل الإرسال.','Update notice requested; check send history.'):t('تم حفظ طلب الإشعار؛ لم يتأكد التشغيل. راجع سجل الإرسال.','Notice queued; dispatch unconfirmed. Check history.');
+    }catch(e){return t('التحديث منشور، لكن تعذر تجهيز الإشعار: ','Update published, but notification failed: ')+e.message;}
+  }
   notify.hidden=true;
   const emergency=el('div',undefined,'published-release-actions'),stopNow=action(t('إيقاف التوزيع','Stop distribution'),()=>emergencyAction('stop')),resumeNow=action(t('استئناف التوزيع','Resume distribution'),()=>emergencyAction('resume')),removeEnforcement=action(t('إلغاء الإلزام','Remove required update'),()=>emergencyAction('remove-enforcement'));
   emergency.append(stopNow,resumeNow,removeEnforcement);emergency.hidden=true;
@@ -74,7 +85,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     const central=!!(value&&isCentralAsset(canonicalProjectId(app.value),value.url,value.sha256));legacy.disabled=busy||loading||central;if(central)legacy.checked=false;
     updateButtons();
     refreshSource();
-    notify.hidden=!published||channel.value!=='production'||published.stopped;
+    notifyRow.hidden=!canNotify();notifyOnPublish.disabled=busy||loading||!canNotify();notify.hidden=!canNotify()||!published||published.stopped;notify.disabled=busy||loading||notify.hidden;
     emergency.hidden=!published;stopNow.hidden=!!published?.stopped;resumeNow.hidden=!published?.stopped;stopNow.disabled=busy||loading||!published||published.stopped;resumeNow.disabled=busy||loading||!published||!published.stopped;removeEnforcement.hidden=!published||!(published.minimumVersion||['required','deadline'].includes(published.mode));removeEnforcement.disabled=busy||loading||removeEnforcement.hidden;
   }
   const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode==='required'?t('إجباري للخدمات المتصلة','Required for online services'):record.mode==='optional'?t('اختياري','Optional'):t('سياسة سابقة','Previous policy')) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
@@ -201,12 +212,13 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       if(mode.value==='deadline'&&!deadline.value){report(t('حدد موعد بدء الإلزام أولًا.','Choose the required-from date first.'));return;}
       if(mode.value==='scheduled'&&!available.value){report(t('حدد موعد النشر أولًا.','Choose the publication date first.'));return;}
       const policy={mode:mode.value,minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false};
-      if(command==='publish' && !confirm(t('تأكيد نشر الإصدار والسياسة: '+channel.selectedOptions[0].textContent+'؟','Publish this release and policy to '+channel.value+'?'))) return;
+      const sendNotice=command==='publish'&&canNotify()&&notifyOnPublish.checked;
+      if(command==='publish' && !confirm(t('تأكيد نشر الإصدار: '+channel.selectedOptions[0].textContent+(sendNotice?' وإرسال إشعار التحديث':'')+'؟','Publish this release'+(sendNotice?' and request update notification':'')+'?'))) return;
       const result=await api(command,{...target(),policy,url:selected.url,versionCode:selected.versionCode,
         sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:false});
       if(command==='prepare')draft=result;
       else {published=result;reviewed=false;current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result)}
-      report(command==='prepare'?t('حُفظت المسودة.','Draft saved.'):t('نُشر سجل الإصدار. التطبيق يحتاج دعم v2 لتطبيق هذه السياسة.','Release record published. Clients need v2 support for this policy.'));
+      report(command==='prepare'?t('حُفظت المسودة.','Draft saved.'):sendNotice?await sendUpdateNotice(result):t('نُشر سجل الإصدار. التطبيق يحتاج دعم v2 لتطبيق هذه السياسة.','Release record published. Clients need v2 support for this policy.'));
     });}finally{writing=false;}
   }
   for(const [key,label] of Object.entries({titleAr:'عنوان التحديث بالعربية / Arabic title',titleEn:'English title',messageAr:'رسالة التحديث بالعربية / Arabic message',messageEn:'English message',notesEn:'English release notes'}))messageFields.append(wrap(label,messages[key]));
@@ -268,6 +280,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   for(const node of [minimum,available,deadline,stopped,legacy,notes,...Object.values(messages)])node.addEventListener('input',invalidate);
   function step(number,title,description){const section=el('section',undefined,'release-step');const heading=el('div',undefined,'release-step-heading');heading.append(el('span',String(number),'release-step-number'),el('h3',title));section.append(heading);if(description)section.append(el('p',description,'release-step-description'));return section;}
   function platformChanged(){
+    notifyOnPublish.checked=false;
     mode.replaceChildren();
     const modes=[['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')]];
     for(const [key,label] of (['exmore','hatchtracker'].includes(app.value)?modes.slice(0,1):modes))option(mode,key,label);
@@ -289,7 +302,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const minimumRow=wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum);
   advanced.append(minimumRow,moreTiming,wrap(t('إيقاف التوزيع','Stop distribution'),stopped),messageFields,legacyRow);
   const four=step(4,t('المعاينة والاعتماد','Review and approve'),t('راجع التحديث قبل اعتماده. حفظ المسودة لا ينشره.','Review before approval. Saving a draft does not publish.'));
-  const buttons=el('div',undefined,'release-actions');buttons.append(save,publish,notify);four.append(previewMessage,preview,buttons,finalStatus);
+  const buttons=el('div',undefined,'release-actions');buttons.append(save,publish,notify);four.append(previewMessage,preview,notifyRow,buttons,finalStatus);
   panel.append(one,two,three,four);
   app.onchange();
   return panel;

@@ -1,4 +1,4 @@
-import {broadcastTarget,supportsBroadcast,broadcastPlatforms} from './broadcast-contract.mjs';
+import {broadcastTarget,supportsBroadcast,broadcastPlatforms,updateNotice,matchesPublishedUpdate,updateNoticeId} from './broadcast-contract.mjs';
 export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner,dispatch,publicOrigin,uuid=()=>crypto.randomUUID()}){
  return async (action,input)=>{
   const check=assertOwner(),project=input.projectId;
@@ -14,8 +14,19 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    return r.docs.map(d=>({id:d.id,...d.data()})).filter(d=>d.projectId===project);
   }
   if(!publicOrigin()||input.confirm!==true)throw Error('Explicit production approval required');
+  if(action==='queueUpdate'){
+   const notice=updateNotice(project,input.versionCode),id=await updateNoticeId(project,input.versionCode),ref=doc(db,'simpleBroadcastJobs',id);
+   return runTransaction(db,async tx=>{
+    const [a,live,prior]=await Promise.all([tx.get(doc(db,'apps',app)),tx.get(doc(db,'simpleReleases',project+'_android_production')),tx.get(ref)]);check();
+    if(!a.data()?.modules?.includes('notifications')||!a.data()?.modules?.includes('releases'))throw Error('Update notifications disabled');
+    if(!matchesPublishedUpdate(live.data(),project,input.versionCode))throw Error('No eligible published Android update');
+    if(prior.exists()){const d=prior.data();if(d.projectId!==project||d.audience!=='update'||d.versionCode!==input.versionCode)throw Error('Unexpected existing job');return {id,status:d.status,existing:true}}
+    tx.set(ref,{...notice,status:'queued',createdAt:serverTimestamp()});return {id,status:'queued',existing:false};
+   });
+  }
   if(action==='queue'){
    const target=broadcastTarget(project,input.platform,input.audience,input.versionCode);
+   if(input.audience==='update')throw Error('Use dedicated update approval');
    const title=input.title?.trim(),body=input.body?.trim();
    if(!title||title.length>80||!body||body.length>400)throw Error('Invalid notification');
    const id=uuid(),ref=doc(db,'simpleBroadcastJobs',id);

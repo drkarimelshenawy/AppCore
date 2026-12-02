@@ -1,6 +1,6 @@
 // Android opt-in topics; Web reuses existing private tokens with explicit general-message consent.
 import {pathToFileURL} from 'node:url';
-import {broadcastTarget,providerTarget} from '../dashboard/broadcast-contract.mjs';
+import {broadcastTarget,providerTarget,matchesPublishedUpdate,updateNoticeMessage,updateNoticeId} from '../dashboard/broadcast-contract.mjs';
 const root='projects/appcore-2026/databases/(default)/documents',fsBase='https://firestore.googleapis.com/v1/'+root;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
@@ -35,6 +35,12 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
   const app=await request(fsBase+'/apps/'+legacy),modules=app.fields?.modules?.arrayValue?.values;
   if(app.name!==root+'/apps/'+legacy||!modules?.some(m=>m.stringValue==='notifications'))throw Error('Notifications disabled');
   // Owner-approved broadcasts do not require prior acceptance evidence. Do not modify the evidence registry.
+  if(v.audience==='update'){
+   if(id!==await updateNoticeId(v.project,v.versionCode)||!modules.some(m=>m.stringValue==='releases'))throw Error('Invalid update notification approval');
+   const latest=await request(fsBase+'/simpleReleases/'+v.project+'_android_production','GET',undefined,true);
+   const f=latest?.fields,record=f&&{projectId:text(f,'projectId'),platform:text(f,'platform'),channel:text(f,'channel'),state:text(f,'state'),versionCode:Number(f.versionCode?.integerValue),stopped:f.stopped?.booleanValue,availableAt:Number(f.availableAt?.integerValue)};
+   if(!matchesPublishedUpdate(record,v.project,v.versionCode,clock())){await update(name,{status:s('cancelled'),finishedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});return {status:'cancelled',reason:'release no longer available'};}
+  }
   const wantsWeb=v.scope.capabilities.includes(v.project+'_web'),wantsAndroid=v.scope.capabilities.includes(v.project+'_android');
   let ids=[];const registry='universalInstallations/'+v.project+'_web/items/';
   if(wantsWeb){
@@ -51,7 +57,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const message=v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
    const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };
