@@ -29,9 +29,10 @@ test('APK selection never dispatches; request and read-only follow are separate,
   const list=find(root,n=>n.label==='ملفات GitHub'||n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
   assert.deepEqual(calls,['read']);assert.equal(button(root,'طلب الفحص').hidden,false);assert.equal(button(root,'متابعة الفحص').hidden,true);
   await button(root,'طلب الفحص').onclick();assert.deepEqual(calls,['read','request']);assert.equal(button(root,'متابعة الفحص').hidden,false);assert.ok(walk(root).some(n=>n.textContent.includes('جارٍ الفحص')));
-  state='queued';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read']);
-  state='verified';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read','read']);
-  assert.ok(list.options[1].textContent.includes('تم الفحص ✓'));assert.equal(button(root,'متابعة الفحص').hidden,true);assert.equal(button(root,'معاينة رسالة التحديث').disabled,false);
+  state='dispatch-delayed';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read']);assert.equal(button(root,'إعادة طلب الفحص').hidden,true);assert.ok(walk(root).some(n=>n.textContent.includes('تأخر تأكيد التشغيل')));
+  state='workflow-running';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read','read']);assert.equal(button(root,'إعادة طلب الفحص').hidden,true);
+  state='verified';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read','read','read']);
+  assert.ok(list.options[1].textContent.includes('تم الفحص ✓'));assert.equal(button(root,'متابعة الفحص').hidden,true);assert.equal(button(root,'معاينة التحديث').disabled,false);
  }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
 });
 const fold=(label,...nodes)=>{const d=el('details',label);d.append(...nodes);return d};

@@ -3,12 +3,37 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/appcore-command-center]
-    paths-ignore: ['.appcore/operation-request.json']
+    paths:
+      - 'server/**'
+      - 'functions/**'
+      - 'scripts/**'
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'firebase.json'
+      - 'tests/*.test.cjs'
+      - 'tests/*rules*.test.mjs'
+      - 'tests/operations.test.mjs'
+      - 'tests/final-operations.test.mjs'
+      - 'tests/broadcast-v2.test.mjs'
+      - 'tests/simple-apk-trust.test.mjs'
+      - 'tests/sync-conflicts.test.mjs'
+      - 'tests/public-health.test.mjs'
+      - 'tests/update-notice.test.mjs'
+      - 'tests/smart-update-v2.test.mjs'
+      - 'tests/universal-integration-v2.test.mjs'
+      - 'dashboard/central-release.mjs'
+      - 'dashboard/broadcast-store.mjs'
+      - 'dashboard/broadcast-contract.mjs'
+      - 'dashboard/apk-trust.mjs'
+      - 'dashboard/update-policy-v2.mjs'
+      - '.github/workflows/appcore-integration-qa.yml'
 permissions:
   contents: read
 jobs:
   qa:
-    runs-on: ubuntu-latest
+    # UI-only rollouts run their own pre-publication verification in Hosting.
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

@@ -27,7 +27,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))
         run: |
           node --check dashboard/release-manager.mjs
-          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/devices-accounts-routing.test.mjs tests/operational-polish.test.mjs
+          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/devices-accounts-routing.test.mjs tests/operational-polish.test.mjs tests/apk-operation-state.test.mjs tests/dashboard-verification-flow.test.mjs
       - name: Verify unified accounts, devices and release UI before production
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))
         run: |
@@ -82,7 +82,7 @@ jobs:
         if: github.ref == 'refs/heads/feat/appcore-command-center'
         run: |
           set -euo pipefail
-          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs central-release.mjs broadcast-contract.mjs broadcast-store.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png; do
+          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs apk-operation-state.mjs central-release.mjs broadcast-contract.mjs broadcast-store.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png; do
             if [ ! -f "dashboard/$file" ]; then continue; fi
             matched=false
             for attempt in $(seq 1 8); do

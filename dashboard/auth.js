@@ -1,4 +1,5 @@
 import {broadcastStore} from './broadcast-store.mjs?v=update-notice-auto-2';
+import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
@@ -8,7 +9,7 @@ import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDoc, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocFromServer, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -517,7 +518,7 @@ window.appcoreDispatchOperation=async(operation,notificationId='')=>{
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  const key='appcore:operation:'+operation+':'+notificationId;let invocation=sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':invocation},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
- if(!r.ok){let failure={};try{failure=await r.json()}catch{}throw Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب')}
+ if(!r.ok){let failure={};try{failure=await r.json()}catch{}const e=Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب');e.safeToRetry=r.status===409&&failure.stage==='operation_busy_or_unavailable';throw e}
  const v=await r.json();
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
@@ -676,24 +677,41 @@ function requireSimpleOwner(){
 }
 window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
  publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+const apkOperationReceipts=new Map(),apkDispatching=new Set();
 window.appcoreApkVerification=async(action,app,candidate)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app),sha=candidate.sha256||String(candidate.digest||'').replace(/^sha256:/,'');
- const key=apkKey(project,sha),ref=doc(db,'simpleApkRequests',key);
- const trusted=await getDoc(doc(db,'simpleApkAttestations',key));check();
+ const key=apkKey(project,sha),ref=doc(db,'simpleApkRequests',key),att=doc(db,'simpleApkAttestations',key);
+ const trusted=await getDocFromServer(att);check();
  if(trusted.exists())return {record:candidateFromRecord(project,sha,trusted.data()),status:'verified'};
- if(action==='read'){
-  const request=await getDoc(ref);check();return {status:request.data()?.status||'not-requested'};
- }
+ const request=await getDocFromServer(ref);check();
+ const row=request.exists()?request.data():null;
+ const receipt=receiptForApk(key,apkOperationReceipts,localStorage);
+ let execution=null,unavailable=false;
+ if(receipt?.commit&&row){try{execution=await window.appcoreOperationStatus(receipt.commit)}catch{unavailable=true}check();}
+ // A just-completed verifier may have written its attestation after the initial read.
+ if(execution?.status==='completed'&&execution.conclusion==='success'){const fresh=await getDocFromServer(att);check();if(fresh.exists())return {record:candidateFromRecord(project,sha,fresh.data()),status:'verified'}}
+ const state=resolveApkOperationState({row,receipt,execution,unavailable,now:Date.now()});
+ if(action==='read')return state;
  if(action!=='request'||candidate.confirm!==true||!validAsset(project,candidate.url,candidate.size,sha))throw Error('Invalid APK request');
- const created=await runTransaction(db,async tx=>{
-  const prior=await tx.get(ref);check();
-  if(prior.exists())return ['queued','retryable','trust-required'].includes(prior.data().status);
-  tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp(),...(candidate.releaseId&&candidate.assetId?{releaseId:candidate.releaseId,assetId:candidate.assetId}:{})});return true;
- });
- if(!created)return {status:'queued-or-processed'};
- // The verifier is read-only with respect to releases; a repeat check is safe.
- try{await window.appcoreDispatchOperation('verifyapk',key);return {status:'requested'};}
- catch(error){return {status:error.safeToRetry?'busy':'unconfirmed'};}
+ if(!state.canRequest||apkDispatching.has(key))return state;
+ apkDispatching.add(key);
+ try{
+  const created=await runTransaction(db,async tx=>{
+   const prior=await tx.get(ref);check();
+   if(prior.exists()){
+    const data=prior.data();
+    // A new queue record from another tab is not permission to dispatch it again.
+    return row!==null&&data.status===row.status&&data.url===candidate.url&&data.sha256===sha&&data.size===candidate.size&&state.canRequest&&['queued','retryable','trust-required'].includes(data.status);
+   }
+   if(row!==null)return false;
+   tx.set(ref,{projectId:project,url:candidate.url,size:candidate.size,sha256:sha,status:'queued',createdAt:serverTimestamp(),...(candidate.releaseId&&candidate.assetId?{releaseId:candidate.releaseId,assetId:candidate.assetId}:{})});return true;
+  });check();
+  if(!created)return {status:'queued-or-processed',canRequest:false};
+  const requestedAt=Date.now();
+  storeApkReceipt(key,{requestedAt,uncertain:true},apkOperationReceipts,localStorage);
+  try{const commit=await window.appcoreDispatchOperation('verifyapk',key);check();const saved={commit,requestedAt};storeApkReceipt(key,saved,apkOperationReceipts,localStorage);return resolveApkOperationState({row:{status:'queued'},receipt:saved,now:Date.now()});}
+  catch(error){check();const saved={requestedAt,uncertain:!error.safeToRetry,safeToRetry:error.safeToRetry===true};storeApkReceipt(key,saved,apkOperationReceipts,localStorage);return resolveApkOperationState({row:{status:'queued'},receipt:saved,now:Date.now()});}
+ }finally{apkDispatching.delete(key)}
 };
 window.appcoreApkRequests=async(app)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app);
