@@ -1,0 +1,23 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as fb from 'firebase/firestore';
+import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
+import {centralReleaseStore} from '../dashboard/central-release.mjs';
+const rules=fs.readFileSync('firestore.rules','utf8'),owner=rules.match(/request.auth.uid == '([^']+)'/)[1];let env;
+before(async()=>{env=await initializeTestEnvironment({projectId:'demo-appcore-archive',firestore:{rules}});await env.clearFirestore()});after(async()=>env?.cleanup());
+test('publication archive is atomic, owner-only, exact and immutable; emergency stop remains independent',async()=>{
+ const db=env.authenticatedContext(owner).firestore(),guest=env.unauthenticatedContext().firestore(),other=env.authenticatedContext('visitor').firestore();
+ const key='sona3_web_production',ref=(d,n)=>fb.doc(d,'simpleReleaseArchive',key,'revisions',String(n));
+ let code=10,down=false;
+ const service=centralReleaseStore({...fb,db,assertOwner:()=>()=>{},publicOrigin:()=>true,archivePublications:true,readArchive:async k=>(await fb.getDocs(fb.query(fb.collection(db,'simpleReleaseArchive',k,'revisions'),fb.orderBy('revision','desc'),fb.limit(30)))).docs.map(d=>d.data()),webVerifier:async()=>{if(down)throw Error('offline');return {versionCode:code,versionName:String(code),url:'https://sona3.pages.dev/version.json'}}});
+ const input={app:'sona3',platform:'web',channel:'production',confirm:true,expectedRevision:0,versionCode:10,policy:{mode:'optional',minimumVersion:0,stopped:false}};
+ await service('prepare',input);assert.equal((await service('history',input)).length,0);
+ await service('publish',input);const first=(await fb.getDoc(ref(db,1))).data();assert.equal(first.versionCode,10);
+ await assertFails(fb.getDoc(ref(guest,1)));await assertFails(fb.getDoc(ref(other,1)));await assertFails(fb.deleteDoc(ref(db,1)));await assertFails(fb.setDoc(ref(db,1),{...first,notes:'changed'}));await assertFails(fb.setDoc(ref(db,2),{...first,revision:2}));
+ await assertFails(fb.getDocs(fb.collection(db,'simpleReleaseArchive',key,'revisions')));
+ code=11;await service('publish',{...input,versionCode:11,expectedRevision:1});assert.deepEqual((await service('history',input)).map(x=>x.versionCode),[11,10]);
+ await assert.rejects(service('publish',{...input,versionCode:11,expectedRevision:1}),/Revision conflict/);
+ down=true;assert.equal((await service('stop',{...input,expectedRevision:2})).stopped,true);assert.equal((await service('history',input)).length,2);
+ await assertSucceeds(fb.getDoc(fb.doc(guest,'simpleReleases',key)));
+});

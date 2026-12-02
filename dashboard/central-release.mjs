@@ -12,13 +12,14 @@ export function releaseKey(app, platform, channel) {
   return [project,platform,channel].join('_');
 }
 
-export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTimestamp, assertOwner, publicOrigin, webVerifier = verifyWebMarker}) {
+export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTimestamp, assertOwner, publicOrigin, webVerifier = verifyWebMarker, archivePublications=false, readArchive}) {
   return async (action, input) => {
     const check = assertOwner();
     const {app, platform, channel} = input;
     const key = releaseKey(app, platform, channel);
     const ref = doc(db,'simpleReleases',key);
     const draftRef = doc(db,'simpleReleaseDrafts',key);
+    if(action==='history'){if(!archivePublications||typeof readArchive!=='function')throw Error('Publication archive not enabled');const rows=await readArchive(key);check();return rows;}
     if (action === 'read' || action === 'readDraft') {
       const snapshot = await getDoc(action === 'readDraft' ? draftRef : ref);
       check();
@@ -70,6 +71,9 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       const legacyRef = doc(db,'publishedReleases',legacyKey);
       const writesLegacy = action === 'publish' && channel === 'production' && platform === 'android' && input.legacy === true;
       const legacy = writesLegacy ? await tx.get(legacyRef) : null;
+      const archive=archivePublications&&action==='publish';
+      const priorArchive=archive&&previous?doc(db,'simpleReleaseArchive',key,'revisions',String(previous.revision)):null;
+      const priorArchived=priorArchive?await tx.get(priorArchive):null;
       check();
       if (revision !== input.expectedRevision) throw Error('Revision conflict');
       if (previous && candidate.versionCode < previous.versionCode) throw Error('Version rollback rejected');
@@ -87,6 +91,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       };
       // Drafts cannot hide or replace an already distributed release.
       tx.set(target,record);
+      if(archive){if(priorArchive&&!priorArchived.exists())tx.set(priorArchive,previous);tx.set(doc(db,'simpleReleaseArchive',key,'revisions',String(record.revision)),record);}
       if (writesLegacy) tx.set(legacyRef,{
         appId:legacyKey, code:record.versionCode, version:record.versionName, url:record.url,
         notes:record.notes, mandatory:false, ...(projectId === 'sona3' ? {sha256:record.sha256} : {}),

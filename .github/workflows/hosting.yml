@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'drkarimelshenawy/AppCore' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/feat/appcore-command-center' && (contains(github.event.head_commit.message, '[approved-sona3-production-hosting]') || contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))))
+    if: github.repository == 'drkarimelshenawy/AppCore' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/appcore-command-center') || (github.ref == 'refs/heads/feat/appcore-command-center' && (contains(github.event.head_commit.message, '[approved-sona3-production-hosting]') || contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))
         run: |
           node --check dashboard/release-manager.mjs
-          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/devices-accounts-routing.test.mjs tests/operational-polish.test.mjs tests/apk-operation-state.test.mjs tests/dashboard-verification-flow.test.mjs
+          node --test server/operation-dispatch.test.js tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/devices-accounts-routing.test.mjs tests/operational-polish.test.mjs tests/apk-operation-state.test.mjs tests/dashboard-verification-flow.test.mjs
       - name: Verify unified accounts, devices and release UI before production
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))
         run: |
@@ -45,6 +45,16 @@ jobs:
         run: |
           npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
           firebase emulators:exec --only firestore --project demo-appcore-update-notice 'node --test tests/update-notice-rules.test.cjs'
+      - uses: actions/setup-java@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-release-archive-rules]')
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test additive release archive and existing update/security rules
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-release-archive-rules]')
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          firebase emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/release-archive.test.mjs tests/smart-update-v2.test.mjs tests/update-notice-rules.test.cjs'
       - uses: google-github-actions/auth@v3
         id: google
         with:
@@ -77,6 +87,35 @@ jobs:
           assert norm(source[0]['content'].encode()) in (norm(previous),norm(current)), 'Live rules differ from reviewed baseline; refusing overwrite'
           PY
           firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
+      - name: Verify archive rules compatibility; deploy only explicitly approved additive rules
+        if: github.ref == 'refs/heads/feat/appcore-command-center'
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+          ARCHIVE_APPROVED: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-release-archive-rules]') }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,pathlib
+          def get(url):
+              return json.loads(subprocess.check_output(['curl','-fsS','--max-time','30','-H','Authorization: Bearer '+os.environ['TOKEN'],url]))
+          def live():
+              release=get('https://firebaserules.googleapis.com/v1/projects/appcore-2026/releases/cloud.firestore')
+              sources=get('https://firebaserules.googleapis.com/v1/'+release['rulesetName'])['source']['files']
+              assert len(sources)==1, 'Unexpected live rules structure'
+              return norm(sources[0]['content'].encode())
+          def norm(s):return s.replace(b'\r\n',b'\n').strip()
+          current=norm(pathlib.Path('firestore.rules').read_bytes())
+          if b'match /simpleReleaseArchive/{id}/revisions/{rev}' not in current:
+              raise SystemExit('Archive source missing; refusing mismatched rollout')
+          prior=norm(subprocess.check_output(['git','show','6953fd1bd1413ac4e2e428ce6c2d6103c9c5f305:firestore.rules']))
+          actual=live()
+          if actual!=current:
+              assert os.environ['ARCHIVE_APPROVED']=='true', 'Archive rules not live; use reviewed archive rollout'
+              assert actual==prior, 'Live rules differ from reviewed baseline; refusing overwrite'
+              subprocess.run(['firebase','deploy','--only','firestore:rules','--project','appcore-2026','--non-interactive'],check=True)
+              assert live()==current, 'Deployed rules did not match reviewed archive source'
+          print('Live Firestore rules match approved archive source')
+          PY
       - run: firebase deploy --only hosting --project appcore-2026 --non-interactive
       - name: Verify live integrated assets and preserve prior rollback reference
         if: github.ref == 'refs/heads/feat/appcore-command-center'
