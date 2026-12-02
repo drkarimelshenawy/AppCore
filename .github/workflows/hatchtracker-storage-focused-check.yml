@@ -1,4 +1,4 @@
-name: HatchTracker named catalog and storage regression (no release)
+name: HatchTracker daily reminder and catalog regression (no release)
 on:
   push:
     branches: [feat/appcore-command-center]
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: 9cebdf5b4e29611d64ad43df134712f1d08d5b64
+          ref: 43ee56311e16ed06117addf44e9c16dd4d9f8ce9
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -34,7 +34,7 @@ jobs:
       - name: Compile and run all unit regressions without packaging APK
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 9cebdf5b4e29611d64ad43df134712f1d08d5b64
+          test "$(git rev-parse HEAD)" = 43ee56311e16ed06117addf44e9c16dd4d9f8ce9
           gradle --no-daemon :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         if: always()
