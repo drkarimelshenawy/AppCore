@@ -28,6 +28,13 @@ jobs:
         run: |
           node --check dashboard/release-manager.mjs
           node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/devices-accounts-routing.test.mjs tests/operational-polish.test.mjs
+      - name: Verify unified accounts, devices and release UI before production
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
+        run: |
+          node --input-type=module --check < dashboard/auth.js
+          npm install --no-save --no-package-lock playwright@1.51.1
+          npx playwright install --with-deps chromium
+          node tests/minimal-v3-browser.mjs
       - uses: actions/setup-java@v4
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-update-notice-rules]')
         with:
