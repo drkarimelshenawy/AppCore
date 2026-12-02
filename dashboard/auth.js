@@ -518,7 +518,7 @@ window.appcoreDispatchOperation=async(operation,notificationId='')=>{
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  const key='appcore:operation:'+operation+':'+notificationId;let invocation=sessionStorage.getItem(key);if(!invocation){invocation=crypto.randomUUID();sessionStorage.setItem(key,invocation)}
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':invocation},body:JSON.stringify({operation,notificationId,confirm:true}),credentials:'omit',redirect:'error',cache:'no-store'});
- if(!r.ok){let failure={};try{failure=await r.json()}catch{}const e=Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب');e.safeToRetry=r.status===409&&failure.stage==='operation_busy_or_unavailable';throw e}
+ if(!r.ok){let failure={};try{failure=await r.json()}catch{}const e=Error('Gateway HTTP '+r.status+' — '+(failure.stage||'unknown')+' / '+(failure.upstreamStatus||'no upstream status')+'؛ لم يتم تأكيد الطلب');e.safeToRetry=r.status===409&&['operation_busy_or_unavailable','prior_request_pending','prior_request_changed','prior_request_unavailable'].includes(failure.stage);throw e}
  const v=await r.json();
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
@@ -531,7 +531,14 @@ window.appcoreOperationStatus=async(commit)=>{
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operation-status?commit='+encodeURIComponent(commit),{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store'});
  if(!r.ok)throw Error('Gateway HTTP '+r.status);
- const v=await r.json();if(ticket!==generation||auth.currentUser!==user||v.commit!==commit)throw Error('Session changed or invalid receipt');window.dispatchEvent(new CustomEvent('appcore-operation-state',{detail:{commit,status:v.status,conclusion:v.conclusion,url:v.url}}));return v;
+ const v=await r.json();if(ticket!==generation||auth.currentUser!==user||v.commit!==commit)throw Error('Session changed or invalid receipt');window.dispatchEvent(new CustomEvent('appcore-operation-state',{detail:{commit,status:v.status,conclusion:v.conclusion,url:v.url,failureStage:v.failureStage}}));return v;
+};
+window.appcoreOperationHistory=async(verificationId=null)=>{
+ const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
+ const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
+ const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operation-history'+(verificationId?'?verification='+encodeURIComponent(verificationId):''),{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store'});
+ if(!r.ok)throw Error('History unavailable');
+ const v=await r.json();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');return v;
 };
 window.appcoreExternalStatus=async()=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
@@ -677,7 +684,7 @@ function requireSimpleOwner(){
 }
 window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
  publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
-const apkOperationReceipts=new Map(),apkDispatching=new Set();
+const apkOperationReceipts=new Map(),apkDispatching=new Set(),apkRecoveryAttempts=new Map();
 window.appcoreApkVerification=async(action,app,candidate)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app),sha=candidate.sha256||String(candidate.digest||'').replace(/^sha256:/,'');
  const key=apkKey(project,sha),ref=doc(db,'simpleApkRequests',key),att=doc(db,'simpleApkAttestations',key);
@@ -685,9 +692,13 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
  if(trusted.exists())return {record:candidateFromRecord(project,sha,trusted.data()),status:'verified',requestSaved:!!receiptForApk(key,apkOperationReceipts,localStorage)?.commit};
  const request=await getDocFromServer(ref);check();
  const row=request.exists()?request.data():null;
- const receipt=receiptForApk(key,apkOperationReceipts,localStorage);
+ let receipt=receiptForApk(key,apkOperationReceipts,localStorage);
  let execution=null,unavailable=false;
- if(receipt?.commit&&row){try{execution=await window.appcoreOperationStatus(receipt.commit)}catch{unavailable=true}check();}
+ // A saved request may originate on another browser. Search only recent fixed-path requests, at most once per minute.
+ if(row&&!receipt?.commit&&!receipt?.safeToRetry&&Date.now()-(apkRecoveryAttempts.get(key)||0)>=60000){
+  apkRecoveryAttempts.set(key,Date.now());try{const recovered=(await window.appcoreOperationHistory(key)).receipt;check();if(recovered&&/^[a-f0-9]{40}$/.test(recovered.commit)&&Number.isFinite(recovered.requestedAt)){receipt={commit:recovered.commit,requestedAt:recovered.requestedAt};storeApkReceipt(key,receipt,apkOperationReceipts,localStorage);execution=recovered}}catch{}check();
+ }
+ if(receipt?.commit&&row&&!execution){try{execution=await window.appcoreOperationStatus(receipt.commit)}catch{unavailable=true}check();}
  // A just-completed verifier may have written its attestation after the initial read.
  if(execution?.status==='completed'&&execution.conclusion==='success'){const fresh=await getDocFromServer(att);check();if(fresh.exists())return {record:candidateFromRecord(project,sha,fresh.data()),status:'verified',requestSaved:true,runnerStarted:true}}
  const state=resolveApkOperationState({row,receipt,execution,unavailable,now:Date.now()});
