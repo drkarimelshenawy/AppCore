@@ -2,14 +2,14 @@ import {broadcastStore} from './broadcast-store.mjs?v=update-notice-auto-2';
 import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=operation-timeline-3';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
-import {centralReleaseStore} from './central-release.mjs';
+import {centralReleaseStore} from './central-release.mjs?v=archive-candidate-1';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 const app = initializeApp({apiKey:"AIzaSyBWiaz4dP6aaJFlFxD7mj3J3CPaFaYJyM0",authDomain:"appcore-2026.web.app",projectId:"appcore-2026",storageBucket:"appcore-2026.firebasestorage.app",messagingSenderId:"316863421809",appId:"1:316863421809:web:a57802628c500a9a4f2ad0"});
-import { getFirestore, collection, getDoc, getDocFromServer, getDocs, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, collection, getDoc, getDocFromServer, getDocs, getDocsFromServer, doc, setDoc, serverTimestamp, runTransaction, query, where, orderBy, limit, documentId, startAfter, deleteDoc } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import {getFunctions,httpsCallable} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
 const functions=getFunctions(app);
 window.appcoreCall=async(name,data)=>appcoreOperations(name,data);
@@ -682,7 +682,7 @@ function requireSimpleOwner(){
  check();
  return check;
 }
-window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,
+window.appcoreSimpleRelease=centralReleaseStore({db,doc,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,archivePublications:true,readArchive:async key=>{const snapshot=await getDocsFromServer(query(collection(db,'simpleReleaseArchive',key,'revisions'),orderBy('revision','desc'),limit(30)));return snapshot.docs.map(d=>d.data())},
  publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
 const apkOperationReceipts=new Map(),apkDispatching=new Set(),apkRecoveryAttempts=new Map();
 window.appcoreApkVerification=async(action,app,candidate)=>{

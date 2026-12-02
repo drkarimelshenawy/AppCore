@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'drkarimelshenawy/AppCore' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/feat/appcore-command-center' && (contains(github.event.head_commit.message, '[approved-sona3-production-hosting]') || contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))))
+    if: github.repository == 'drkarimelshenawy/AppCore' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/appcore-command-center') || (github.ref == 'refs/heads/feat/appcore-command-center' && (contains(github.event.head_commit.message, '[approved-sona3-production-hosting]') || contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]'))))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
