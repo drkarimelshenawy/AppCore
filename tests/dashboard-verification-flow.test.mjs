@@ -39,12 +39,12 @@ const step=(n,label,...nodes)=>{const d=el('section',label);d.append(...nodes);r
 const badge=(label)=>el('span',label),empty=text=>el('p',text);
 function extract(start,end,ctx,call){const src=fs.readFileSync('dashboard/app.js','utf8');return vm.runInNewContext(src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)))+'\n'+call,ctx)}
 test('broadcast acceptance evidence is informational; owner can send after preview',async()=>{
- const calls=[];let fail=false;
- const context={el,card,action,fold,step,badge,empty,confirm:()=>true,window:{appcoreBroadcastV2:async(op)=>{calls.push(op);if(op==='capabilities'){if(fail)throw Error('offline');return {android:{all:false,version:false},web:{all:true,version:false}}}if(op==='list')return [];if(op==='queue')return {id:'job'};if(op==='send')return {status:'requested'};throw Error('Unexpected queue')}}};
+ const calls=[],confirmations=[];let fail=false;
+ const context={el,card,action,fold,step,badge,empty,confirm:()=>true,confirmScoped:(a,prompt,scope)=>{confirmations.push([a.id,prompt,scope]);return true},window:{appcoreBroadcastV2:async(op)=>{calls.push(op);if(op==='capabilities'){if(fail)throw Error('offline');return {android:{all:false,version:false},web:{all:true,version:false}}}if(op==='list')return [];if(op==='queue')return {id:'job'};if(op==='send')return {status:'requested'};throw Error('Unexpected queue')}}};
  const root=extract('function broadcastV2Panel(','function notificationWorkspace(',context,"broadcastV2Panel({id:'sona3',name:'Sona3'})");
  await flush();assert.deepEqual(calls,['capabilities','list']);assert.ok(walk(root).some(n=>n.textContent.includes('Android — الاستقبال غير مؤكد')));assert.ok(walk(root).some(n=>n.textContent==='تم التحقق من الاستقبال'));
  const title=find(root,n=>n.placeholder==='عنوان الإشعار'),body=find(root,n=>n.placeholder==='اكتب رسالة عامة بدون بيانات شخصية');title.value='Test';body.value='Fixture';button(root,'معاينة الإشعار').onclick();
- assert.equal(button(root,'إرسال الإشعار').hidden,false);assert.equal(button(root,'إرسال الإشعار').disabled,false);await button(root,'إرسال الإشعار').onclick();assert.deepEqual(calls,['capabilities','list','queue','send','list']);
+ assert.equal(button(root,'إرسال الإشعار').hidden,false);assert.equal(button(root,'إرسال الإشعار').disabled,false);await button(root,'إرسال الإشعار').onclick();assert.deepEqual(calls,['capabilities','list','queue','send','list']);assert.equal(confirmations[0][0],'sona3');assert.match(confirmations[0][2],/كل المنصات/);
  await button(root,'تحديث سجل الإرسال').onclick();assert.deepEqual(calls,['capabilities','list','queue','send','list','list']);
  fail=true;await button(root,'إعادة فحص الجاهزية').onclick();assert.equal(button(root,'إرسال الإشعار').disabled,false);
 });

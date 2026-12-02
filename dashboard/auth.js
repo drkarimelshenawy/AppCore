@@ -522,7 +522,7 @@ window.appcoreDispatchOperation=async(operation,notificationId='')=>{
  if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  if(v.status==='already_requested')throw Error('الطلب مسجل مسبقًا؛ راجع GitHub Actions قبل إنشاء طلب جديد');
  if(v.status!=='requested'||!/^[0-9a-f]{40}$/.test(v.commit??''))throw Error('No request receipt');
- sessionStorage.removeItem(key);return v.commit;
+ sessionStorage.removeItem(key);window.dispatchEvent(new CustomEvent('appcore-operation-receipt',{detail:{operation,commit:v.commit}}));return v.commit;
 };
 
 window.appcoreOperationStatus=async(commit)=>{
@@ -530,7 +530,7 @@ window.appcoreOperationStatus=async(commit)=>{
  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('Session changed');
  const r=await fetch('https://appcore-poc.dr-karimelshenawy.workers.dev/api/admin/operation-status?commit='+encodeURIComponent(commit),{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store'});
  if(!r.ok)throw Error('Gateway HTTP '+r.status);
- const v=await r.json();if(ticket!==generation||auth.currentUser!==user||v.commit!==commit)throw Error('Session changed or invalid receipt');return v;
+ const v=await r.json();if(ticket!==generation||auth.currentUser!==user||v.commit!==commit)throw Error('Session changed or invalid receipt');window.dispatchEvent(new CustomEvent('appcore-operation-state',{detail:{commit,status:v.status,conclusion:v.conclusion,url:v.url}}));return v;
 };
 window.appcoreExternalStatus=async()=>{
  const user=auth.currentUser,ticket=generation;if(!ready||user?.uid!==owner)throw Error('Unauthorized');
