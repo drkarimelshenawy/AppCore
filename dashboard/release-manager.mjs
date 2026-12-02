@@ -1,5 +1,5 @@
 import {distributionChoices} from './release-distribution.mjs';
-import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=stage-flow-2';
+import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=operation-timeline-3';
 import {canonicalProjectId} from './identity.mjs';
 import {localizedPresentation,presentationLimits} from './release-presentation.mjs';
 import {isCentralAsset} from './apk-trust.mjs';

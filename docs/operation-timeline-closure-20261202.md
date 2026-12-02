@@ -1,0 +1,2 @@
+# Shared operation timeline
+Central logs now show actual saved/observed/started/result milestones using existing exact receipt history, with elapsed request time and safe failure details. A successful runner is not proof of notification delivery or APK attestation. Cancelled/skipped/startup-failure runs do not prove execution started. History and status controls remain read-only; no polling or dispatch added to the global log. APK bounded automatic follow-up remains separate. No new schedules or credentials.
