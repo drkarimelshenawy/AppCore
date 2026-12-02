@@ -16,3 +16,21 @@ test('one scrollable application section strip and no More menu',()=>{
  const css=readFileSync(new URL('../dashboard/style.css',import.meta.url),'utf8');
  assert.match(css,/\.tabs\.app-section-strip\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto/);
 });
+
+test('fixed application, source cards, simple policy, no old management interface',()=>{
+ const js=readFileSync(new URL('../dashboard/app.js',import.meta.url),'utf8'),release=readFileSync(new URL('../dashboard/release-manager.mjs',import.meta.url),'utf8');
+ assert.match(js,/a\.id===scopeApp&&/);
+ assert.match(js,/scopeApp,fixedApp:true,api:/);
+ assert.match(release,/if\(!fixedApp\)scope\.append/);
+ assert.match(release,/sourceRow\.append\(githubCard,localCard\)/);
+ assert.match(release,/if\(value==='github'\)void discover\.onclick\(\)/);
+ assert.match(release,/policyCards\.append\(optionalCard,requiredCard\)/);
+ assert.match(release,/panel\.append\(one,two,three,four\)/);
+ assert.match(release,/minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false/);
+ assert.match(release,/legacy:false/);
+ const nav=js.match(/const dailyNav=([^;]+);/)[1];
+ assert.doesNotMatch(nav,/'content'|'hatch-pilot'/);
+ const notification=js.slice(js.indexOf('function notificationWorkspace('),js.indexOf('function integrationSection('));
+ assert.match(notification,/broadcastV2Panel\(a,'version'\)/);
+ assert.doesNotMatch(notification,/مسودات الإشعارات القديمة|أدوات إضافية|ربط أجهزة الاختبار/);
+});

@@ -5,9 +5,9 @@ import {isCentralAsset} from './apk-trust.mjs';
 import {approvedApks} from './verified-apks.mjs';
 import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
 
-export function releaseManager({el,card,action,select,apps,scopeApp,api,production,onNotify,english = false,verification,stageApk,listRequests}) {
+export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=false,api,production,onNotify,english = false,verification,stageApk,listRequests}) {
   const t = (ar,en) => english ? en : ar;
-  const panel = card(t('مركز الإصدارات','Release manager'),t('أربع خطوات لنشر تحديث جديد.','Four steps to publish an update.'));
+  const panel = card(t('إدارة التحديثات','Update manager'),t('أربع خطوات لنشر تحديث جديد.','Four steps to publish an update.'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
   if (apps.some(a => a.id === scopeApp)) app.value = scopeApp;
   const platform = select([],t('المنصة','Platform'));
@@ -37,9 +37,21 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     if(published&&channel.value==='production'&&!published.stopped)onNotify(app.value,published);
   });
   notify.hidden=true;
-  const emergency=el('div'),stopNow=action(t('إيقاف توزيع V2 الآن','Stop V2 distribution now'),()=>emergencyAction('stop')),removeEnforcement=action(t('إلغاء الإلزام الآن','Remove required update now'),()=>emergencyAction('remove-enforcement'));
-  emergency.append(stopNow,removeEnforcement);emergency.hidden=true;
-  async function emergencyAction(command){if(!published||!confirm(t('تغيير سياسة الإصدار المنشور فقط؟ لن تتغير تحديثات V1.','Change the published V2 policy only? V1 is unaffected.')))return;await run(async()=>{published=await api(command,{...target(),confirm:true,expectedRevision:published.revision});invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(published);report(t('تم حفظ سياسة الإصدار المنشور.','Published policy saved.'));});void load();}
+  const emergency=el('div',undefined,'published-release-actions'),stopNow=action(t('إيقاف التوزيع','Stop distribution'),()=>emergencyAction('stop')),resumeNow=action(t('استئناف التوزيع','Resume distribution'),()=>emergencyAction('resume')),removeEnforcement=action(t('إلغاء الإلزام','Remove required update'),()=>emergencyAction('remove-enforcement'));
+  emergency.append(stopNow,resumeNow,removeEnforcement);emergency.hidden=true;
+  async function emergencyAction(command){
+    if(!published||!confirm(command==='resume'?t('استئناف توزيع الإصدار المنشور بعد التحقق من صلاحيته؟','Resume the verified published release?'):t('تأكيد تغيير سياسة التحديث المنشور؟','Confirm changing the published update policy?')))return;
+    await run(async()=>{
+      const prior=published;
+      if(command==='resume'){
+        if(!prior.stopped)return;
+        const policy={mode:prior.mode,minimumVersion:prior.minimumVersion||0,availableAt:prior.availableAt||0,mandatoryAt:prior.mandatoryAt||0,stopped:false};
+        published=await api('publish',{...target(),policy,url:prior.url,versionCode:prior.versionCode,sha256:prior.sha256,presentation:Object.fromEntries(Object.keys(presentationLimits).map(k=>[k,prior[k]||''])),expectedRevision:prior.revision,notes:prior.notes||'',confirm:true,legacy:false});
+      }else published=await api(command,{...target(),confirm:true,expectedRevision:prior.revision});
+      invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(published);report(t('تم حفظ سياسة الإصدار المنشور.','Published policy saved.'));
+    });
+    void load();
+  }
   const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
   let staged=null, verificationState='not-requested';
   let selected, candidates=[], published=null, draft=null, generation=0, busy=false;
@@ -63,9 +75,9 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     updateButtons();
     refreshSource();
     notify.hidden=!published||channel.value!=='production'||published.stopped;
-    emergency.hidden=!published;stopNow.disabled=busy||loading||!published||published.stopped;removeEnforcement.disabled=busy||loading||!published||!(published.minimumVersion||['required','deadline'].includes(published.mode));
+    emergency.hidden=!published;stopNow.hidden=!!published?.stopped;resumeNow.hidden=!published?.stopped;stopNow.disabled=busy||loading||!published||published.stopped;resumeNow.disabled=busy||loading||!published||!published.stopped;removeEnforcement.hidden=!published||!(published.minimumVersion||['required','deadline'].includes(published.mode));removeEnforcement.disabled=busy||loading||removeEnforcement.hidden;
   }
-  const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
+  const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode==='required'?t('إجباري للخدمات المتصلة','Required for online services'):record.mode==='optional'?t('اختياري','Optional'):t('سياسة سابقة','Previous policy')) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
   async function load() {
     const request=++generation, scope=target();
     loading=true;invalidate();display(null); published=draft=null; current.textContent='';report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
@@ -79,12 +91,10 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
       current.textContent=t('الإصدار المنشور: ','Published: ')+describe(live);
       const saved=work && (!live || work.updatedAt?.toMillis?.()>live.updatedAt?.toMillis?.()) ? work : live;
       const simpleExmore=['exmore','hatchtracker'].includes(scope.app);
-      mode.value=simpleExmore?'optional':saved?.mode || 'optional';minimum.value=simpleExmore?0:saved?.minimumVersion || 0;
-      const localDate = ms => {if (!ms) return '';const d=new Date(ms);return new Date(ms-d.getTimezoneOffset()*60000).toISOString().slice(0,16)};
-      available.value=simpleExmore?'':localDate(saved?.availableAt);deadline.value=simpleExmore?'':localDate(saved?.mandatoryAt);
-      stopped.checked=saved?.stopped===true;notes.value=saved?.notes||'';
-      for(const [key,node] of Object.entries(messages))node.value=saved?.[key]||'';
-      if(saved?.minimumVersion||saved?.stopped||saved?.availableAt&&saved.mode!=='scheduled'||saved?.mandatoryAt&&saved.mode!=='deadline')advanced.open=true;
+      mode.value=!simpleExmore&&saved?.mode==='required'?'required':'optional';
+      minimum.value='0';available.value=deadline.value='';stopped.checked=false;notes.value=saved?.notes||'';
+      for(const node of Object.values(messages))node.value='';
+      if(saved&&(saved.minimumVersion||saved.availableAt||saved.mandatoryAt||!['optional','required'].includes(saved.mode)))report(t('الإصدار المنشور يحتفظ بسياسته السابقة حتى اعتماد تحديث جديد.','The published release retains its previous policy until a new approval.'));
       policyChanged(false);
       if (scope.platform==='android' && saved) {
         let value=pins().find(a=>a.url===saved.url && a.versionCode===saved.versionCode);
@@ -97,7 +107,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   async function run(fn) {
     if(busy||loading)return;
     busy=true;
-    for(const node of [app,platform,channel,source,assets,file,discover,requestCheck,followCheck,upload,showRequests,pending,mode,minimum,available,deadline,stopped,legacy,notes,...Object.values(messages),previewMessage,save,publish,stopNow,removeEnforcement])node.disabled=true;
+    for(const node of [app,platform,channel,source,assets,file,discover,requestCheck,followCheck,upload,showRequests,pending,mode,minimum,available,deadline,stopped,legacy,notes,...Object.values(messages),previewMessage,save,publish,stopNow,resumeNow,removeEnforcement])node.disabled=true;
     try{await fn()}catch(error){report(error.message==='Revision conflict'?t('عُدّل السجل في جلسة أخرى. أعد تحميل بيانات الإصدار.','Another session changed this record. Reload the release.'):t('تعذر إكمال الإجراء: ','Action failed: ')+error.message)}
     finally{
       busy=false;
@@ -190,18 +200,17 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
       if(!selected)return;
       if(mode.value==='deadline'&&!deadline.value){report(t('حدد موعد بدء الإلزام أولًا.','Choose the required-from date first.'));return;}
       if(mode.value==='scheduled'&&!available.value){report(t('حدد موعد النشر أولًا.','Choose the publication date first.'));return;}
-      const policy={mode:mode.value,minimumVersion:Number(minimum.value),availableAt:available.value?Date.parse(available.value):0,
-        mandatoryAt:deadline.value?Date.parse(deadline.value):0,stopped:stopped.checked};
+      const policy={mode:mode.value,minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false};
       if(command==='publish' && !confirm(t('تأكيد نشر الإصدار والسياسة: '+channel.selectedOptions[0].textContent+'؟','Publish this release and policy to '+channel.value+'?'))) return;
       const result=await api(command,{...target(),policy,url:selected.url,versionCode:selected.versionCode,
-        sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:!isHatch()&&legacy.checked});
+        sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:(command==='prepare'?draft:published)?.revision||0,notes:notes.value,confirm:true,legacy:false});
       if(command==='prepare')draft=result;
       else {published=result;reviewed=false;current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result)}
       report(command==='prepare'?t('حُفظت المسودة.','Draft saved.'):t('نُشر سجل الإصدار. التطبيق يحتاج دعم v2 لتطبيق هذه السياسة.','Release record published. Clients need v2 support for this policy.'));
     });}finally{writing=false;}
   }
   for(const [key,label] of Object.entries({titleAr:'عنوان التحديث بالعربية / Arabic title',titleEn:'English title',messageAr:'رسالة التحديث بالعربية / Arabic message',messageEn:'English message',notesEn:'English release notes'}))messageFields.append(wrap(label,messages[key]));
-  const previewMessage=action(t('معاينة رسالة التحديث','Preview update message'),()=>{
+  const previewMessage=action(t('معاينة التحديث','Preview update'),()=>{
     if(!selected)return;
     if(mode.value==='deadline'&&!deadline.value){finalStatus.textContent=t('حدد موعد بدء الإلزام أولًا.','Choose the required-from date first.');return;}
     if(mode.value==='scheduled'&&!available.value){finalStatus.textContent=t('حدد موعد النشر أولًا.','Choose the publication date first.');return;}
@@ -214,7 +223,20 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   const apkRow=wrap(t('اختيار ملف APK من الجهاز','Signed APK from a verified release'),file);
   const ghRow=wrap(t('ملفات GitHub','GitHub assets'),assets);
   const legacyRow=wrap(t('نشر اختياري أيضًا للنسخ القديمة V1 (سجل مستقل)','Also publish optional update to legacy Android clients (independent V1 record)'),legacy);
-  const sourceRow=wrap(t('طريقة اختيار الإصدار','Choose release source'),source);
+  const sourceRow=el('div',undefined,'release-source-cards');
+  function sourceCard(value,label,description,svg){
+    const b=action('',()=>{if(busy||loading||b.disabled)return;if(source.value!==value){source.value=value;clearSource();}if(value==='github')void discover.onclick();});
+    b.className='release-choice-card';b.setAttribute('aria-label',label);b.setAttribute('aria-pressed','false');
+    const ico=el('span',undefined,'release-choice-icon');ico.innerHTML=svg;b.append(ico,el('strong',label),el('small',description));return b;
+  }
+  const githubCard=sourceCard('github','GitHub',t('جلب الإصدارات','Fetch releases'),'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.09 1.15a10.8 10.8 0 0 1 5.63 0c2.14-1.45 3.08-1.15 3.08-1.15.62 1.55.23 2.7.12 2.98.72.78 1.15 1.79 1.15 3.02 0 4.32-2.64 5.27-5.15 5.55.4.35.77 1.03.77 2.08v3.1c0 .3.2.65.77.54A11.25 11.25 0 0 0 12 .75Z"/></svg>');
+  const localCard=sourceCard('file',t('محلي','Local'),t('اختيار ملف APK','Choose APK'),'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H5v18h14V8zM14 3v5h5M12 17v-6m-3 3 3-3 3 3"/></svg>');
+  const sourceHint=el('small',undefined,'release-source-hint');
+  sourceRow.append(githubCard,localCard);
+  const policyCards=el('div',undefined,'release-source-cards'),optionalCard=action(t('اختياري','Optional'),()=>choosePolicy('optional')),requiredCard=action(t('إجباري','Required'),()=>choosePolicy('required')),policyHint=el('small');
+  optionalCard.className=requiredCard.className='release-choice-card';policyCards.append(optionalCard,requiredCard);
+  function choosePolicy(value){if(busy||loading||!Array.from(mode.options).some(o=>o.value===value))return;mode.value=value;policyChanged();}
+
   const deadlineRow=wrap(t('موعد بدء الإلزام','Required from'),deadline);
   const availableRow=wrap(t('موعد الإتاحة','Available from'),available);
   const advanced=el('details',undefined,'release-advanced');advanced.append(el('summary',t('خيارات متقدمة','Advanced options')));
@@ -224,7 +246,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   function refreshSource(){
     const web=platform.value==='web',github=source.value==='github';
     if(isHatch())source.value='github';
-    sourceRow.hidden=web||isHatch();discover.hidden=!web&&!github;
+    sourceRow.hidden=web;githubCard.disabled=busy||loading;localCard.disabled=busy||loading||isHatch()||!production;githubCard.setAttribute('aria-pressed',String(github));localCard.setAttribute('aria-pressed',String(!github));sourceHint.hidden=web||(!isHatch()&&production);sourceHint.textContent=isHatch()?t('HatchTracker يعتمد ملفات GitHub الرسمية فقط حاليًا.','HatchTracker currently uses verified official GitHub releases only.'):t('رفع ملفات جديدة متاح من لوحة الإنتاج فقط.','New uploads require the production dashboard.');discover.hidden=!web&&!github;discover.textContent=web?t('التحقق من النسخة المنشورة','Verify deployed version'):candidates.length?t('تحديث قائمة GitHub','Refresh GitHub releases'):t('جلب إصدارات GitHub','Fetch GitHub releases');
     for(const node of [source,discover,assets,file,requestCheck,followCheck,upload,showRequests,pending,mode,minimum,available,deadline,stopped,notes,...Object.values(messages)])node.disabled=busy||loading;
     ghRow.hidden=web||!github||!candidates.length;
     const candidate=activeCandidate(),eligible=!web&&!selected&&!!verification&&!!candidate&&(!!staged||/^sha256:[a-f0-9]{64}$/.test(candidate.digest||''));
@@ -232,16 +254,14 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
     requestCheck.textContent=verificationState==='not-requested'?t('طلب الفحص','Request verification'):t('إعادة طلب الفحص','Request verification again');
     updateAssetLabels();
     apkRow.hidden=isHatch()||web||github;upload.hidden=isHatch()||web||github||!production||!stageApk||!file.files.length||!!selected||!!staged;
-    history.hidden=web||!listRequests;pending.hidden=!savedRequests.length;
+    history.hidden=web||github||!listRequests;pending.hidden=!savedRequests.length;optionalCard.disabled=busy||loading;requiredCard.disabled=busy||loading||['exmore','hatchtracker'].includes(app.value);optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
   }
   function policyChanged(reset=true){
-    if(reset){if(mode.value!=='deadline')deadline.value='';invalidate();}
-    if(['exmore','hatchtracker'].includes(app.value)){mode.value='optional';minimum.value='0';available.value=deadline.value='';deadlineRow.hidden=true;moreTiming.append(availableRow);moreTiming.hidden=true;timing.hidden=true;minimumRow.hidden=true;return;}
-    timing.hidden=false;minimumRow.hidden=false;
-    deadlineRow.hidden=mode.value!=='deadline'&&!deadline.value;
-    if(mode.value==='scheduled'){timing.append(availableRow);moreTiming.hidden=true;}
-    else{moreTiming.append(availableRow);moreTiming.hidden=false;}
-    if(available.value&&mode.value!=='scheduled'){advanced.open=true;moreTiming.open=true;}
+    if(reset)invalidate();
+    if(['exmore','hatchtracker'].includes(app.value))mode.value='optional';
+    minimum.value='0';available.value=deadline.value='';stopped.checked=false;
+    optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
+    policyHint.textContent=['exmore','hatchtracker'].includes(app.value)?t('الإجباري غير مدعوم في النسخة الحالية لهذا التطبيق.','Required updates are not supported by this client.'):t('الإجباري للخدمات المتصلة فقط؛ لا يعطّل البيانات المحلية.','Required for connected services only; local data remains accessible.');
   }
   function clearSource(){verificationState='not-requested';candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
   source.onchange=clearSource;mode.onchange=()=>policyChanged();
@@ -249,9 +269,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   function step(number,title,description){const section=el('section',undefined,'release-step');const heading=el('div',undefined,'release-step-heading');heading.append(el('span',String(number),'release-step-number'),el('h3',title));section.append(heading);if(description)section.append(el('p',description,'release-step-description'));return section;}
   function platformChanged(){
     mode.replaceChildren();
-    const modes=[['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')],
-      ['deadline',t('اختياري ثم إجباري','Optional until deadline')],['scheduled',t('مجدول','Scheduled')],
-      ...(platform.value==='web'?[['silent',t('تحديث سريع للتطبيق','Quick app update')]]:[])];
+    const modes=[['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')]];
     for(const [key,label] of (['exmore','hatchtracker'].includes(app.value)?modes.slice(0,1):modes))option(mode,key,label);
     verificationState='not-requested';candidates=[];assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
     pending.replaceChildren();savedRequests=[];advanced.open=false;history.open=false;messageFields.open=false;moreTiming.open=false;
@@ -261,18 +279,18 @@ export function releaseManager({el,card,action,select,apps,scopeApp,api,producti
   }
   app.onchange=()=>{channel.replaceChildren();for(const [value,label] of distributionChoices({production,hatchtracker:isHatch(),english}))option(channel,value,label);if(isHatch())source.value='github';platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
-  const one=step(1,t('اختيار التطبيق','Choose application'),t('اختر نوع الإصدار المعتمد للتطبيق.','Choose the approved release type.'));
-  const scope=el('div',undefined,'release-scope');scope.append(wrap(t('التطبيق','Application'),app),wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,current,emergency);
-  const two=step(2,t('اختيار الإصدار','Choose release'),t('اختر طريقة واحدة. AppCore يفحص الملف قبل النشر.','Choose one source. AppCore verifies the file before publication.'));
-  two.append(sourceRow,discover,ghRow,apkRow,upload,requestCheck,followCheck,status,metadata,technical,history);
-  const three=step(3,t('نوع التحديث والمميزات','Update type and release notes'));
+  const one=step(1,t('نوع الإصدار والمنصة','Release type and platform'));
+  const scope=el('div',undefined,'release-scope');if(!fixedApp)scope.append(wrap(t('التطبيق','Application'),app));scope.append(wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,current,emergency);
+  const two=step(2,t('اختيار مصدر الإصدار','Release source'),t('اختر المصدر؛ لن يُنشر تحديث قبل فحصه واعتماده.','Choose a source; verification and approval are required.'));
+  two.append(sourceRow,sourceHint,discover,ghRow,apkRow,upload,requestCheck,followCheck,status,metadata,technical,history);
+  const three=step(3,t('سياسة التحديث وما الجديد','Update policy and what is new'));
   notes.placeholder=t('اكتب المميزات والتحسينات الجديدة (اختياري)','New features and improvements (optional)');
-  three.append(wrap(t('سياسة التحديث','Update policy'),mode),deadlineRow,timing,wrap(t('ملاحظات الإصدار','Release notes'),notes));
+  three.append(policyCards,policyHint,wrap(t('ما الجديد في هذا التحديث؟ (اختياري)','What is new? (optional)'),notes));
   const minimumRow=wrap(t('الحد الأدنى للإصدار','Minimum version code'),minimum);
   advanced.append(minimumRow,moreTiming,wrap(t('إيقاف التوزيع','Stop distribution'),stopped),messageFields,legacyRow);
-  const four=step(4,t('المعاينة والنشر','Review and publish'),t('راجع النطاق والسياسة. الحفظ لا ينشر التحديث. سياسات V2 لا تتحكم في إصدارات V1 القديمة.','Review scope and policy before publishing. Saving a draft does not publish.'));
+  const four=step(4,t('المعاينة والاعتماد','Review and approve'),t('راجع التحديث قبل اعتماده. حفظ المسودة لا ينشره.','Review before approval. Saving a draft does not publish.'));
   const buttons=el('div',undefined,'release-actions');buttons.append(save,publish,notify);four.append(previewMessage,preview,buttons,finalStatus);
-  panel.append(one,two,three,advanced,four);
+  panel.append(one,two,three,four);
   app.onchange();
   return panel;
 }

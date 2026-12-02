@@ -4,16 +4,19 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const ui=read('dashboard/app.js');
-test('HatchTracker routes to V2 only from app workspace and global updates',()=>{
- assert.ok(ui.includes("else if(appTab==='releases'&&a.id==='hatchtracker')main.append(v2ReleasePanel(a.id));"));
- assert.ok(ui.includes("if(a.id==='hatchtracker'&&k==='releases')return [];"));
- assert.ok(ui.includes("if(target.id!=='hatchtracker')main.append(fold('التحديثات الأصلية V1'"));
+test('all applications route to V2 only from scoped and global updates',()=>{
+ assert.ok(ui.includes("else if(appTab==='releases')main.append(v2ReleasePanel(a.id));"));
+ assert.ok(ui.includes("if(key==='updates')main.append(v2ReleasePanel(target.id));"));
+ assert.doesNotMatch(ui,/التحديثات الأصلية V1/);
  assert.ok(read('dashboard/central-release.mjs').includes("project==='hatchtracker' && channel!=='production'"));
 });
-test('HatchTracker uses existing dedicated controls and individual push',()=>{
- assert.ok(ui.includes("a.id==='hatchtracker'&&['remote','devices','content'].includes(k)"));
+test('HatchTracker has independent maintenance, bulletin and device panels',()=>{
+ assert.match(ui,/hatchtrackerSection\('maintenance'\)/);
+ assert.match(ui,/hatchtrackerSection\('devices'\)/);
+ assert.match(ui,/hatchtrackerSection\('bulletin'\)/);
  assert.ok(ui.includes("()=>exmoreIndividualPanel('hatchtracker')"));
- assert.ok(ui.includes("['sona3','hatchtracker'].includes(a.id)"));
+ assert.ok(ui.includes("window.appcoreHatchtrackerPilot('read')"));
+ assert.doesNotMatch(ui,/function hatchtrackerPilot\(/);
 });
 test('official logo bytes and provenance match',()=>{
  const logo=readFileSync(new URL('../dashboard/app-logos/hatchtracker.png',import.meta.url));
