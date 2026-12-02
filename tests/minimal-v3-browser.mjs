@@ -13,6 +13,7 @@ window.appcoreHealthRuns=async()=>[];
 window.appcoreCheckGateway=async id=>({ok:true,appId:id});
 window.appcoreHatchtrackerPilot=async op=>{if(op!=='read')throw Error('fixture read only');return {registered:true,devices:[{platform:'android',versionCode:5}],maintenance:null,bulletin:null,release:null}};
 window.appcoreSimpleRelease=async op=>{if(!['read','readDraft'].includes(op))throw Error('fixture read only');return null};
+window.appcoreRemoteState=async()=>({published:true,config:{maintenance:false}});window.appcoreRegisteredDevices=async()=>({sampled:2,rows:[]});window.appcoreSonaInstallations=async()=>[];window.appcoreRegisteredAccounts=async()=>({rows:[],next:null});
 window.__session=()=>window.dispatchEvent(new CustomEvent('appcore-data',{detail:{connected:true,apps:[{id:'exmore',name:'ExMore',platforms:['android']},{id:'3al-tabloh',name:'ع التابلوه',platforms:['android','web']},{id:'sona3',name:'صُنّاع الحياة',platforms:['android','web'],modules:['notifications','releases','remote']},{id:'hatchtracker',name:'HatchTracker',platforms:['android'],modules:['notifications','releases','remote','content']}]}}));
 document.querySelector('#login').disabled=false;
 `;
@@ -41,8 +42,9 @@ try{
   await page.locator('#theme').click();assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('light')),true);
   assert.match(await hatchIcon.getAttribute('src'),/hatchtracker-light\.png$/);await hatchIcon.evaluate(n=>n.decode());
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
-  await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
+  await page.locator('.app-overview').waitFor();assert.equal(await page.locator('.overview-tiles .overview-tile').count(),3);await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
   const strip=page.locator('.app-section-strip');
+  assert.equal(await page.locator('.nav-item').count(),9);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
   assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
   assert.equal(await strip.getByRole('tab').count(),8);
   assert.equal(await strip.getByRole('tab',{name:'المحتوى',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'إدارة التطبيق',exact:true}).count(),0);
@@ -52,7 +54,7 @@ try{
   await strip.getByRole('tab',{name:'التحديثات',exact:true}).click();
   await page.locator('.release-simple').waitFor();
   assert.equal(await page.locator('.release-simple select[aria-label="التطبيق"]').count(),0);
-  assert.equal(await page.locator('.release-source-cards').first().locator('button').count(),2);
+  assert.equal(await page.locator('.release-source-cards').first().locator('button').count(),2);assert.equal(await page.locator('.release-stage-strip span').count(),3);
   assert.equal(await page.getByText('خيارات متقدمة',{exact:true}).count(),0);
   assert.equal(await page.getByText('التحديثات الأصلية V1',{exact:true}).count(),0);
   await page.locator('.app-back').click();await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();

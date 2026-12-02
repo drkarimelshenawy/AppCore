@@ -27,7 +27,7 @@ jobs:
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
         run: |
           node --check dashboard/release-manager.mjs
-          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs
+          node --test tests/hatchtracker-dashboard-routing.test.mjs tests/release-distribution-ui.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs
       - uses: actions/setup-java@v4
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-update-notice-rules]')
         with:

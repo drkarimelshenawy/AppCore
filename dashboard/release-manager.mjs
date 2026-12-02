@@ -74,9 +74,12 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   let dynamic=[];
   const pins = () => [...approvedApks,...dynamic].filter(a=>a.projectId===canonicalProjectId(app.value));
   const option = (s,value,label) => {const node=el('option',label);node.value=value;s.append(node)};
+  const stageStrip=el('div',undefined,'release-stage-strip');stageStrip.setAttribute('aria-live','polite');
+  const latest=el('p',undefined,'release-latest');latest.hidden=true;
+  function stages(){stageStrip.replaceChildren();for(const [label,state] of [[t('اختيار الملف','Choose file'),selected||activeCandidate()?'done':'pending'],[t('فحص الملف والتوقيع','Verify file and signature'),selected?'done':verificationState==='rejected'?'failed':'pending'],[t('معاينة واعتماد','Review and approve'),reviewed?'done':'pending']]){const n=el('span',label+' · '+(state==='done'?t('تم','Done'):state==='failed'?t('مرفوض','Rejected'):t('بانتظار','Pending')));n.dataset.state=state;stageStrip.append(n)}}
   const report = message => { (writing?finalStatus:status).textContent=message; };
   function invalidate(){reviewed=false;preview.hidden=true;finalStatus.textContent='';publish.disabled=true;}
-  function updateButtons(){publish.disabled=busy||loading||!selected||!reviewed;previewMessage.disabled=busy||loading||!selected;}
+  function updateButtons(){publish.disabled=busy||loading||!selected||!reviewed;previewMessage.disabled=busy||loading||!selected;stages();}
   function display(value) {
     if(value)verificationState='verified';
     if(selected!==value)invalidate();
@@ -136,6 +139,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       return;
     }
     staged=null;verificationState='not-requested';display(null);candidates=await discoverReleases(canonicalProjectId(app.value));
+    latest.hidden=!candidates.length;latest.textContent=candidates.length?t('أول ملف في نتائج GitHub: ','First file in GitHub results: ')+candidates[0].name:'';
     assets.replaceChildren();option(assets,'',t('اختر إصدارًا','Select a release'));
     for(const [i,c] of candidates.entries())option(assets,String(i),c.name+(matchAttestation(c,pins())?' ✓':t(' — بانتظار اعتماد التوقيع',' — signer verification pending')));
     updateAssetLabels();
@@ -276,11 +280,12 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
     policyHint.textContent=['exmore','hatchtracker'].includes(app.value)?t('الإجباري غير مدعوم في النسخة الحالية لهذا التطبيق.','Required updates are not supported by this client.'):t('الإجباري للخدمات المتصلة فقط؛ لا يعطّل البيانات المحلية.','Required for connected services only; local data remains accessible.');
   }
-  function clearSource(){verificationState='not-requested';candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
+  function clearSource(){latest.hidden=true;latest.textContent='';verificationState='not-requested';candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
   source.onchange=clearSource;mode.onchange=()=>policyChanged();
   for(const node of [minimum,available,deadline,stopped,legacy,notes,...Object.values(messages)])node.addEventListener('input',invalidate);
   function step(number,title,description){const section=el('section',undefined,'release-step');const heading=el('div',undefined,'release-step-heading');heading.append(el('span',String(number),'release-step-number'),el('h3',title));section.append(heading);if(description)section.append(el('p',description,'release-step-description'));return section;}
   function platformChanged(){
+    latest.hidden=true;latest.textContent='';
     mode.replaceChildren();
     const modes=[['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')]];
     for(const [key,label] of (['exmore','hatchtracker'].includes(app.value)?modes.slice(0,1):modes))option(mode,key,label);
@@ -295,7 +300,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const one=step(1,t('نوع الإصدار والمنصة','Release type and platform'));
   const scope=el('div',undefined,'release-scope');if(!fixedApp)scope.append(wrap(t('التطبيق','Application'),app));scope.append(wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,current,emergency,noticeStatus);
   const two=step(2,t('اختيار مصدر الإصدار','Release source'),t('اختر المصدر؛ لن يُنشر تحديث قبل فحصه واعتماده.','Choose a source; verification and approval are required.'));
-  two.append(sourceRow,sourceHint,discover,ghRow,apkRow,upload,requestCheck,followCheck,status,metadata,technical,history);
+  two.append(sourceRow,sourceHint,discover,latest,ghRow,apkRow,upload,requestCheck,followCheck,stageStrip,status,metadata,technical,history);
   const three=step(3,t('سياسة التحديث وما الجديد','Update policy and what is new'));
   notes.placeholder=t('اكتب المميزات والتحسينات الجديدة (اختياري)','New features and improvements (optional)');
   three.append(policyCards,policyHint,wrap(t('ما الجديد في هذا التحديث؟ (اختياري)','What is new? (optional)'),notes));
