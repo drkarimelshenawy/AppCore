@@ -37,7 +37,7 @@ test('gateway request validates identity, app mapping, settings and atomic fresh
  let enabled=true,verified=true,marker=true,commits=[],rollback=0;
  const json=x=>Response.json(x),missing=()=>new Response(null,{status:404});
  const fetchImpl=async(url,init={})=>{
-  assert.equal(init.redirect,'error');
+  assert.equal(init.redirect,'manual');
   const u=new URL(url);
   if(u.hostname==='firebaseappcheck.googleapis.com')return json({keys:[key]});
   if(u.hostname==='identitytoolkit.googleapis.com'){assert.equal(JSON.parse(init.body).idToken,userToken);return verified?json({users:[{localId:user,email:'synthetic@example.test',emailVerified:true,displayName:'Synthetic QA',validSince:'1800',providerUserInfo:[{providerId:'google.com'}]}]}):new Response(null,{status:400});}
@@ -85,4 +85,11 @@ test('authenticated proof classifies failed refresh without disclosing credentia
  const req=new Request('https://example.test/internal/registered-accounts-proof',{method:'POST',headers:{Authorization:'Bearer a.b.c'}});
  const r=await accountGatewayProof(req,{ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'private-qa',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'private-qa-refresh'},{acquire:async()=>{},fetchImpl:async()=>Response.json({error:{message:'INVALID_REFRESH_TOKEN'}},{status:400})});
  assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'gateway_refresh_invalid'});
+});
+
+test('gateway refresh never follows upstream redirects',async()=>{
+ const request=new Request('https://example.test/internal/registered-accounts-proof',{method:'POST',headers:{Authorization:'Bearer a.b.c'}});
+ let calls=0;
+ const r=await accountGatewayProof(request,{ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'private-qa',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'private-qa-redirect'},{acquire:async()=>{},fetchImpl:async(u,init)=>{calls++;assert.equal(init.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://example.test/redirect'}})}});
+ assert.equal(calls,1);assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'gateway_refresh_transport_error'});
 });

@@ -12,7 +12,13 @@ const reject=(status,code)=>{throw new Rejected(status,code)};
 function bytes(s){if(!/^[A-Za-z0-9_-]+$/.test(s))throw Error('invalid encoding');return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0))}
 function jwt(token){if(typeof token!=='string'||token.length>8192)throw Error('invalid token');const p=token.split('.');if(p.length!==3)throw Error('invalid token');return {header:JSON.parse(decoder.decode(bytes(p[0]))),claims:JSON.parse(decoder.decode(bytes(p[1]))),input:encoder.encode(p[0]+'.'+p[1]),signature:bytes(p[2])}}
 function live(c,now){return Number.isSafeInteger(c.exp)&&c.exp>now&&Number.isSafeInteger(c.iat)&&c.iat<=now+5&&(c.nbf===undefined||(Number.isSafeInteger(c.nbf)&&c.nbf<=now))}
-async function jsonFetch(fetchImpl,url,options={}){return fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(8000)})}
+async function jsonFetch(fetchImpl,url,options={}){
+ // Worker compatibility: manual redirect mode plus explicit rejection is fail-closed.
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{const r=await fetchImpl(url,{...options,redirect:'manual',signal:controller.signal});
+ if(r.status>=300&&r.status<400){await r.body?.cancel();throw Error('Unexpected upstream redirect');}
+ return r;}finally{clearTimeout(timer);}
+}
 let jwksCache;
 async function getJwks(fetchImpl,now,force=false){if(!force&&jwksCache?.until>now&&jwksCache.fetchImpl===fetchImpl)return jwksCache.keys;const r=await jsonFetch(fetchImpl,'https://firebaseappcheck.googleapis.com/v1/jwks');if(!r.ok)reject(503,'attestation_unavailable');const j=await r.json();if(!Array.isArray(j.keys)||j.keys.length>30)reject(503,'attestation_unavailable');jwksCache={keys:j.keys,until:now+1800,fetchImpl};return j.keys}
 export async function verifyAccountApp(token,fetchImpl=(...args)=>globalThis.fetch(...args),now=nowSeconds()){
