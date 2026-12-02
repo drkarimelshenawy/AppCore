@@ -34,3 +34,12 @@ test('fixed application, source cards, simple policy, no old management interfac
  assert.match(notification,/broadcastV2Panel\(a,'version'\)/);
  assert.doesNotMatch(notification,/مسودات الإشعارات القديمة|أدوات إضافية|ربط أجهزة الاختبار/);
 });
+
+test('automatic notice for new final Android release; no draft or optional checkbox; resend alongside stop',()=>{
+ const ui=readFileSync(new URL('../dashboard/release-manager.mjs',import.meta.url),'utf8');
+ assert.match(ui,/const sendNotice=canNotify\(\)&&\(!published\|\|selected.versionCode>published.versionCode\)/);
+ assert.match(ui,/await sendUpdateNotice\(result\)/);
+ assert.match(ui,/emergency.append\(stopNow,resumeNow,notify,removeEnforcement\)/);
+ assert.match(ui,/sendUpdateNotice\(published,true\)/);
+ assert.doesNotMatch(ui,/notifyOnPublish|notifyRow|حفظ المسودة|readDraft/);
+});

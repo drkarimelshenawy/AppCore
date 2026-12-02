@@ -38,3 +38,9 @@ export async function updateNoticeId(project,code,cryptoImpl=globalThis.crypto){
  const h=Array.from(digest.slice(0,16),v=>v.toString(16).padStart(2,'0')).join('');
  return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20)].join('-');
 }
+
+// An owner-confirmed resend has a fresh UUID v4; automatic publication keeps the stable build ID.
+export async function validUpdateNoticeJobId(id,project,code,cryptoImpl=globalThis.crypto){
+ const automatic=await updateNoticeId(project,code,cryptoImpl);
+ return id===automatic||/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id||'');
+}

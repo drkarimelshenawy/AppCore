@@ -1,4 +1,4 @@
-import {broadcastTarget,supportsBroadcast,broadcastPlatforms,updateNotice,matchesPublishedUpdate,updateNoticeId} from './broadcast-contract.mjs';
+import {broadcastTarget,supportsBroadcast,broadcastPlatforms,updateNotice,matchesPublishedUpdate,updateNoticeId,validUpdateNoticeJobId} from './broadcast-contract.mjs?v=update-notice-auto-2';
 export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner,dispatch,publicOrigin,uuid=()=>crypto.randomUUID()}){
  return async (action,input)=>{
   const check=assertOwner(),project=input.projectId;
@@ -16,11 +16,22 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
   if(!publicOrigin()||input.confirm!==true)throw Error('Explicit production approval required');
   if(action==='queueUpdate'){
    const notice=updateNotice(project,input.versionCode),id=await updateNoticeId(project,input.versionCode),ref=doc(db,'simpleBroadcastJobs',id);
+   if(input.resend!==undefined&&typeof input.resend!=='boolean')throw Error('Invalid resend approval');
+   const resend=input.resend===true,manualId=resend?uuid():id;
+   if(!await validUpdateNoticeJobId(manualId,project,input.versionCode))throw Error('Invalid notification ID');
+   const manualRef=doc(db,'simpleBroadcastJobs',manualId);
    return runTransaction(db,async tx=>{
     const [a,live,prior]=await Promise.all([tx.get(doc(db,'apps',app)),tx.get(doc(db,'simpleReleases',project+'_android_production')),tx.get(ref)]);check();
     if(!a.data()?.modules?.includes('notifications')||!a.data()?.modules?.includes('releases'))throw Error('Update notifications disabled');
     if(!matchesPublishedUpdate(live.data(),project,input.versionCode))throw Error('No eligible published Android update');
-    if(prior.exists()){const d=prior.data();if(d.projectId!==project||d.audience!=='update'||d.versionCode!==input.versionCode)throw Error('Unexpected existing job');return {id,status:d.status,existing:true}}
+    if(prior.exists()){
+     const d=prior.data();if(d.projectId!==project||d.audience!=='update'||d.versionCode!==input.versionCode)throw Error('Unexpected existing job');
+     if(!resend||['queued','sending'].includes(d.status))return {id,status:d.status,existing:true};
+     if(!['accepted_by_fcm','unknown_or_failed','cancelled','no_eligible_recipients'].includes(d.status))throw Error('Previous notice state not confirmed');
+     const duplicate=await tx.get(manualRef);check();
+     if(duplicate.exists())return {id:manualId,status:duplicate.data().status,existing:true};
+     tx.set(manualRef,{...notice,status:'queued',createdAt:serverTimestamp()});return {id:manualId,status:'queued',existing:false};
+    }
     tx.set(ref,{...notice,status:'queued',createdAt:serverTimestamp()});return {id,status:'queued',existing:false};
    });
   }

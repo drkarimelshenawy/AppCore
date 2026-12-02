@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
-import {broadcastTarget,providerTarget,updateNotice,updateNoticeId,matchesPublishedUpdate,updateNoticeMessage} from '../dashboard/broadcast-contract.mjs';
+import {broadcastTarget,providerTarget,updateNotice,updateNoticeId,matchesPublishedUpdate,updateNoticeMessage,validUpdateNoticeJobId} from '../dashboard/broadcast-contract.mjs';
 import {createBroadcastRunner} from '../scripts/broadcast-v2.mjs';
 const project='hatchtracker',versionCode=5,live={projectId:project,platform:'android',channel:'production',state:'published',versionCode,stopped:false,availableAt:0};
 test('isolated topic, Android only, stable build identifier and data-only contract',async()=>{
@@ -29,4 +29,32 @@ test('runner rejects stopped/superseded releases and only claims approved live u
  }});
  assert.equal((await run(id)).status,'cancelled');assert.equal(sends,0);stopped=false;
  assert.equal((await run(id)).status,'accepted_by_fcm');assert.equal(sends,1);
+});
+
+test('manual resend uses a new valid UUID without changing client wire contract',async()=>{
+ const id='12345678-1234-4234-9234-123456789abc';
+ assert.equal(await validUpdateNoticeJobId(id,project,versionCode,webcrypto),true);
+ assert.equal(await validUpdateNoticeJobId('12345678-1234-5234-9234-123456789abc',project,versionCode,webcrypto),false);
+ assert.equal(await validUpdateNoticeJobId(await updateNoticeId(project,versionCode,webcrypto),project,versionCode,webcrypto),true);
+ const message=updateNoticeMessage(providerTarget(project,'android','update',5),id,{project,versionCode});
+ assert.equal(message.data.appcoreNotificationId,id);assert.equal(message.data.versionCode,'5');assert.equal(message.notification,undefined);
+});
+
+import {broadcastStore} from '../dashboard/broadcast-store.mjs';
+test('automatic publication is deduplicated and explicit resend reuses pending or creates new job',async()=>{
+ const id=await updateNoticeId(project,5,webcrypto),manual='12345678-1234-4234-9234-123456789abc';
+ const data=new Map([['apps/'+project,{modules:['notifications','releases']}],['simpleReleases/'+project+'_android_production',live]]);
+ const snapshot=key=>({exists:()=>data.has(key),data:()=>data.get(key)});
+ const store=broadcastStore({db:{},doc:(_,a,b)=>a+'/'+b,getDoc:async key=>snapshot(key),runTransaction:async(_,fn)=>fn({get:async key=>snapshot(key),set:(key,value)=>data.set(key,value)}),serverTimestamp:()=>({toMillis:()=>1000}),assertOwner:()=>()=>{},publicOrigin:()=>true,uuid:()=>manual});
+ const input={projectId:project,versionCode:5,confirm:true};
+ assert.deepEqual(await store('queueUpdate',input),{id,status:'queued',existing:false});
+ assert.deepEqual(await store('queueUpdate',input),{id,status:'queued',existing:true});
+ assert.deepEqual(await store('queueUpdate',{...input,resend:true}),{id,status:'queued',existing:true});
+ const key='simpleBroadcastJobs/'+id;data.set(key,{...data.get(key),status:'sending'});
+ assert.deepEqual(await store('queueUpdate',{...input,resend:true}),{id,status:'sending',existing:true});
+ data.set(key,{...data.get(key),status:'accepted_by_fcm'});
+ assert.deepEqual(await store('queueUpdate',{...input,resend:true}),{id:manual,status:'queued',existing:false});
+ assert.deepEqual(await store('queueUpdate',input),{id,status:'accepted_by_fcm',existing:true});
+ data.set('simpleReleases/'+project+'_android_production',{...live,stopped:true});
+ await assert.rejects(store('queueUpdate',{...input,resend:true}),/No eligible published/);
 });

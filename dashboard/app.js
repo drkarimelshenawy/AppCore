@@ -263,9 +263,9 @@ function v2ReleasePanel(scopeApp){
  const eligible=apps.filter(a=>a.id===scopeApp&&['exmore','3al-tabloh','sona3','hatchtracker'].includes(a.id)&&permitted(a,'releases'));
  if(!eligible.length){root.replaceChildren(empty('لا توجد تطبيقات مخصصة للتحديثات.'));return root}
  const select=(entries,label)=>{const s=el('select');s.setAttribute('aria-label',label);for(const [value,text] of entries){const o=el('option',text);o.value=value;s.append(o)}return s};
- import('./release-manager.mjs?v=update-notice-1').then(({releaseManager})=>{
+ import('./release-manager.mjs?v=update-notice-auto-2').then(({releaseManager})=>{
   if(typeof window.appcoreSimpleRelease!=='function'){root.replaceChildren(empty('اتصال إدارة التحديثات غير جاهز. أعد فتح القسم.'));return}
-  root.replaceChildren(releaseManager({el,card,action,select,apps:eligible,scopeApp,fixedApp:true,api:(...a)=>window.appcoreSimpleRelease(...a),production:['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin),verification:(...a)=>window.appcoreApkVerification(...a),stageApk:(...a)=>window.appcoreStageApk(...a),listRequests:(...a)=>window.appcoreApkRequests(...a),onNotify:id=>navigate(id,'notifications'),updateNotify:async(projectId,versionCode)=>{const q=await window.appcoreBroadcastV2('queueUpdate',{projectId,versionCode,confirm:true});if(q.existing)return q;return {...q,...await window.appcoreBroadcastV2('send',{projectId,id:q.id,confirm:true})}}}));
+  root.replaceChildren(releaseManager({el,card,action,select,apps:eligible,scopeApp,fixedApp:true,api:(...a)=>window.appcoreSimpleRelease(...a),production:['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin),verification:(...a)=>window.appcoreApkVerification(...a),stageApk:(...a)=>window.appcoreStageApk(...a),listRequests:(...a)=>window.appcoreApkRequests(...a),onNotify:id=>navigate(id,'notifications'),updateNotify:async(projectId,versionCode,resend=false)=>{const q=await window.appcoreBroadcastV2('queueUpdate',{projectId,versionCode,resend,confirm:true});if(q.status!=='queued'||(q.existing&&!resend))return q;return {...q,...await window.appcoreBroadcastV2('send',{projectId,id:q.id,confirm:true})}}}));
  }).catch(()=>root.replaceChildren(empty('تعذر تحميل مركز التحديثات. أعد فتح القسم.')));
  return root;
 }

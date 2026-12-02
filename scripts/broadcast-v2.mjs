@@ -1,6 +1,6 @@
 // Android opt-in topics; Web reuses existing private tokens with explicit general-message consent.
 import {pathToFileURL} from 'node:url';
-import {broadcastTarget,providerTarget,matchesPublishedUpdate,updateNoticeMessage,updateNoticeId} from '../dashboard/broadcast-contract.mjs';
+import {broadcastTarget,providerTarget,matchesPublishedUpdate,updateNoticeMessage,validUpdateNoticeJobId} from '../dashboard/broadcast-contract.mjs';
 const root='projects/appcore-2026/databases/(default)/documents',fsBase='https://firestore.googleapis.com/v1/'+root;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
@@ -36,7 +36,7 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
   if(app.name!==root+'/apps/'+legacy||!modules?.some(m=>m.stringValue==='notifications'))throw Error('Notifications disabled');
   // Owner-approved broadcasts do not require prior acceptance evidence. Do not modify the evidence registry.
   if(v.audience==='update'){
-   if(id!==await updateNoticeId(v.project,v.versionCode)||!modules.some(m=>m.stringValue==='releases'))throw Error('Invalid update notification approval');
+   if(!await validUpdateNoticeJobId(id,v.project,v.versionCode)||!modules.some(m=>m.stringValue==='releases'))throw Error('Invalid update notification approval');
    const latest=await request(fsBase+'/simpleReleases/'+v.project+'_android_production','GET',undefined,true);
    const f=latest?.fields,record=f&&{projectId:text(f,'projectId'),platform:text(f,'platform'),channel:text(f,'channel'),state:text(f,'state'),versionCode:Number(f.versionCode?.integerValue),stopped:f.stopped?.booleanValue,availableAt:Number(f.availableAt?.integerValue)};
    if(!matchesPublishedUpdate(record,v.project,v.versionCode,clock())){await update(name,{status:s('cancelled'),finishedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});return {status:'cancelled',reason:'release no longer available'};}

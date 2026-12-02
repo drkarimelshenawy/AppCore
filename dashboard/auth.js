@@ -1,4 +1,4 @@
-import {broadcastStore} from './broadcast-store.mjs';
+import {broadcastStore} from './broadcast-store.mjs?v=update-notice-auto-2';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
 import {centralReleaseStore} from './central-release.mjs';
