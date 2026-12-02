@@ -280,7 +280,7 @@ function v2ReleasePanel(scopeApp){
  const eligible=apps.filter(a=>['exmore','3al-tabloh','sona3','hatchtracker'].includes(a.id)&&permitted(a,'releases'));
  if(!eligible.length){root.replaceChildren(empty('لا توجد تطبيقات مخصصة للتحديثات.'));return root}
  const select=(entries,label)=>{const s=el('select');s.setAttribute('aria-label',label);for(const [value,text] of entries){const o=el('option',text);o.value=value;s.append(o)}return s};
- import('./release-manager.mjs?v=2').then(({releaseManager})=>{
+ import('./release-manager.mjs?v=release-type-2').then(({releaseManager})=>{
   if(typeof window.appcoreSimpleRelease!=='function'){root.replaceChildren(empty('اتصال إدارة التحديثات غير جاهز. أعد فتح القسم.'));return}
   root.replaceChildren(releaseManager({el,card,action,select,apps:eligible,scopeApp,api:(...a)=>window.appcoreSimpleRelease(...a),production:['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin),verification:(...a)=>window.appcoreApkVerification(...a),stageApk:(...a)=>window.appcoreStageApk(...a),listRequests:(...a)=>window.appcoreApkRequests(...a),onNotify:id=>navigate(id,'notifications')}));
  }).catch(()=>root.replaceChildren(empty('تعذر تحميل مركز التحديثات. أعد فتح القسم.')));
@@ -291,14 +291,13 @@ function appWorkspace(a){
  const h=heading(a.name||a.id,a.projectId||a.id,'Application');h.classList.add('compact-app-heading');h.prepend(appAvatar(a));
  const back=action('كل التطبيقات',()=>navigate('apps'));back.classList.add('app-back');back.prepend(icon('arrow'));h.append(back);
  const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';
- const primary=['summary','notifications','releases','remote'],core=primary.flatMap(k=>available.filter(x=>x[0]===k)),extra=available.filter(([k])=>!primary.includes(k));
- const navBox=el('div',undefined,'app-section-navigation'),t=el('div',undefined,'tabs compact-tabs');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق الأساسية');
- function tabButton(key,label){const b=action(label,()=>navigate(a.id,key));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));return b}
- for(const [key,label] of core)t.append(tabButton(key,label==='نظرة عامة'?'نظرة عامة':label==='التحكم عن بُعد'?'التحكم':label));
- navBox.append(t);
- if(extra.length){const current=extra.find(([k])=>k===appTab),more=fold(current?'المزيد · '+current[1]:'المزيد');more.classList.add('app-more');more.open=false;
- const links=el('div',undefined,'app-more-grid');for(const [key,label] of extra){const b=action(label,()=>navigate(a.id,key));b.prepend(icon(({devices:'device',analytics:'chart',content:'database',operations:'workflow',audit:'terminal'})[key]||'layers'));b.setAttribute('aria-current',String(key===appTab));links.append(b)}more.append(links);navBox.append(more)}
- main.append(navBox);
+ const order=['summary','notifications','releases','remote','devices','analytics','content','operations','audit'];
+ const glyphFor={summary:'home',notifications:'bell',releases:'workflow',remote:'settings',devices:'device',analytics:'chart',content:'database',operations:'workflow',audit:'terminal'};
+ const navBox=el('div',undefined,'app-section-navigation'),t=el('div',undefined,'tabs app-section-strip');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');
+ let selectedTab;
+ for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const label=entry[1],ico=glyphFor[key]||'layers';const b=action(label==='التحكم عن بُعد'?'التحكم':label,()=>navigate(a.id,key));b.prepend(icon(ico));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));if(key===appTab)selectedTab=b;t.append(b)}
+ navBox.append(t);main.append(navBox);
+ queueMicrotask(()=>{if(!t.isConnected||!selectedTab)return;const outer=t.getBoundingClientRect(),inner=selectedTab.getBoundingClientRect();if(inner.left<outer.left)t.scrollBy({left:inner.left-outer.left-8,behavior:'instant'});else if(inner.right>outer.right)t.scrollBy({left:inner.right-outer.right+8,behavior:'instant'});});
  if(appTab==='notifications'){main.append(notificationWorkspace(a));return}
  const nodes=integrationSection(a,appTab);
  if(appTab==='summary'){main.append(...nodes.filter(Boolean).slice(0,1),fold('إعدادات الربط والخدمات',...nodes.filter(Boolean).slice(1)))}

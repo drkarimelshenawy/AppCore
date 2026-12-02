@@ -37,6 +37,13 @@ try{
   await page.keyboard.press('Escape');assert.equal(await page.locator('#connection-menu').evaluate(n=>n.open),false);
   await page.locator('#theme').click();assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('light')),true);
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
+  await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
+  const strip=page.locator('.app-section-strip');
+  assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
+  assert.equal(await strip.getByRole('tab').count(),9);
+  assert.equal(await strip.evaluate(e=>getComputedStyle(e).flexWrap),'nowrap');
+  if(width<=390)assert.ok(await strip.evaluate(e=>e.scrollWidth>e.clientWidth),'strip must scroll at '+width);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'page overflow after app navigation '+width);
   assert.deepEqual(errors,[],'browser errors '+width);await page.close();console.log('PASS MINIMAL V3 '+width+'px');
  }
 }finally{await browser.close();server.close()}
