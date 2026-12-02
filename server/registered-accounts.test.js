@@ -1,0 +1,67 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {accountRegistrationPlan,platformForApproval,registeredAccountRequest,verifyAccountApp} from './registered-accounts.js';
+const identity={uid:'user',email:'qa@example.test',displayName:'QA',authTime:1000};const field=(stringValue)=>({stringValue});
+test('first registration and re-registration require recent consent; firstSeen only on create',()=>{const args={identity,platform:'android',versionCode:2,now:1100};assert.throws(()=>accountRegistrationPlan({...args,consent:false}),/fresh_consent_required/);assert.throws(()=>accountRegistrationPlan({...args,consent:true,marker:{fields:{deletedAt:{timestampValue:new Date(1000001).toISOString()}}}}),/fresh_consent_required/);assert.equal(accountRegistrationPlan({...args,consent:true}).updateTransforms[0].fieldPath,'firstSeen');const existing={fields:{lastSeen:{timestampValue:new Date(900000).toISOString()}}};assert.deepEqual(accountRegistrationPlan({...args,existing,consent:false}).updateTransforms.map(t=>t.fieldPath),['lastSeen']);assert.throws(()=>accountRegistrationPlan({...args,consent:true,now:1400}),/fresh_consent_required/)});
+test('attested app must map to approved project and platform',()=>{const id='1:316863421809:android:aa';const a={fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(id)}};assert.equal(platformForApproval(a,id,'hatchtracker'),'android');assert.throws(()=>platformForApproval(a,'1:316863421809:android:bb','hatchtracker'),/wrong_application/);assert.throws(()=>platformForApproval(a,id,'sona3'),/integration_not_approved/)});
+test('disabled endpoint and unsupported origins fail closed before network',async()=>{const url='https://example.test/api/v1/apps/hatchtracker/registered-account';const fetchImpl=()=>{throw Error('must not call network')};assert.equal((await registeredAccountRequest(new Request(url,{method:'POST'}),{},'hatchtracker',{fetchImpl})).status,503);assert.equal((await registeredAccountRequest(new Request(url,{method:'POST',headers:{Origin:'https://evil.test'}}),{},'hatchtracker',{fetchImpl})).status,403);await assert.rejects(verifyAccountApp('not-a-token',fetchImpl),/invalid_app_check/)});
+
+test('valid RSA App Check token, tampering, wrong project and expiry',async()=>{
+ const now=2000,appId='1:316863421809:android:aa';
+ const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+ const key=await crypto.subtle.exportKey('jwk',pair.publicKey);key.kid='qa-key';
+ const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const claims={iss:'https://firebaseappcheck.googleapis.com/316863421809',aud:['projects/316863421809'],sub:appId,iat:1900,exp:2500};
+ const sign=async(c,h={alg:'RS256',typ:'JWT',kid:'qa-key'})=>{const input=b64(h)+'.'+b64(c);const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(input));return input+'.'+Buffer.from(signature).toString('base64url')};
+ const fetchImpl=async(url)=>{assert.equal(url,'https://firebaseappcheck.googleapis.com/v1/jwks');return Response.json({keys:[key]})};
+ const good=await sign(claims);assert.equal(await verifyAccountApp(good,fetchImpl,now),appId);
+ const [h,p,sig]=good.split('.');await assert.rejects(verifyAccountApp(h+'.'+b64({...claims,sub:'1:316863421809:android:bb'})+'.'+sig,fetchImpl,now),/invalid_app_check/);
+ await assert.rejects(verifyAccountApp(await sign({...claims,aud:['projects/123']}),fetchImpl,now),/invalid_app_check/);
+ await assert.rejects(verifyAccountApp(await sign({...claims,exp:now}),fetchImpl,now),/invalid_app_check/);
+ await assert.rejects(verifyAccountApp(await sign(claims,{alg:'none',typ:'JWT',kid:'qa-key'}),fetchImpl,now),/invalid_app_check/);
+});
+test('invalid login times never register; stale sessions cannot update metadata without explicit consent',()=>{
+ const args={identity,platform:'android',versionCode:2,now:1100,consent:true};assert.throws(()=>accountRegistrationPlan({...args,identity:{...identity,authTime:1101}}),/invalid_identity/);
+ assert.throws(()=>accountRegistrationPlan({...args,identity:{...identity,authTime:NaN}}),/invalid_identity/);
+ const existing={fields:{lastSeen:{timestampValue:new Date(1050000).toISOString()}}};assert.equal(accountRegistrationPlan({...args,existing,consent:false}),null);assert.equal(accountRegistrationPlan({...args,existing,consent:true}),null);
+});
+
+test('gateway request validates identity, app mapping, settings and atomic fresh registration',async()=>{
+ const time=2000,pid='appcore-2026',number='316863421809',appId='1:'+number+':android:65ce4eb0f7ea7bd34f2ad0',user='synthetic-user',gateway='synthetic-gateway';
+ const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const token=c=>b64({alg:'RS256',typ:'JWT'})+'.'+b64(c)+'.AA';
+ const userToken=token({iss:'https://securetoken.google.com/'+pid,aud:pid,iat:1900,exp:2500,auth_time:1900,sub:user,email:'synthetic@example.test',email_verified:true,firebase:{sign_in_provider:'google.com'}});
+ const gatewayToken=token({iss:'https://securetoken.google.com/'+pid,aud:pid,iat:1900,exp:2500,sub:gateway,registeredAccountsGateway:true,firebase:{sign_in_provider:'custom'}});
+ const keyPair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+ const key=await crypto.subtle.exportKey('jwk',keyPair.publicKey);key.kid='qa-e2e';
+ const input=b64({alg:'RS256',typ:'JWT',kid:key.kid})+'.'+b64({iss:'https://firebaseappcheck.googleapis.com/'+number,aud:['projects/'+number],sub:appId,iat:1900,exp:2500});
+ const appToken=input+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',keyPair.privateKey,new TextEncoder().encode(input))).toString('base64url');
+ let enabled=true,verified=true,marker=true,commits=[],rollback=0;
+ const json=x=>Response.json(x),missing=()=>new Response(null,{status:404});
+ const fetchImpl=async(url,init={})=>{
+  assert.equal(init.redirect,'error');
+  const u=new URL(url);
+  if(u.hostname==='firebaseappcheck.googleapis.com')return json({keys:[key]});
+  if(u.hostname==='identitytoolkit.googleapis.com'){assert.equal(JSON.parse(init.body).idToken,userToken);return verified?json({users:[{localId:user,email:'synthetic@example.test',emailVerified:true,displayName:'Synthetic QA',validSince:'1800',providerUserInfo:[{providerId:'google.com'}]}]}):new Response(null,{status:400});}
+  if(u.hostname==='securetoken.googleapis.com')return json({id_token:gatewayToken});
+  assert.equal(u.hostname,'firestore.googleapis.com');assert.equal(init.headers.Authorization,'Bearer '+gatewayToken);
+  if(u.pathname.endsWith(':beginTransaction'))return json({transaction:'synthetic-tx'});
+  if(u.pathname.endsWith(':rollback')){rollback++;return json({});}
+  if(u.pathname.endsWith(':commit')){const body=JSON.parse(init.body);assert.equal(body.transaction,'synthetic-tx');commits.push(body.writes);return json({writeResults:[]});}
+  assert.equal(u.searchParams.get('transaction'),'synthetic-tx');
+  if(u.pathname.endsWith('/registeredAccountApprovals/exmore'))return json({fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(appId)}});
+  if(u.pathname.endsWith('/registeredAccountSettings/exmore'))return json({fields:{enabled:{booleanValue:enabled}}});
+  if(u.pathname.endsWith('/registeredAccounts/exmore/items/'+user))return missing();
+  if(u.pathname.endsWith('/registeredAccountDeletionMarkers/exmore/items/'+user))return marker?json({updateTime:new Date(1800000).toISOString(),fields:{deletedAt:{timestampValue:new Date(1800000).toISOString()}}}):missing();
+  throw Error('Unexpected synthetic route');
+ };
+ const env={ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'qa-only',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'qa-only'};
+ const report=(consent,extra={})=>registeredAccountRequest(new Request('https://example.test/api/v1/apps/exmore/registered-account',{method:'POST',headers:{Authorization:'Bearer '+userToken,'X-Firebase-AppCheck':appToken,'Content-Type':'application/json'},body:JSON.stringify({versionCode:5,consent,...extra})}),env,'exmore',{fetchImpl,now:()=>time});
+ assert.equal((await report(false)).status,409);assert.equal(commits.length,0);
+ assert.equal((await report(true,{email:'forged@example.test'})).status,400);assert.equal(commits.length,0);
+ enabled=false;assert.equal((await report(true)).status,403);assert.equal(commits.length,0);enabled=true;
+ verified=false;assert.equal((await report(true)).status,401);assert.equal(commits.length,0);verified=true;
+ assert.equal((await report(true)).status,200);assert.equal(commits.length,1);assert.equal(commits[0].length,2);
+ assert.equal(commits[0][0].update.fields.email.stringValue,'synthetic@example.test');assert.equal(commits[0][0].update.fields.platform.stringValue,'android');
+ assert.equal(commits[0][0].update.fields.versionCode.integerValue,'5');assert.equal(commits[0][1].delete.endsWith('/registeredAccountDeletionMarkers/exmore/items/'+user),true);
+ assert.deepEqual(commits[0][0].updateTransforms.map(t=>t.fieldPath),['firstSeen','lastSeen']);assert.ok(rollback>=2);
+ marker=false;assert.equal((await report(true)).status,200);assert.equal(commits[1].length,1);
+});
