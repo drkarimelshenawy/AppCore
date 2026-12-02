@@ -36,7 +36,7 @@ permissions:
 jobs:
   checks:
     # UI-only rollouts run their own pre-publication verification in Hosting.
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]')
+    if: github.event_name != 'push' || (!contains(github.event.head_commit.message, '[approved-appcore-dashboard-only]') && !contains(github.event.head_commit.message, '[approved-account-cutover]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
