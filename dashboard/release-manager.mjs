@@ -228,6 +228,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     follower.stop();automaticPaused=false;report(t('جارٍ متابعة نتيجة الفحص…','Checking verification result…'));
     showVerification(await readFollow(app.value,candidate));
   }));
+  requestCheck.dataset.action='request-verification';
+  followCheck.dataset.action='follow-verification';
   assets.onchange=()=>run(async()=>{
     staged=null;resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();report('');display(null);
     if(assets.value==='')return;

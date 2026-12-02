@@ -77,21 +77,21 @@ test('reopening a verified candidate is read-only and preview is not publication
  const sha='c'.repeat(64),name='Sona3-prior.apk',url='https://github.com/drkarimelshenawy/Sona3/releases/download/vprior/'+name;
  globalThis.fetch=async()=>Response.json([{draft:false,prerelease:false,tag_name:'vprior',assets:[{state:'uploaded',name,browser_download_url:url,digest:'sha256:'+sha,size:42}]}]);
  const verified={projectId:'sona3',url,sha256:sha,size:42,versionCode:62101,versionName:'6.2.101',applicationId:'com.sona3.app',signerSha256:'d'.repeat(64)};
- const calls=[];const make=()=>releaseManager({el,card,action,select,apps:[{id:'sona3',name:'Sona3',platforms:['android']}],scopeApp:'sona3',production:true,api:async(op)=>{calls.push(op);return op==='publish'?{...verified,state:'published',mode:'optional',revision:1}:null},verification:async(op)=>{calls.push(op==='read'?'attestation-read':op);return {record:verified,status:'verified'}},updateNotify:async()=>{calls.push('notice');return {status:'requested'}}});
+ const calls=[];const make=async()=>{const root=releaseManager({el,card,action,select,apps:[{id:'sona3',name:'Sona3',platforms:['android']}],scopeApp:'sona3',production:true,api:async(op,input)=>{calls.push(op);if(op==='publish')assert.equal(input.channel,'production');return op==='publish'?{...verified,state:'published',mode:'optional',revision:1,stopped:false}:null},verification:async(op)=>{calls.push(op==='read'?'attestation-read':op);return {record:verified,status:'verified'}},updateNotify:async()=>{calls.push('notice');return {status:'requested'}}});await flush();const channel=find(root,n=>n.label==='نوع الإصدار');channel.value='production';channel.onchange();await flush();return root};
  try{
-  let root=make();await flush();await button(root,'جلب إصدارات GitHub').onclick();
+  let root=await make();await button(root,'جلب إصدارات GitHub').onclick();
   let list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
   const states=()=>find(root,n=>n.children.length===5&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state);
   assert.deepEqual(states(),['done','prior','prior','done','pending']);assert.equal(walk(root).filter(n=>n.textContent==='فحص سابق مكتمل').length,2);
-  const requestButton=button(root,'إعادة طلب الفحص');assert.ok(requestButton,'verified candidate retains a hidden retry control');assert.equal(requestButton.hidden,true);assert.equal(button(root,'متابعة الفحص').hidden,true);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
-  root=make();await flush();await button(root,'جلب إصدارات GitHub').onclick();
+  const requestButton=find(root,n=>n.dataset.action==='request-verification');assert.ok(requestButton,'verified candidate retains a hidden retry control');assert.equal(requestButton.hidden,true);assert.equal(find(root,n=>n.dataset.action==='follow-verification').hidden,true);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
+  root=await make();await button(root,'جلب إصدارات GitHub').onclick();
   list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
-  assert.deepEqual(calls,['read','attestation-read','read','attestation-read']);
+  assert.deepEqual(calls,['read','read','attestation-read','read','read','attestation-read']);
   assert.deepEqual(states(),['done','prior','prior','done','pending']);
-  button(root,'معاينة التحديث').onclick();assert.equal(states()[4],'done');assert.ok(walk(root).some(n=>n.textContent==='تمت المعاينة — بانتظار الاعتماد'));assert.equal(calls.length,4);
+  button(root,'معاينة التحديث').onclick();assert.equal(states()[4],'done');assert.ok(walk(root).some(n=>n.textContent==='تمت المعاينة — بانتظار الاعتماد'));assert.equal(calls.length,6);
   const notes=find(root,n=>n.tag==='textarea'&&n.placeholder);notes.value='new notes';notes.events.input();assert.equal(states()[4],'pending');assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
   button(root,'معاينة التحديث').onclick();await button(root,'اعتماد ونشر الإصدار').onclick();
-  assert.deepEqual(calls,['read','attestation-read','read','attestation-read','publish','notice']);assert.equal(states()[4],'published');
+  assert.deepEqual(calls,['read','read','attestation-read','read','read','attestation-read','publish','notice']);assert.equal(states()[4],'published');
   assert.equal(button(root,'إيقاف التوزيع').hidden,false);assert.equal(button(root,'إعادة إرسال إشعار التحديث').hidden,false);
  }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
 });
