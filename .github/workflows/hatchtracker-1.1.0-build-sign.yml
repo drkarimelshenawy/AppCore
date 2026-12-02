@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: 05f8aee7d1ff53527a81a63926cbd51734bd9a83
+          ref: de5994ce5fe6f5a024393dddf1f2280137e9a9a3
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          test "$(git rev-parse HEAD)" = 05f8aee7d1ff53527a81a63926cbd51734bd9a83
+          test "$(git rev-parse HEAD)" = de5994ce5fe6f5a024393dddf1f2280137e9a9a3
           for asset in ka_light ka_dark hatch_logo_light hatch_logo_dark hatch_icon_light hatch_icon_dark; do
             test -s "app/src/main/res/drawable-nodpi/$asset.png"
           done
