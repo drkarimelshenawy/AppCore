@@ -25,7 +25,7 @@ jobs:
         with: {fetch-depth: 0}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - name: Reuse exact passing integrated regression source
+      - name: Reuse exact passing integrated regression source and test refresh diagnostics
         run: |
           git diff --exit-code cdf4806d97737ad7adf1ce07506136f9af2fc969 HEAD -- . ':(exclude)scripts/registered-accounts-cutover.py' ':(exclude).github/workflows/registered-accounts-cutover.yml' ':(exclude)server/registered-accounts.js' ':(exclude)server/worker-poc.js' ':(exclude)server/registered-accounts.test.js'
           python3 -m py_compile scripts/registered-accounts-cutover.py

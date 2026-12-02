@@ -15,7 +15,7 @@ function live(c,now){return Number.isSafeInteger(c.exp)&&c.exp>now&&Number.isSaf
 async function jsonFetch(fetchImpl,url,options={}){return fetchImpl(url,{...options,redirect:'error',signal:AbortSignal.timeout(8000)})}
 let jwksCache;
 async function getJwks(fetchImpl,now,force=false){if(!force&&jwksCache?.until>now&&jwksCache.fetchImpl===fetchImpl)return jwksCache.keys;const r=await jsonFetch(fetchImpl,'https://firebaseappcheck.googleapis.com/v1/jwks');if(!r.ok)reject(503,'attestation_unavailable');const j=await r.json();if(!Array.isArray(j.keys)||j.keys.length>30)reject(503,'attestation_unavailable');jwksCache={keys:j.keys,until:now+1800,fetchImpl};return j.keys}
-export async function verifyAccountApp(token,fetchImpl=globalThis.fetch,now=nowSeconds()){
+export async function verifyAccountApp(token,fetchImpl=(...args)=>globalThis.fetch(...args),now=nowSeconds()){
  let j;try{j=jwt(token)}catch{reject(401,'invalid_app_check')}
  const {header:h,claims:c}=j;
  if(h.alg!=='RS256'||h.typ!=='JWT'||typeof h.kid!=='string'||!live(c,now)||c.iss!=='https://firebaseappcheck.googleapis.com/'+projectNumber||!Array.isArray(c.aud)||!c.aud.includes('projects/'+projectNumber)||!appIdPattern.test(c.sub??''))reject(401,'invalid_app_check');
@@ -23,7 +23,7 @@ export async function verifyAccountApp(token,fetchImpl=globalThis.fetch,now=nowS
  try{const imported=await crypto.subtle.importKey('jwk',key,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',imported,j.signature,j.input))reject(401,'invalid_app_check')}catch{reject(401,'invalid_app_check')}
  return c.sub;
 }
-export async function verifyAccountUser(token,apiKey,fetchImpl=globalThis.fetch,now=nowSeconds()){
+export async function verifyAccountUser(token,apiKey,fetchImpl=(...args)=>globalThis.fetch(...args),now=nowSeconds()){
  let j;try{j=jwt(token)}catch{reject(401,'invalid_identity')}
  const c=j.claims;
  if(j.header.alg!=='RS256'||c.iss!=='https://securetoken.google.com/'+projectId||c.aud!==projectId||!live(c,now)||!uidPattern.test(c.sub??'')||!Number.isSafeInteger(c.auth_time)||c.auth_time>now||c.firebase?.sign_in_provider!=='google.com'||c.email_verified!==true||typeof c.email!=='string')reject(401,'invalid_identity');
@@ -38,11 +38,20 @@ export async function verifyAccountUser(token,apiKey,fetchImpl=globalThis.fetch,
  return {uid:u.localId,email:u.email,displayName:name,authTime:c.auth_time};
 }
 let credentialCache;
-async function gatewayToken(env,fetchImpl,now){
+async function gatewayToken(env,fetchImpl,now,diagnostic=false){
+ const unavailable=code=>reject(503,diagnostic?code:'gateway_unavailable');
  if(credentialCache?.secret===env.ACCOUNTS_GATEWAY_REFRESH_TOKEN&&credentialCache.fetchImpl===fetchImpl&&credentialCache.until>now+60)return credentialCache.token;
- const r=await jsonFetch(fetchImpl,'https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(env.ACCOUNTS_FIREBASE_API_KEY),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:env.ACCOUNTS_GATEWAY_REFRESH_TOKEN})});
- if(!r.ok)reject(503,'gateway_unavailable');const d=await r.json();let c;try{c=jwt(d.id_token).claims}catch{reject(503,'gateway_unavailable')}
- if(c.aud!==projectId||c.iss!=='https://securetoken.google.com/'+projectId||c.firebase?.sign_in_provider!=='custom'||c.registeredAccountsGateway!==true||!uidPattern.test(c.sub??'')||!live(c,now))reject(503,'gateway_unavailable');
+ let r;try{r=await jsonFetch(fetchImpl,'https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(env.ACCOUNTS_FIREBASE_API_KEY),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:env.ACCOUNTS_GATEWAY_REFRESH_TOKEN}).toString()});}catch{unavailable('gateway_refresh_transport_error')}
+ if(!r.ok){
+  let message='';try{message=(await r.json()).error?.message??''}catch{}
+  const known={'TOKEN_EXPIRED':'gateway_refresh_expired','USER_DISABLED':'gateway_user_disabled','USER_NOT_FOUND':'gateway_user_missing','INVALID_REFRESH_TOKEN':'gateway_refresh_invalid','INVALID_GRANT':'gateway_refresh_invalid','PROJECT_NUMBER_MISMATCH':'gateway_project_mismatch','API_KEY_INVALID':'gateway_api_key_invalid','INVALID_API_KEY':'gateway_api_key_invalid','API_KEY_SERVICE_BLOCKED':'gateway_api_key_restricted','MISSING_REFRESH_TOKEN':'gateway_refresh_missing'};
+  unavailable(known[message]??(r.status===403?'gateway_refresh_forbidden':r.status===400?'gateway_refresh_bad_request':'gateway_refresh_upstream_error'));
+ }
+ let d,c;try{d=await r.json();c=jwt(d.id_token).claims}catch{unavailable('gateway_refresh_response_invalid')}
+ if(c.aud!==projectId||c.iss!=='https://securetoken.google.com/'+projectId)unavailable('gateway_token_project_mismatch');
+ if(c.firebase?.sign_in_provider!=='custom')unavailable('gateway_token_provider_mismatch');
+ if(c.registeredAccountsGateway!==true)unavailable('gateway_token_claim_missing');
+ if(!uidPattern.test(c.sub??'')||!live(c,now))unavailable('gateway_token_identity_or_time_invalid');
  credentialCache={secret:env.ACCOUNTS_GATEWAY_REFRESH_TOKEN,fetchImpl,until:c.exp,token:d.id_token};return d.id_token;
 }
 function store(token,fetchImpl){
@@ -70,7 +79,7 @@ export function platformForApproval(approval,appId,project){
  if(field(approval,'androidAppId')?.stringValue===appId&&appId.includes(':android:'))return 'android';
  if(project==='altabloh'&&field(approval,'webAppId')?.stringValue===appId&&appId.includes(':web:'))return 'web';reject(403,'wrong_application');
 }
-export async function registeredAccountRequest(request,env,project,{fetchImpl=globalThis.fetch,now=nowSeconds}={}){
+export async function registeredAccountRequest(request,env,project,{fetchImpl=(...args)=>globalThis.fetch(...args),now=nowSeconds}={}){
  const origin=request.headers.get('Origin'),webOrigin=origin==='https://al-tabloh.web.app'||origin==='https://al-tabloh.firebaseapp.com';
  const headers={'Cache-Control':'no-store','Vary':'Origin',...(webOrigin&&project==='altabloh'?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Firebase-AppCheck'}:{})};
  const respond=(status,code)=>Response.json({status:code},{status,headers});
@@ -100,13 +109,13 @@ export async function registeredAccountRequest(request,env,project,{fetchImpl=gl
 }
 
 /** Read-only proof through the existing trusted GitHub WIF gate. Never returns a credential or user data. */
-export async function accountGatewayProof(request,env,{acquire,fetchImpl=globalThis.fetch,now=nowSeconds}={}){
+export async function accountGatewayProof(request,env,{acquire,fetchImpl=(...args)=>globalThis.fetch(...args),now=nowSeconds}={}){
  const auth=request.headers.get('Authorization')||'';
  if(request.method!=='POST'||request.headers.has('Origin')||!/^Bearer [-\w]+\.[-\w]+\.[-\w]+$/.test(auth)||auth.length>16400)return new Response(null,{status:401});
  try{await acquire(auth.slice(7));}catch{return new Response(null,{status:403});}
  try{
   if(env.ACCOUNTS_GATEWAY_ENABLED!=='true'||!env.ACCOUNTS_FIREBASE_API_KEY||!env.ACCOUNTS_GATEWAY_REFRESH_TOKEN)reject(503,'integration_disabled');
-  const token=await gatewayToken(env,fetchImpl,now());
+  const token=await gatewayToken(env,fetchImpl,now(),true);
   if(jwt(token).claims.sub!=='appcore-accounts-gateway-47f0d1bd3a')reject(503,'gateway_identity_mismatch');
   const status=await jsonFetch(fetchImpl,'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(env.ACCOUNTS_FIREBASE_API_KEY),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})});
   if(!status.ok)reject(503,'gateway_identity_not_confirmed');

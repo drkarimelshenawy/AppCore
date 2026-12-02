@@ -80,3 +80,9 @@ test('gateway credential proof is WIF-gated, confirms actual identity and never 
  const r=await accountGatewayProof(req(),env,{fetchImpl,now:()=>now,acquire:async()=>{}});
  assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:'gateway_verified',writeTested:false});assert.equal(calls,2);
 });
+
+test('authenticated proof classifies failed refresh without disclosing credentials',async()=>{
+ const req=new Request('https://example.test/internal/registered-accounts-proof',{method:'POST',headers:{Authorization:'Bearer a.b.c'}});
+ const r=await accountGatewayProof(req,{ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'private-qa',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'private-qa-refresh'},{acquire:async()=>{},fetchImpl:async()=>Response.json({error:{message:'INVALID_REFRESH_TOKEN'}},{status:400})});
+ assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'gateway_refresh_invalid'});
+});
