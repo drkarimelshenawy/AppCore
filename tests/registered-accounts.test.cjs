@@ -31,3 +31,25 @@ test('gateway-only writes, separate approval, immutable firstSeen, atomic deleti
  const remove=writeBatch(o);remove.set(marker(o),{deletedAt:serverTimestamp()});remove.delete(ref(o));await assertSucceeds(remove.commit());
  await assertSucceeds(setDoc(setting(o),{enabled:false,updatedAt:serverTimestamp()}));await assertFails(setDoc(ref(g),data()));
 });
+
+// Migration fixture represents an existing owner record, not a real Firebase user.
+test('legacy HatchTracker record survives gateway-only cutover',async()=>{
+ const id='precutover-fixture',gatewayUid='migration-gateway';
+ const o=env.authenticatedContext(owner).firestore();
+ const direct=env.authenticatedContext(id,{...identity}).firestore();
+ const g=env.authenticatedContext(gatewayUid,gateway).firestore();
+ const oldDate=new Date('2026-01-02T00:00:00.000Z');
+ await env.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  await setDoc(ref(db,id),{email:'qa@example.test',displayName:'QA Engineer',platform:'android',versionCode:1,firstSeen:oldDate,lastSeen:oldDate});
+  await setDoc(setting(db),{enabled:true,updatedAt:serverTimestamp()});
+  await setDoc(approval(db),{approved:true,mode:'attested-gateway',gatewayUid,androidAppId:'1:316863421809:android:aa'});
+ });
+ const previous=(await assertSucceeds(getDoc(ref(o,id)))).data();
+ await assertFails(updateDoc(ref(direct,id),{versionCode:3,lastSeen:serverTimestamp()}));
+ const unchanged=(await assertSucceeds(getDoc(ref(o,id)))).data();
+ if(unchanged.email!==previous.email||unchanged.versionCode!==1||!unchanged.firstSeen.isEqual(previous.firstSeen))throw Error('Legacy record changed or became inaccessible');
+ await assertSucceeds(updateDoc(ref(g,id),{versionCode:3,lastSeen:serverTimestamp()}));
+ const migrated=(await assertSucceeds(getDoc(ref(o,id)))).data();
+ if(migrated.email!==previous.email||migrated.versionCode!==3||!migrated.firstSeen.isEqual(previous.firstSeen))throw Error('Gateway update did not preserve account identity and firstSeen');
+});
