@@ -1,0 +1,77 @@
+name: HatchTracker storage focused check (no release)
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/hatchtracker-storage-focused-check.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: hatchtracker-storage-focused-check
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: google-github-actions/auth@v3
+        id: google
+        continue-on-error: true
+        with:
+          project_id: appcore-2026
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform.read-only
+      - name: Read-only verification of both Drive API consumer projects
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          for project in 316863421809 85827306772; do
+            if [[ -z "${GOOGLE_ACCESS_TOKEN:-}" ]]; then
+              echo "Drive API project $project: NOT VERIFIED (credential unavailable)" | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            f="$RUNNER_TEMP/drive-$project.json"
+            code=$(curl -sS --max-time 20 -o "$f" -w '%{http_code}' -H "Authorization: Bearer $GOOGLE_ACCESS_TOKEN" "https://serviceusage.googleapis.com/v1/projects/$project/services/drive.googleapis.com" || true)
+            if [[ "$code" == 200 ]]; then
+              state=$(jq -r '.state // "UNKNOWN"' "$f")
+              echo "Drive API project $project: $state" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Drive API project $project: NOT VERIFIED (HTTP $code)" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            rm -f "$f"
+          done
+          echo "OAuth consent audience/client and real user Drive authorization remain physical-device acceptance gates. No Cloud settings changed." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        with:
+          repository: drkarimelshenawy/HatchTracker
+          ref: 44eddad4b5f695301383ce531c8266b0f85703b7
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Compile and test storage plus update prompt without packaging an APK
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 44eddad4b5f695301383ce531c8266b0f85703b7
+          gradle --no-daemon :app:testDebugUnitTest --tests 'com.hatchtracker.app.StorageReliabilityTest' --tests 'com.hatchtracker.app.UpdatePromptGateTest' --tests 'com.hatchtracker.app.PortableBackupCryptoTest' --tests 'com.hatchtracker.app.ChildCreationJournalTest' --tests 'com.hatchtracker.app.PortableSettingsTest' --tests 'com.hatchtracker.app.RemoteHandoffTest' --tests 'com.hatchtracker.app.WorkbookRecoveryTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HatchTracker-storage-focused-test-results
+          path: app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
