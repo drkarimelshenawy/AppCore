@@ -6,7 +6,7 @@ import {isCentralAsset} from './apk-trust.mjs';
 import {approvedApks} from './verified-apks.mjs';
 import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} from './release-sources.mjs';
 
-export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=false,api,production,onNotify,updateNotify,english = false,verification,stageApk,listRequests,observedHistory=new Map()}) {
+export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=false,api,production,onNotify,updateNotify,readNotice,enableNotice,english = false,verification,stageApk,listRequests,observedHistory=new Map()}) {
   const t = (ar,en) => english ? en : ar;
   const panel = card(t('إدارة التحديثات','Update manager'),t('أربع خطوات لنشر تحديث جديد.','Four steps to publish an update.'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
@@ -49,6 +49,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   function confirmRelease(prompt,record){return confirm([app.selectedOptions[0]?.textContent,platform.selectedOptions[0]?.textContent,channel.selectedOptions[0]?.textContent,record?record.versionName+' ('+record.versionCode+')':''].filter(Boolean).join(' · ')+'\n\n'+prompt);}
   technical.append(el('summary',t('تفاصيل فنية (اختياري)','Technical details (optional)')),technicalText);technical.hidden=true;
+  let noticeEvidence=null,noticeKey='',noticeJobId='';
+  const noticeScope=()=>[app.value,platform.value,channel.value,published?.versionCode].join(':');
   const noticeStatus=el('p',undefined,'published-notice-status');noticeStatus.setAttribute('role','status');noticeStatus.hidden=true;
   const notify=action(t('إعادة إرسال إشعار التحديث','Resend update notice'),()=>run(async()=>{
     if(!published||published.stopped||!canNotify()||!confirmRelease(t('إعادة إرسال إشعار الإصدار '+published.versionName+' للأجهزة الداعمة التي لم تعرضه؟','Resend notice for '+published.versionName+' to supported devices that have not shown it?'),published))return;
@@ -56,15 +58,45 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     noticeStatus.textContent=await sendUpdateNotice(published,true);
   }));
   notify.classList.add('published-release-resend');
+  const refreshNoticeButton=action(t('تحديث حالة الإشعار','Refresh notice status'),()=>run(refreshNotice));
+  const enableNoticeButton=action(t('تفعيل إشعارات التحديث','Enable update notices'),()=>run(async()=>{
+    if(!enableNotice||!published||!canNotify()||!confirmRelease(t('تفعيل وحدتي التحديثات والإشعارات لهذا التطبيق فقط؟ لن يُرسل إشعار تلقائيًا من هذا الإجراء.','Enable only the required release and notification modules? This does not send a notice.'),published))return;
+    await enableNotice(canonicalProjectId(app.value));await refreshNotice();
+  }));
+  refreshNoticeButton.hidden=enableNoticeButton.hidden=true;
+  function noticeMessage(value){
+    if(value?.missing?.length)return t('إشعارات التحديث غير مفعلة في إعدادات التطبيق. فعّلها ثم أعد إرسال الإشعار دون إعادة النشر.','Update notices are disabled in app settings. Enable them, then resend without republishing.');
+    const messages={
+      'not-requested':t('لم يُسجل طلب إشعار لهذا الإصدار.','No notice request recorded for this release.'),
+      queued:t('طلب الإشعار محفوظ — بانتظار التشغيل.','Notice queued — waiting for dispatch.'),
+      requested:t('تم طلب إرسال الإشعار؛ لم يتأكد قبول FCM بعد.','Dispatch requested; FCM acceptance not confirmed.'),
+      sending:t('إرسال الإشعار قيد التنفيذ.','Notice sending.'),
+      accepted_by_fcm:t('قبله FCM — وصوله للأجهزة غير مؤكد.','Accepted by FCM — device delivery unconfirmed.'),
+      unknown_or_failed:t('تعذر تأكيد إرسال الإشعار.','Notice failed or unconfirmed.'),
+      unconfirmed:t('لم يتأكد تشغيل الإشعار.','Dispatch unconfirmed.'),
+      cancelled:t('أُلغي طلب الإشعار.','Notice cancelled.'),
+      no_eligible_recipients:t('لا توجد أجهزة مؤهلة للإشعار.','No eligible recipients.'),
+      disabled:t('إشعارات التحديث غير مفعلة في إعدادات التطبيق.','Update notifications are disabled in app settings.'),
+      unavailable:t('تعذر قراءة حالة الإشعار؛ لا يعني ذلك أنه أُرسل.','Notice status unavailable; sending is not confirmed.')
+    };return messages[value?.status]||t('حالة الإشعار غير مؤكدة.','Notice status unconfirmed.');
+  }
+  async function refreshNotice(){
+    if(!readNotice||!canNotify()||!published)return;
+    const key=noticeScope(),id=noticeKey===key?noticeJobId:'';
+    try{const result=await readNotice(canonicalProjectId(app.value),published.versionCode,id);if(key!==noticeScope())return;noticeEvidence=result;noticeKey=key;noticeJobId=result.id||'';}
+    catch{if(key!==noticeScope())return;noticeEvidence={status:'unavailable'};noticeKey=key;}
+    noticeStatus.hidden=false;noticeStatus.textContent=noticeMessage(noticeEvidence);stages();
+  }
   function canNotify(){return !!updateNotify&&production&&platform.value==='android'&&channel.value==='production'}
   async function sendUpdateNotice(record,resend=false){
     try{
       const result=await updateNotify(canonicalProjectId(app.value),record.versionCode,resend);
-      if(result.status==='requested')return t('تم طلب إرسال إشعار التحديث؛ تابع سجل الإرسال.','Update notice requested; check send history.');
-      if(result.status==='sending')return t('طلب الإشعار السابق قيد الإرسال؛ لم يُنشأ طلب آخر.','Previous notice is sending; no new request was created.');
-      if(result.existing&&result.status!=='unconfirmed')return t('يوجد طلب إشعار سابق لهذا الإصدار؛ راجع سجل الإرسال.','An update notice already exists. Check send history.');
-      return t('تم حفظ طلب الإشعار؛ لم يتأكد التشغيل. راجع سجل الإرسال أو استخدم إعادة الإرسال.','Notice queued; dispatch unconfirmed. Check history or use resend.');
-    }catch(e){return t('التحديث منشور، لكن تعذر تجهيز الإشعار: ','Update published, but notification failed: ')+e.message;}
+      noticeEvidence=result;noticeKey=noticeScope();noticeJobId=result.id||'';
+      return noticeMessage(result);
+    }catch(e){
+      noticeKey=noticeScope();noticeJobId='';noticeEvidence={status:e.message==='Update notifications disabled'?'disabled':'unavailable'};
+      return noticeMessage(noticeEvidence);
+    }
   }
   notify.hidden=true;
   const emergency=el('div',undefined,'published-release-actions'),stopNow=action(t('إيقاف التوزيع','Stop distribution'),()=>emergencyAction('stop')),resumeNow=action(t('استئناف التوزيع','Resume distribution'),()=>emergencyAction('resume')),removeEnforcement=action(t('إلغاء الإلزام','Remove required update'),()=>emergencyAction('remove-enforcement'));
@@ -92,15 +124,26 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const option = (s,value,label) => {const node=el('option',label);node.value=value;s.append(node)};
   const stageStrip=el('div',undefined,'release-stage-strip verification-timeline');stageStrip.setAttribute('aria-live','polite');
   const latest=el('p',undefined,'release-latest');latest.hidden=true;
+  assets.dir='ltr';assets.classList.add('release-apk-select');
+  const selectedAssetName=el('p',undefined,'selected-apk-name');selectedAssetName.dir='ltr';selectedAssetName.hidden=true;
   function stages(){
     stageStrip.replaceChildren();const web=platform.value==='web',verified=!!selected;
     const alreadyPublished=verified&&published?.state==='published'&&published.versionCode===selected.versionCode&&published.url===selected.url&&published.sha256===selected.sha256;
     const states=web?[verified?'done':'pending',reviewed?'done':'pending']:verificationStages(verificationState,!!activeCandidate()||!!file.files[0],verified,reviewed,verificationEvidence);
-    if(alreadyPublished)states[states.length-1]='published';
-    const labels=web?[t('التحقق من إصدار Web','Verify Web version'),t('المعاينة والاعتماد','Review and approve')]:[t('اختيار الملف','Choose file'),t('تسجيل طلب الفحص','Verification request saved'),t('بدء تشغيل المحرك','Verification runner started'),t('فحص الملف والتوقيع','Verify APK and signature'),t('المعاينة والاعتماد','Review and approve')];
+    const previewed=states.pop()==='done'||alreadyPublished;
+    states.push(previewed?'done':'pending',alreadyPublished?'published':previewed?'active':'pending');
+    const labels=web?[t('التحقق من إصدار Web','Verify Web version'),t('معاينة التحديث','Preview update'),t('الاعتماد والنشر','Approve and publish')]:[t('اختيار الملف','Choose file'),t('تسجيل طلب الفحص','Verification request saved'),t('بدء تشغيل المحرك','Verification runner started'),t('فحص الملف والتوقيع','Verify APK and signature'),t('معاينة التحديث','Preview update'),t('الاعتماد والنشر','Approve and publish')];
+    const notice=alreadyPublished&&noticeKey===noticeScope()?noticeEvidence:null;
+    if(canNotify()){
+      labels.push(t('إشعار التحديث','Update notification'));
+      states.push(!alreadyPublished?'pending':notice?.missing?.length||['disabled','unknown_or_failed','cancelled','no_eligible_recipients'].includes(notice?.status)?'failed':notice?.status==='accepted_by_fcm'?'done':['queued','requested','sending'].includes(notice?.status)?'active':notice?.status==='not-requested'?'pending':'unknown');
+    }
+    refreshNoticeButton.hidden=!readNotice||!canNotify()||!published;
+    enableNoticeButton.hidden=!enableNotice||!canNotify()||!published||!(noticeEvidence?.missing?.length||noticeEvidence?.status==='disabled');
+    refreshNoticeButton.disabled=enableNoticeButton.disabled=busy||loading;
     for(const [i,label] of labels.entries()){const state=states[i],row=el('span',undefined,'verification-stage');row.dataset.state=state;
       const mark=el('b',({done:'✓',prior:'✓',published:'✓',failed:'!',active:'◷',unknown:'?',pending:'○'})[state],'verification-stage-mark');mark.setAttribute('aria-hidden','true');
-      const content=el('span',undefined,'verification-stage-label');const statusLabel=state==='done'&&i===labels.length-1?t('تمت المعاينة — بانتظار الاعتماد','Previewed — awaiting approval'):({done:t('تم','Done'),prior:t('فحص سابق مكتمل','Previously verified'),published:t('تم الاعتماد والنشر','Approved and published'),failed:t('لم ينجح','Failed'),active:t('قيد التنفيذ / الانتظار','Running / waiting'),unknown:t('غير مؤكد','Unconfirmed'),pending:t('لم يبدأ','Not started')})[state];
+      const content=el('span',undefined,'verification-stage-label');const statusLabel=canNotify()&&i===labels.length-1&&alreadyPublished?noticeMessage(notice):state==='active'&&i===(web?2:5)?t('بانتظار الاعتماد','Awaiting approval'):({done:t('تم','Done'),prior:t('فحص سابق مكتمل','Previously verified'),published:t('تم الاعتماد والنشر','Approved and published'),failed:t('لم ينجح','Failed'),active:t('قيد التنفيذ / الانتظار','Running / waiting'),unknown:t('غير مؤكد','Unconfirmed'),pending:t('لم يبدأ','Not started')})[state];
       if(state==='prior')row.title=t('شهادة الفحص معتمدة؛ تفاصيل التشغيل التاريخية غير متاحة.','Trusted attestation exists; historical execution details are unavailable.');
       content.append(el('strong',label),el('small',statusLabel));row.append(mark,content);stageStrip.append(row)}
   }
@@ -112,6 +155,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     if(selected!==value)invalidate();
     selected=value;
     updateAssetLabels();
+    const chosen=activeCandidate()?.name||(value?.url?value.url.split('/').at(-1):'');
+    selectedAssetName.textContent=chosen;selectedAssetName.hidden=!chosen;
     metadata.textContent=value ? value.versionName+' ('+value.versionCode+')'+(value.size ? ' · '+(value.size/1048576).toFixed(2)+' MB · '+t('تم التحقق من الملف والتوقيع','APK and signature verified') : ' · '+t('تم التحقق من الإصدار','Version verified')) : '';
     technical.hidden=!value;technical.open=false;
     technicalText.textContent=value?(value.applicationId||'')+' · '+(value.sha256||'')+' · '+(value.signerSha256||'')+' · '+value.url:'';
@@ -124,7 +169,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode==='required'?t('إجباري للخدمات المتصلة','Required for online services'):record.mode==='optional'?t('اختياري','Optional'):t('سياسة سابقة','Previous policy')) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
   async function load() {
     const request=++generation, scope=target();archiveReadGeneration++;archiveLoad.disabled=false;archiveRows.replaceChildren();
-    loading=true;invalidate();published=null;display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.textContent='';previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
+    loading=true;invalidate();published=null;noticeEvidence=null;noticeKey=noticeJobId='';display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.textContent='';previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
     mode.value='optional';minimum.value='0';available.value=deadline.value=notes.value='';stopped.checked=false;policyChanged(false);
     for(const node of Object.values(messages))node.value='';preview.hidden=true;
     if (!scope.app || !scope.platform){loading=false;updateButtons();return;}
@@ -145,6 +190,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
         if(!value&&saved.sha256&&verification){const result=await verification('read',scope.app,saved);value=result.record;}
         if(request===generation)display(value);
       }
+      if(request===generation&&published&&canNotify()&&readNotice)await refreshNotice();
     } catch {if(request===generation)report(t('تعذر قراءة نوع الإصدار. تحقق من الاتصال والصلاحيات.','Could not read this release type. Check authentication and access rules.'))}
     finally{if(request===generation){loading=false;display(selected);}}
   }
@@ -276,7 +322,10 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       const result=await api('publish',{...target(),policy,url:selected.url,versionCode:selected.versionCode,
         sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:published?.revision||0,notes:notes.value,confirm:true,legacy:false});
       published=result;observePublished(result);invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result);
-      report(t('تم نشر الإصدار.','Release published.')+(sendNotice?' '+await sendUpdateNotice(result):''));
+      stages();
+      if(sendNotice){noticeStatus.hidden=false;noticeStatus.textContent=await sendUpdateNotice(result);}
+      report(t('تم نشر الإصدار.','Release published.')+(sendNotice?' '+noticeStatus.textContent:''));
+      stages();
     });}finally{writing=false;}
   }
   for(const [key,label] of Object.entries({titleAr:'عنوان التحديث بالعربية / Arabic title',titleEn:'English title',messageAr:'رسالة التحديث بالعربية / Arabic message',messageEn:'English message',notesEn:'English release notes'}))messageFields.append(wrap(label,messages[key]));
@@ -350,9 +399,9 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   app.onchange=()=>{channel.replaceChildren();for(const [value,label] of distributionChoices({production,hatchtracker:isHatch(),english}))option(channel,value,label);if(isHatch())source.value='github';platform.replaceChildren();for(const p of apps.find(a=>a.id===app.value)?.platforms||[])option(platform,p,p==='web'?'Web':'Android');platformChanged()};
   platform.onchange=channel.onchange=platformChanged;
   const one=step(1,t('نوع الإصدار والمنصة','Release type and platform'));
-  const scope=el('div',undefined,'release-scope');if(!fixedApp)scope.append(wrap(t('التطبيق','Application'),app));scope.append(wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,current,emergency,noticeStatus,previous);
+  const scope=el('div',undefined,'release-scope');if(!fixedApp)scope.append(wrap(t('التطبيق','Application'),app));scope.append(wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope,current,emergency,noticeStatus,refreshNoticeButton,enableNoticeButton,previous);
   const two=step(2,t('اختيار مصدر الإصدار','Release source'),t('اختر المصدر؛ لن يُنشر تحديث قبل فحصه واعتماده.','Choose a source; verification and approval are required.'));
-  two.append(sourceRow,sourceHint,discover,latest,ghRow,apkRow,upload,requestCheck,stageStrip,status,verificationReceipt,autoFollowHint,followCheck,metadata,technical,history);
+  two.append(sourceRow,sourceHint,discover,latest,ghRow,selectedAssetName,apkRow,upload,requestCheck,stageStrip,status,verificationReceipt,autoFollowHint,followCheck,metadata,technical,history);
   const three=step(3,t('سياسة التحديث وما الجديد','Update policy and what is new'));
   notes.placeholder=t('اكتب المميزات والتحسينات الجديدة (اختياري)','New features and improvements (optional)');
   three.append(policyCards,policyHint,wrap(t('ما الجديد في هذا التحديث؟ (اختياري)','What is new? (optional)'),notes));

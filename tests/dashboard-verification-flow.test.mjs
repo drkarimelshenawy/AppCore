@@ -29,7 +29,7 @@ test('APK selection never dispatches; request and read-only follow are separate,
   const list=find(root,n=>n.label==='ملفات GitHub'||n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
   assert.deepEqual(calls,['read']);assert.equal(button(root,'طلب الفحص').hidden,false);assert.equal(button(root,'متابعة الفحص').hidden,true);
   await button(root,'طلب الفحص').onclick();assert.deepEqual(calls,['read','request']);assert.equal(button(root,'متابعة الفحص').hidden,false);assert.ok(walk(root).some(n=>n.textContent.includes('لم يتأكد بدء التشغيل')));
-  state='dispatch-delayed';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read']);assert.equal(button(root,'إعادة طلب الفحص').hidden,true);assert.ok(walk(root).some(n=>n.textContent.includes('تأخر تأكيد التشغيل')));assert.deepEqual(find(root,n=>n.children?.length===5&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state),['done','done','unknown','pending','pending']);
+  state='dispatch-delayed';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read']);assert.equal(button(root,'إعادة طلب الفحص').hidden,true);assert.ok(walk(root).some(n=>n.textContent.includes('تأخر تأكيد التشغيل')));assert.deepEqual(find(root,n=>n.children?.length===6&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state),['done','done','unknown','pending','pending','pending']);
   state='workflow-running';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read','read']);assert.equal(button(root,'إعادة طلب الفحص').hidden,true);
   state='verified';await button(root,'متابعة الفحص').onclick();assert.deepEqual(calls,['read','request','read','read','read']);
   assert.ok(list.options[1].textContent.includes('تم الفحص ✓'));assert.equal(button(root,'متابعة الفحص').hidden,true);assert.equal(button(root,'معاينة التحديث').disabled,false);
@@ -81,17 +81,17 @@ test('reopening a verified candidate is read-only and preview is not publication
  try{
   let root=await make();await button(root,'جلب إصدارات GitHub').onclick();
   let list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
-  const states=()=>find(root,n=>n.children.length===5&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state);
-  assert.deepEqual(states(),['done','prior','prior','done','pending']);assert.equal(walk(root).filter(n=>n.textContent==='فحص سابق مكتمل').length,2);
+  const states=()=>find(root,n=>n.children.length===7&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state);
+  assert.deepEqual(states(),['done','prior','prior','done','pending','pending','pending']);assert.equal(walk(root).filter(n=>n.textContent==='فحص سابق مكتمل').length,2);
   const requestButton=find(root,n=>n.dataset.action==='request-verification');assert.ok(requestButton,'verified candidate retains a hidden retry control');assert.equal(requestButton.hidden,true);assert.equal(find(root,n=>n.dataset.action==='follow-verification').hidden,true);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
   root=await make();await button(root,'جلب إصدارات GitHub').onclick();
   list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
   assert.deepEqual(calls,['read','read','attestation-read','read','read','attestation-read']);
-  assert.deepEqual(states(),['done','prior','prior','done','pending']);
-  button(root,'معاينة التحديث').onclick();assert.equal(states()[4],'done');assert.ok(walk(root).some(n=>n.textContent==='تمت المعاينة — بانتظار الاعتماد'));assert.equal(calls.length,6);
+  assert.deepEqual(states(),['done','prior','prior','done','pending','pending','pending']);
+  button(root,'معاينة التحديث').onclick();assert.equal(states()[4],'done');assert.equal(states()[5],'active');assert.ok(walk(root).some(n=>n.textContent==='بانتظار الاعتماد'));assert.equal(calls.length,6);
   const notes=find(root,n=>n.tag==='textarea'&&n.placeholder);notes.value='new notes';notes.events.input();assert.equal(states()[4],'pending');assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
   button(root,'معاينة التحديث').onclick();await button(root,'اعتماد ونشر الإصدار').onclick();
-  assert.deepEqual(calls,['read','read','attestation-read','read','read','attestation-read','publish','notice']);assert.equal(states()[4],'published');
+  assert.deepEqual(calls,['read','read','attestation-read','read','read','attestation-read','publish','notice']);assert.equal(states()[4],'done');assert.equal(states()[5],'published');assert.equal(states()[6],'active');
   assert.equal(button(root,'إيقاف التوزيع').hidden,false);assert.equal(button(root,'إعادة إرسال إشعار التحديث').hidden,false);
  }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
 });

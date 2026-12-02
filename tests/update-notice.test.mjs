@@ -58,3 +58,18 @@ test('automatic publication is deduplicated and explicit resend reuses pending o
  data.set('simpleReleases/'+project+'_android_production',{...live,stopped:true});
  await assert.rejects(store('queueUpdate',{...input,resend:true}),/No eligible published/);
 });
+
+test('owner can diagnose disabled modules and explicitly repair them without sending or modifying other app settings',async()=>{
+ const data=new Map([['apps/exmore',{modules:['remote','content'],name:'ExMore'}]]);
+ const snapshot=key=>({exists:()=>data.has(key),data:()=>data.get(key)});
+ let sends=0,writes=0;
+ const store=broadcastStore({db:{},doc:(_,a,b)=>a+'/'+b,getDoc:async key=>snapshot(key),runTransaction:async(_,fn)=>fn({get:async key=>snapshot(key),update:(key,value)=>{writes++;data.set(key,{...data.get(key),...value})}}),serverTimestamp:()=>1,assertOwner:()=>()=>{},publicOrigin:()=>true,dispatch:async()=>{sends++}});
+ const input={projectId:'exmore',versionCode:89};
+ assert.deepEqual((await store('readUpdate',input)).missing,['notifications','releases']);
+ await assert.rejects(store('enableUpdate',input),/Explicit production approval/);
+ await store('enableUpdate',{...input,confirm:true});
+ assert.deepEqual(data.get('apps/exmore').modules,['remote','content','notifications','releases']);
+ assert.equal(data.get('apps/exmore').name,'ExMore');
+ assert.deepEqual((await store('readUpdate',input)).missing,[]);
+ await store('enableUpdate',{...input,confirm:true});assert.equal(writes,1);assert.equal(sends,0);
+});

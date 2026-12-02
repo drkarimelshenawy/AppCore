@@ -13,7 +13,27 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    const r=await getDocs(query(collection(db,'simpleBroadcastJobs'),orderBy('createdAt','desc'),limit(50)));check();
    return r.docs.map(d=>({id:d.id,...d.data()})).filter(d=>d.projectId===project);
   }
+  if(action==='readUpdate'){
+   const id=input.id||await updateNoticeId(project,input.versionCode);
+   if(!await validUpdateNoticeJobId(id,project,input.versionCode))throw Error('Invalid notification ID');
+   const [a,job]=await Promise.all([getDoc(doc(db,'apps',app)),getDoc(doc(db,'simpleBroadcastJobs',id))]);check();
+   const modules=a.data()?.modules,missing=['notifications','releases'].filter(m=>!Array.isArray(modules)||!modules.includes(m)),d=job.data();
+   if(d&&(d.projectId!==project||d.audience!=='update'||d.versionCode!==input.versionCode))throw Error('Unexpected existing job');
+   return {id,status:d?.status||'not-requested',missing};
+  }
   if(!publicOrigin()||input.confirm!==true)throw Error('Explicit production approval required');
+  if(action==='enableUpdate'){
+   // Only add the two required modules, with explicit owner approval; never dispatch here.
+   return runTransaction(db,async tx=>{
+    const ref=doc(db,'apps',app),a=await tx.get(ref);check();
+    if(!a.exists())throw Error('App missing');
+    const modules=a.data()?.modules;
+    if(modules!==undefined&&!Array.isArray(modules))throw Error('Invalid module configuration');
+    const next=[...new Set([...(modules||[]),'notifications','releases'])];
+    if(next.length!==(modules||[]).length)tx.update(ref,{modules:next,updatedAt:serverTimestamp()});
+    return {status:'enabled'};
+   });
+  }
   if(action==='queueUpdate'){
    const notice=updateNotice(project,input.versionCode),id=await updateNoticeId(project,input.versionCode),ref=doc(db,'simpleBroadcastJobs',id);
    if(input.resend!==undefined&&typeof input.resend!=='boolean')throw Error('Invalid resend approval');
