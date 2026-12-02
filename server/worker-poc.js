@@ -4,7 +4,7 @@ import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
 import {keepAliveAdmin,pulseStub,isSona3Preview} from './keepalive/gateway.js';
 export {KeepAlive};
 import {readPublicConfig} from './public-config.js';
-import {ownerDispatch,scheduledOperations,ownerOperationStatus} from './operation-dispatch.js';
+import {ownerDispatch,scheduledOperations,ownerOperationStatus,ownerOperationHistory} from './operation-dispatch.js';
 import {ownerIntegrationStatus} from './integration-status.js';
 import {checkWebsite} from './website-monitor.js';
 import {delegatedProof} from './delegated-proof.js';
@@ -38,6 +38,7 @@ export default {
   if(path==='/api/admin/apk-upload')return ownerApkUpload(request,env,readApp);
   if(path==='/api/admin/operations')return ownerDispatch(request,env,readApp);
   if(path==='/api/admin/operation-status')return ownerOperationStatus(request,env,readApp);
+  if(path==='/api/admin/operation-history')return ownerOperationHistory(request,env,readApp);
   if(path==='/api/admin/integrations')return ownerIntegrationStatus(request,env,readApp);
   const pilotConfig=/^\/api\/v1\/pilot\/apps\/([a-z0-9-]+)\/([a-z]+)\/config$/.exec(path);
   if(pilotConfig&&request.method==='GET')return readPublicConfig(pilotConfig[1],pilotConfig[2],undefined,'pilot');
