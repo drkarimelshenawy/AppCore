@@ -1,4 +1,5 @@
 name: HatchTracker 1.1.0 verified build and signing
+# Closure candidate 1.1.1, source e7a9c1b.
 on:
   push:
     branches: [feat/appcore-command-center]
