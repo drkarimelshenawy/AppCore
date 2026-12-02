@@ -1,5 +1,5 @@
-name: HatchTracker 1.1.4 verified build and signing
-# Consolidated candidate 1.1.4 / 6; physical acceptance separate.
+name: HatchTracker 1.1.5 verified build and signing
+# Version-only update test target 1.1.5 / 7. No distribution approval.
 on:
   push:
     branches: [feat/appcore-command-center]
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-1.1.4-signing]'))
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-1.1.5-signing]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: eb32b71286591ac41c92fd2b86c8b31d133ad4c5
+          ref: f0840455b6bf19ab9bfc6dfb7fe40b06a02faee9
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -95,7 +95,18 @@ jobs:
           set -euo pipefail
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          test "$(git rev-parse HEAD)" = eb32b71286591ac41c92fd2b86c8b31d133ad4c5
+          test "$(git rev-parse HEAD)" = f0840455b6bf19ab9bfc6dfb7fe40b06a02faee9
+          curl -fsSL --max-time 45 'https://raw.githubusercontent.com/drkarimelshenawy/HatchTracker/eb32b71286591ac41c92fd2b86c8b31d133ad4c5/app/build.gradle.kts' -o "$RUNNER_TEMP/hatch-base.gradle"
+          sed -e 's/versionCode = 6/versionCode = 7/' -e 's/versionName = "1.1.4"/versionName = "1.1.5"/' "$RUNNER_TEMP/hatch-base.gradle" | cmp - app/build.gradle.kts
+          python - <<'PY'
+          import json, subprocess, urllib.request
+          url='https://api.github.com/repos/drkarimelshenawy/HatchTracker/commits/f0840455b6bf19ab9bfc6dfb7fe40b06a02faee9'
+          req=urllib.request.Request(url,headers={'Accept':'application/vnd.github+json','User-Agent':'HatchTracker-version-only-qa'})
+          with urllib.request.urlopen(req,timeout=30) as response: d=json.load(response)
+          assert [x['sha'] for x in d['parents']]==['eb32b71286591ac41c92fd2b86c8b31d133ad4c5']
+          assert [x['filename'] for x in d['files']]==['app/build.gradle.kts']
+          print('Version-only source verified against 1.1.4; prior isolated Android QA applies to unchanged code.')
+          PY
           for asset in ka_light ka_dark hatch_logo_light hatch_logo_dark hatch_icon_light hatch_icon_dark; do
             test -s "app/src/main/res/drawable-nodpi/$asset.png"
           done
@@ -118,26 +129,6 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check openpyxl==3.1.5 pillow==11.3.0
           python scripts/verify-xlsx-samples.py
-      - name: Compile isolated Android acceptance tests (internal debug only)
-        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Enable emulator acceleration
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -e /dev/kvm
-          sudo chmod 666 /dev/kvm
-      - name: Isolated Android storage and adaptive-header runtime acceptance
-        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 2048M
-          emulator-boot-timeout: 480
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/runtime-qa-1.1.4.sh
       - name: Prepare the single official package for owner signing
         id: receipt
         shell: bash
@@ -148,24 +139,24 @@ jobs:
           cfg=app/build/generated/source/buildConfig/release/com/hatchtracker/app/BuildConfig.java
           grep -Eq 'APPCORE_PILOT = true;' "$cfg"
           grep -Eq 'ACCOUNTS_REGISTRY = true;' "$cfg"
-          apk=delivery/HatchTracker-1.1.4-aligned-unsigned.apk
+          apk=delivery/HatchTracker-1.1.5-aligned-unsigned.apk
           "$tools/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
           "$tools/zipalign" -c -p 4 "$apk"
           "$tools/aapt" dump badging "$apk" > delivery/badging.txt
-          grep -F "package: name='com.hatchtracker.app' versionCode='6' versionName='1.1.4'" delivery/badging.txt
+          grep -F "package: name='com.hatchtracker.app' versionCode='7' versionName='1.1.5'" delivery/badging.txt
           if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Unexpected signed input'; exit 1; fi
           git rev-parse HEAD > delivery/COMMIT.txt
           printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          printf '%s\n' 'release:1.1.4:6:com.hatchtracker.app:appcore=true:accounts=true' > delivery/BUILD-CONTRACT.txt
+          printf '%s\n' 'release:1.1.5:7:com.hatchtracker.app:appcore=true:accounts=true' > delivery/BUILD-CONTRACT.txt
           git archive --format=zip --prefix=HatchTracker/ HEAD > delivery/HatchTracker-source.zip
           cp scripts/sign-official-ci.sh docs/DEVICE-ACCEPTANCE.md docs/PRIVACY.md delivery/
           cp -r app/build/qa-samples delivery/
-          (cd delivery && sha256sum HatchTracker-1.1.4-aligned-unsigned.apk HatchTracker-source.zip COMMIT.txt BUILD-CONTRACT.txt badging.txt sign-official-ci.sh > BUILD-SHA256SUMS && sha256sum -c BUILD-SHA256SUMS)
-          printf '%s\n' 'Release compiled with real config; isolated Android QA passed. Original owner signature and physical-device acceptance are still required. Do not distribute unsigned artifact.' >> "$GITHUB_STEP_SUMMARY"
+          (cd delivery && sha256sum HatchTracker-1.1.5-aligned-unsigned.apk HatchTracker-source.zip COMMIT.txt BUILD-CONTRACT.txt badging.txt sign-official-ci.sh > BUILD-SHA256SUMS && sha256sum -c BUILD-SHA256SUMS)
+          printf '%s\n' 'Version-only target compiled and tested; unchanged 1.1.4 runtime QA evidence is from run 46810856438. Original signature required. Test only; no customer distribution approved.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         id: official_package
         with:
-          name: HatchTracker-1.1.4-official-unsigned
+          name: HatchTracker-1.1.5-official-unsigned
           path: delivery/
           if-no-files-found: error
           retention-days: 14
@@ -176,8 +167,6 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
-            runtime-evidence/
-            app/build/outputs/androidTest-results/
       - name: Remove temporary config
         if: always()
         run: rm -f app/google-services.json "$RUNNER_TEMP/hatch-config-response.json"
@@ -193,5 +182,63 @@ jobs:
       source_commit: ${{ needs.android.outputs.source_commit }}
       artifact_id: ${{ needs.android.outputs.artifact_id }}
       artifact_sha256: ${{ needs.android.outputs.artifact_digest }}
-      version_name: '1.1.4'
-      version_code: '6'
+      version_name: '1.1.5'
+      version_code: '7'
+  publish_test_target:
+    needs: [android, sign]
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: f0840455b6bf19ab9bfc6dfb7fe40b06a02faee9
+      TAG: hatchtracker-v1.1.5-vc7
+      SIGNER: cb4fb170917ad565b33be0ebda9f7f97e2c21e59745739eba86253f6eff91c84
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify signed artifact from successful signing job and stage exact bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          run="$GITHUB_RUN_ID"
+          gh api "repos/$repo/actions/runs/$run/jobs" | jq -e 'any(.jobs[]; .name=="sign / sign" and .conclusion=="success")' >/dev/null
+          gh api "repos/$repo/actions/runs/$run/artifacts?per_page=100" | jq -e '[.artifacts[]|select(.name=="HatchTracker-1.1.5-official-signed" and .expired==false)]|if length==1 then .[0] else error("Expected one signed artifact") end' > "$RUNNER_TEMP/signed.json"
+          id=$(jq -er '.id' "$RUNNER_TEMP/signed.json")
+          digest=$(jq -er '.digest|sub("^sha256:";"")' "$RUNNER_TEMP/signed.json")
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$repo/actions/artifacts/$id/zip" > "$RUNNER_TEMP/signed.zip"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/signed.zip" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/hatch-release"
+          unzip -q "$RUNNER_TEMP/signed.zip" -d "$RUNNER_TEMP/hatch-release"
+          cd "$RUNNER_TEMP/hatch-release"
+          grep -Fx "$SOURCE" COMMIT.txt
+          grep -Fx 'release:1.1.5:7:com.hatchtracker.app:appcore=true:accounts=true' BUILD-CONTRACT.txt
+          sha256sum -c SHA256SUMS
+          apk=HatchTracker-1.1.5-signed.apk
+          test -f "$apk" && test ! -L "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signer.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER" "$RUNNER_TEMP/signer.txt"
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/signer.txt"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.hatchtracker.app' versionCode='7' versionName='1.1.5'"
+          sha=$(sha256sum "$apk"|cut -d' ' -f1)
+          size=$(stat -c %s "$apk")
+          if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$TAG" "$apk" --repo "$repo" --target "$GITHUB_SHA" --title 'HatchTracker 1.1.5 — Build 7 (update test)' --notes "Version-only test target from 1.1.4. No functional changes. Source $SOURCE; signing run $run. Owner approved staging for update testing, not production distribution. Physical acceptance pending." --latest=false
+          fi
+          gh api "repos/$repo/git/ref/tags/$TAG" | jq -e --arg commit "$GITHUB_SHA" '.object.type=="commit" and .object.sha==$commit' >/dev/null
+          gh api "repos/$repo/releases/tags/$TAG" | jq -e --arg sha "sha256:$sha" --argjson size "$size" '.draft==false and .prerelease==false and (.assets|length)==1 and .assets[0].name=="HatchTracker-1.1.5-signed.apk" and .assets[0].digest==$sha and .assets[0].size==$size' >/dev/null
+          curl -fsSL --max-time 120 --proto '=https' --proto-redir '=https' "https://github.com/$repo/releases/download/$TAG/$apk" -o "$RUNNER_TEMP/published.apk"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/published.apk" | sha256sum -c -
+          printf 'Test target APK: %s\nSHA256: %s\n' "https://github.com/$repo/releases/download/$TAG/$apk" "$sha" >> "$GITHUB_STEP_SUMMARY"
