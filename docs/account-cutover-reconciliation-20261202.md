@@ -6,3 +6,5 @@ Updated against official 28d2ae7: central receipt history, cross-browser recover
 
 
 Integrated against official ad2a1f3 including immutable release archive and operations timeline. Isolated acceptance workflow has read-only repository access and no cloud authentication or deployment. Existing privacy drafts and support contact retained. AlTabloh Web candidate source has Google credential subject matching, App Check, explicit consent and CSP support in 584839b; actual browser attestation/consented reporting still unconfirmed. No live approvals or settings changed.
+
+Reconciled against official cba1490: preserve compact verified APK timeline, stable verification control identifiers, review/publication distinction and regression coverage. Isolated account acceptance now includes current release/notification/operation regressions; production cutover guard remains intact. No live deployment, data write, client attestation or privacy publication is asserted.

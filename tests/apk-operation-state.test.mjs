@@ -33,8 +33,10 @@ test('timeline distinguishes confirmed execution, delay, failure and trusted att
  assert.deepEqual(verificationStages('workflow-running',true,false,false),['done','done','done','active','pending']);
  assert.deepEqual(verificationStages('workflow-failed',true,false,false),['done','done','done','failed','pending']);
  assert.deepEqual(verificationStages('attestation-pending',true,false,false),['done','done','done','unknown','pending']);
- assert.deepEqual(verificationStages('verified',true,true,false),['done','unknown','unknown','done','pending']);
+ assert.deepEqual(verificationStages('verified',true,true,false),['done','prior','prior','done','pending']);
  assert.deepEqual(verificationStages('verified',true,true,false,{requestSaved:true,runnerStarted:true}),['done','done','done','done','pending']);
+ assert.deepEqual(verificationStages('verified',true,true,true,{requestSaved:true}),['done','done','prior','done','done']);
+ assert.deepEqual(verificationStages('not-requested',true,false,false),['done','pending','pending','pending','pending']);
 });
 test('bounded follower reads only while eligible and stops at limit',async()=>{
  let pending=null,count=0,eligible=true,paused=null;const follower=createVerificationFollower({read:async()=>++count,eligible:()=>eligible,onResult(){},onPause:r=>paused=r,schedule:fn=>{pending=fn;return 1},cancel:()=>{pending=null},maxReads:2});

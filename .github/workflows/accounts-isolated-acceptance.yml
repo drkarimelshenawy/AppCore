@@ -19,7 +19,7 @@ jobs:
         run: |
           node --check dashboard/app.js
           node --input-type=module --check < dashboard/auth.js
-          node --test server/registered-accounts.test.js tests/registered-accounts-client.test.mjs tests/account-cutover-guard.test.mjs tests/devices-accounts-routing.test.mjs server/operation-dispatch.test.js
+          node --test server/registered-accounts.test.js tests/registered-accounts-client.test.mjs tests/account-cutover-guard.test.mjs tests/devices-accounts-routing.test.mjs server/operation-dispatch.test.js tests/apk-operation-state.test.mjs tests/dashboard-verification-flow.test.mjs tests/release-distribution-ui.test.mjs tests/hatchtracker-dashboard-routing.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs tests/daily-polish.test.mjs tests/operational-polish.test.mjs tests/final-operations.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

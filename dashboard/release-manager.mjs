@@ -1,5 +1,5 @@
 import {distributionChoices} from './release-distribution.mjs';
-import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=operation-timeline-3';
+import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=operation-timeline-4';
 import {canonicalProjectId} from './identity.mjs';
 import {localizedPresentation,presentationLimits} from './release-presentation.mjs';
 import {isCentralAsset} from './apk-trust.mjs';
@@ -94,11 +94,15 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const latest=el('p',undefined,'release-latest');latest.hidden=true;
   function stages(){
     stageStrip.replaceChildren();const web=platform.value==='web',verified=!!selected;
-    const states=web?[verified?'done':'pending',reviewed?'done':'pending']:verificationStages(verificationState,!!activeCandidate(),verified,reviewed,verificationEvidence);
+    const alreadyPublished=verified&&published?.state==='published'&&published.versionCode===selected.versionCode&&published.url===selected.url&&published.sha256===selected.sha256;
+    const states=web?[verified?'done':'pending',reviewed?'done':'pending']:verificationStages(verificationState,!!activeCandidate()||!!file.files[0],verified,reviewed,verificationEvidence);
+    if(alreadyPublished)states[states.length-1]='published';
     const labels=web?[t('التحقق من إصدار Web','Verify Web version'),t('المعاينة والاعتماد','Review and approve')]:[t('اختيار الملف','Choose file'),t('تسجيل طلب الفحص','Verification request saved'),t('بدء تشغيل المحرك','Verification runner started'),t('فحص الملف والتوقيع','Verify APK and signature'),t('المعاينة والاعتماد','Review and approve')];
     for(const [i,label] of labels.entries()){const state=states[i],row=el('span',undefined,'verification-stage');row.dataset.state=state;
-      const mark=el('b',({done:'✓',failed:'!',active:'◷',unknown:'?',pending:'○'})[state],'verification-stage-mark');mark.setAttribute('aria-hidden','true');
-      const content=el('span',undefined,'verification-stage-label');content.append(el('strong',label),el('small',({done:t('تم','Done'),failed:t('لم ينجح','Failed'),active:t('قيد التنفيذ / الانتظار','Running / waiting'),unknown:t('غير مؤكد','Unconfirmed'),pending:t('لم يبدأ','Not started')})[state]));row.append(mark,content);stageStrip.append(row)}
+      const mark=el('b',({done:'✓',prior:'✓',published:'✓',failed:'!',active:'◷',unknown:'?',pending:'○'})[state],'verification-stage-mark');mark.setAttribute('aria-hidden','true');
+      const content=el('span',undefined,'verification-stage-label');const statusLabel=state==='done'&&i===labels.length-1?t('تمت المعاينة — بانتظار الاعتماد','Previewed — awaiting approval'):({done:t('تم','Done'),prior:t('فحص سابق مكتمل','Previously verified'),published:t('تم الاعتماد والنشر','Approved and published'),failed:t('لم ينجح','Failed'),active:t('قيد التنفيذ / الانتظار','Running / waiting'),unknown:t('غير مؤكد','Unconfirmed'),pending:t('لم يبدأ','Not started')})[state];
+      if(state==='prior')row.title=t('شهادة الفحص معتمدة؛ تفاصيل التشغيل التاريخية غير متاحة.','Trusted attestation exists; historical execution details are unavailable.');
+      content.append(el('strong',label),el('small',statusLabel));row.append(mark,content);stageStrip.append(row)}
   }
   const report = message => { (writing?finalStatus:status).textContent=message; };
   function invalidate(){reviewed=false;preview.hidden=true;finalStatus.textContent='';publish.disabled=true;}
@@ -224,6 +228,8 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     follower.stop();automaticPaused=false;report(t('جارٍ متابعة نتيجة الفحص…','Checking verification result…'));
     showVerification(await readFollow(app.value,candidate));
   }));
+  requestCheck.dataset.action='request-verification';
+  followCheck.dataset.action='follow-verification';
   assets.onchange=()=>run(async()=>{
     staged=null;resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();report('');display(null);
     if(assets.value==='')return;
@@ -269,7 +275,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       if(!confirmRelease(t('تأكيد نشر الإصدار: '+channel.selectedOptions[0].textContent+(sendNotice?' وإرسال إشعار التحديث':'')+'؟','Publish this release'+(sendNotice?' and request update notification':'')+'?'),selected)) return;
       const result=await api('publish',{...target(),policy,url:selected.url,versionCode:selected.versionCode,
         sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:published?.revision||0,notes:notes.value,confirm:true,legacy:false});
-      published=result;observePublished(result);reviewed=false;current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result);
+      published=result;observePublished(result);invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result);
       report(t('تم نشر الإصدار.','Release published.')+(sendNotice?' '+await sendUpdateNotice(result):''));
     });}finally{writing=false;}
   }
@@ -328,7 +334,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   function clearSource(){latest.hidden=true;latest.textContent='';resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
   source.onchange=clearSource;mode.onchange=()=>policyChanged();
-  for(const node of [minimum,available,deadline,stopped,legacy,notes,...Object.values(messages)])node.addEventListener('input',invalidate);
+  for(const node of [minimum,available,deadline,stopped,legacy,notes,...Object.values(messages)])node.addEventListener('input',()=>{invalidate();stages();});
   function step(number,title,description){const section=el('section',undefined,'release-step');const heading=el('div',undefined,'release-step-heading');heading.append(el('span',String(number),'release-step-number'),el('h3',title));section.append(heading);if(description)section.append(el('p',description,'release-step-description'));return section;}
   function platformChanged(){
     latest.hidden=true;latest.textContent='';
