@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: 8aa5a652f018f3c3b73b9e1f7be3be53b7750291
+          ref: abba6580696e02ce0dcdafb8ddd6566bfe5bbfd2
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -66,7 +66,7 @@ jobs:
       - name: Compile and test storage plus update prompt without packaging an APK
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 8aa5a652f018f3c3b73b9e1f7be3be53b7750291
+          test "$(git rev-parse HEAD)" = abba6580696e02ce0dcdafb8ddd6566bfe5bbfd2
           gradle --no-daemon :app:testDebugUnitTest --tests 'com.hatchtracker.app.StorageReliabilityTest' --tests 'com.hatchtracker.app.DriveRecoveryTest' --tests 'com.hatchtracker.app.UpdatePromptGateTest' --tests 'com.hatchtracker.app.PortableBackupCryptoTest' --tests 'com.hatchtracker.app.ChildCreationJournalTest' --tests 'com.hatchtracker.app.PortableSettingsTest' --tests 'com.hatchtracker.app.RemoteHandoffTest' --tests 'com.hatchtracker.app.WorkbookRecoveryTest'
       - uses: actions/upload-artifact@v4
         if: always()
