@@ -2,7 +2,7 @@ name: HatchTracker 1.1.0 verified build and signing
 on:
   push:
     branches: [feat/appcore-command-center]
-    paths: ['.github/workflows/hatchtracker-1.1.0-build-sign.yml']
+    paths: ['.github/workflows/hatchtracker-1.1.1-build-sign.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
-    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-1.1.0-signing]'))
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[approved-hatchtracker-1.1.1-signing]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: drkarimelshenawy/HatchTracker
-          ref: bfe79a443089e2a564a863885bfc3a61edf32e75
+          ref: e7a9c1b493cfbedb9af3f564b5d803dbf92bd7d1
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          test "$(git rev-parse HEAD)" = bfe79a443089e2a564a863885bfc3a61edf32e75
+          test "$(git rev-parse HEAD)" = e7a9c1b493cfbedb9af3f564b5d803dbf92bd7d1
           for asset in ka_light ka_dark hatch_logo_light hatch_logo_dark hatch_icon_light hatch_icon_dark; do
             test -s "app/src/main/res/drawable-nodpi/$asset.png"
           done
@@ -112,24 +112,24 @@ jobs:
           cfg=app/build/generated/source/buildConfig/release/com/hatchtracker/app/BuildConfig.java
           grep -Eq 'APPCORE_PILOT = true;' "$cfg"
           grep -Eq 'ACCOUNTS_REGISTRY = true;' "$cfg"
-          apk=delivery/HatchTracker-1.1.0-aligned-unsigned.apk
+          apk=delivery/HatchTracker-1.1.1-aligned-unsigned.apk
           "$tools/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
           "$tools/zipalign" -c -p 4 "$apk"
           "$tools/aapt" dump badging "$apk" > delivery/badging.txt
-          grep -F "package: name='com.hatchtracker.app' versionCode='2' versionName='1.1.0'" delivery/badging.txt
+          grep -F "package: name='com.hatchtracker.app' versionCode='3' versionName='1.1.1'" delivery/badging.txt
           if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Unexpected signed input'; exit 1; fi
           git rev-parse HEAD > delivery/COMMIT.txt
           printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          printf '%s\n' 'release:1.1.0:2:com.hatchtracker.app:appcore=true:accounts=true' > delivery/BUILD-CONTRACT.txt
+          printf '%s\n' 'release:1.1.1:3:com.hatchtracker.app:appcore=true:accounts=true' > delivery/BUILD-CONTRACT.txt
           git archive --format=zip --prefix=HatchTracker/ HEAD > delivery/HatchTracker-source.zip
           cp scripts/sign-official-ci.sh docs/DEVICE-ACCEPTANCE.md docs/PRIVACY.md delivery/
           cp -r app/build/qa-samples delivery/
-          (cd delivery && sha256sum HatchTracker-1.1.0-aligned-unsigned.apk HatchTracker-source.zip COMMIT.txt BUILD-CONTRACT.txt badging.txt sign-official-ci.sh > BUILD-SHA256SUMS && sha256sum -c BUILD-SHA256SUMS)
+          (cd delivery && sha256sum HatchTracker-1.1.1-aligned-unsigned.apk HatchTracker-source.zip COMMIT.txt BUILD-CONTRACT.txt badging.txt sign-official-ci.sh > BUILD-SHA256SUMS && sha256sum -c BUILD-SHA256SUMS)
           printf '%s\n' 'Release compiled with real config; original owner signature is still required. Do not install or distribute unsigned artifact.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         id: official_package
         with:
-          name: HatchTracker-1.1.0-official-unsigned
+          name: HatchTracker-1.1.1-official-unsigned
           path: delivery/
           if-no-files-found: error
           retention-days: 14
@@ -154,5 +154,5 @@ jobs:
       source_commit: ${{ needs.android.outputs.source_commit }}
       artifact_id: ${{ needs.android.outputs.artifact_id }}
       artifact_sha256: ${{ needs.android.outputs.artifact_digest }}
-      version_name: '1.1.0'
-      version_code: '2'
+      version_name: '1.1.1'
+      version_code: '3'
