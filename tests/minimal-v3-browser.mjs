@@ -54,7 +54,11 @@ try{
   await strip.getByRole('tab',{name:'التحديثات',exact:true}).click();
   await page.locator('.release-simple').waitFor();
   assert.equal(await page.locator('.release-simple select[aria-label="التطبيق"]').count(),0);
-  assert.equal(await page.locator('.release-source-cards').first().locator('button').count(),2);assert.equal(await page.locator('.verification-timeline > .verification-stage').count(),5);
+  assert.equal(await page.locator('.release-source-cards').first().locator('button').count(),2);const timeline=page.locator('.verification-timeline > .verification-stage');
+  assert.equal(await timeline.count(),6,'non-production fixture has six stages; final Android adds notice stage');
+  assert.deepEqual(await timeline.locator('strong').allTextContents(),['اختيار الملف','تسجيل طلب الفحص','بدء تشغيل المحرك','فحص الملف والتوقيع','معاينة التحديث','الاعتماد والنشر']);
+  assert.equal(await timeline.last().getAttribute('data-state'),'pending');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'release page overflow '+width);
   assert.equal(await page.getByText('خيارات متقدمة',{exact:true}).count(),0);
   assert.equal(await page.getByText('التحديثات الأصلية V1',{exact:true}).count(),0);
   await page.locator('.app-back').click();await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();

@@ -95,3 +95,19 @@ test('reopening a verified candidate is read-only and preview is not publication
   assert.equal(button(root,'إيقاف التوزيع').hidden,false);assert.equal(button(root,'إعادة إرسال إشعار التحديث').hidden,false);
  }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
 });
+
+test('published Android recovery reads notice, explicitly enables missing modules, never republishes or auto-sends',async()=>{
+ const oldConfirm=globalThis.confirm;globalThis.confirm=()=>true;
+ const verified={projectId:'sona3',url:'https://github.com/drkarimelshenawy/Sona3/releases/download/vprior/Sona3-prior.apk',sha256:'c'.repeat(64),size:42,versionCode:62101,versionName:'6.2.101',applicationId:'com.sona3.app',signerSha256:'d'.repeat(64)};
+ const live={...verified,state:'published',mode:'optional',revision:1,stopped:false};
+ let enabled=false;const calls=[];
+ try{
+  const root=releaseManager({el,card,action,select,apps:[{id:'sona3',name:'Sona3',platforms:['android']}],scopeApp:'sona3',production:true,api:async(op)=>{calls.push(op);assert.equal(op,'read');return live},verification:async(op)=>{assert.equal(op,'read');return {record:verified,status:'verified'}},readNotice:async()=>({id:'fixture',status:'not-requested',missing:enabled?[]:['notifications']}),enableNotice:async()=>{calls.push('enable');enabled=true},updateNotify:async()=>{calls.push('send');return {id:'fixture',status:'requested'}}});
+  await flush();const channel=find(root,n=>n.label==='نوع الإصدار');channel.value='production';channel.onchange();await flush();
+  const states=()=>find(root,n=>n.children.length===7&&n.children.every(c=>c.dataset.state)).children.map(n=>n.dataset.state);
+  assert.deepEqual(states().slice(4),['done','published','failed']);
+  const enable=button(root,'تفعيل إشعارات التحديث');assert.equal(enable.hidden,false);
+  await enable.onclick();assert.equal(enable.hidden,true);assert.deepEqual(states().slice(4),['done','published','pending']);assert.deepEqual(calls,['read','read','enable']);
+  await button(root,'إعادة إرسال إشعار التحديث').onclick();assert.deepEqual(calls,['read','read','enable','send']);assert.equal(states()[6],'active');
+ }finally{globalThis.confirm=oldConfirm}
+});
