@@ -441,17 +441,18 @@ service cloud.firestore {
   // Separate self-authenticated installation registry. No user/case IDs.
   match /sona3Installations/{uid} {
     function self() {return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous';}
-    function valid() {return request.resource.data.keys().hasAll(['platform','versionCode','pushToken','lastSeen'])
+    function valid() {return request.resource.data.keys().hasAll(['platform','versionCode','lastSeen'])
       && request.resource.data.keys().hasOnly(['platform','versionCode','pushToken','lastSeen'])
       && request.resource.data.platform in ['android','web']
-      && request.resource.data.versionCode is int && request.resource.data.versionCode >= 62007 && request.resource.data.versionCode <= 2100000000
-      && request.resource.data.pushToken is string && request.resource.data.pushToken.size()>=20 && request.resource.data.pushToken.size()<=4096
+      && request.resource.data.versionCode is int && request.resource.data.versionCode >= 62000 && request.resource.data.versionCode <= 2100000000
+      && (!('pushToken' in request.resource.data) || (request.resource.data.pushToken is string && request.resource.data.pushToken.size()>=20 && request.resource.data.pushToken.size()<=4096))
       && request.resource.data.lastSeen == request.time;}
     allow read: if owner();
     allow create: if self() && valid();
     allow update: if self() && valid() && request.resource.data.platform == resource.data.platform
       && request.resource.data.versionCode >= resource.data.versionCode
-      && (request.time >= resource.data.lastSeen + duration.value(1,'h') || request.resource.data.versionCode > resource.data.versionCode);
+      && (request.time >= resource.data.lastSeen + duration.value(1,'h') || request.resource.data.versionCode > resource.data.versionCode
+        || request.resource.data.get('pushToken','') != resource.data.get('pushToken',''));
     allow delete: if owner() || self();
   }
   match /webPushJobs/{id} {
