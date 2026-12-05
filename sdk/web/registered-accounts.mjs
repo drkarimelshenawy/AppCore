@@ -6,6 +6,8 @@ export function createRegisteredAccountClient({projectId,versionCode,getIdentity
  let running=false;
  return {async report({consent=false}={}){
   if(typeof consent!=='boolean')return {state:'invalid-request',localAccess:true};
+  // Do not even request identity or attestation when the fresh sign-in did not opt in.
+  if(!consent)return {state:'not-shared',localAccess:true};
   if(running)return {state:'busy',localAccess:true};
   running=true;
   try{
