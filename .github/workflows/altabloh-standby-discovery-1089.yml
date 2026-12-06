@@ -32,8 +32,8 @@ jobs:
           set -euo pipefail
           : "${GH_TOKEN:?Private source evidence token not configured}"
           for attempt in $(seq 1 60); do
-            run=$(gh api repos/drkarimelshenawy/3al-Tabloh/actions/runs/47599041033)
-            jq -e '.head_sha=="04eadca1e0a67bccbeb0cfd3146cc3446c898c02"' <<<"$run" >/dev/null
+            run=$(gh api repos/drkarimelshenawy/3al-Tabloh/actions/runs/47599163943)
+            jq -e '.head_sha=="0ede5ecdaa5018b7a62c217a3f833938030b4bfb"' <<<"$run" >/dev/null
             if jq -e '.status=="completed"' <<<"$run" >/dev/null; then
               jq -e '.conclusion=="success"' <<<"$run" >/dev/null || { echo 'Signed source QA failed; no upload performed'; exit 1; }
               echo 'PASS private artifact read access and completed signing'
@@ -61,14 +61,14 @@ jobs:
           set -euo pipefail
           : "${GH_TOKEN:?Private source evidence token not configured}"
           repo=drkarimelshenawy/3al-Tabloh
-          gh api "repos/$repo/actions/runs/47599041033" | jq -e '.head_sha=="04eadca1e0a67bccbeb0cfd3146cc3446c898c02" and .conclusion=="success"' >/dev/null
+          gh api "repos/$repo/actions/runs/47599163943" | jq -e '.head_sha=="0ede5ecdaa5018b7a62c217a3f833938030b4bfb" and .conclusion=="success"' >/dev/null
 
-          gh run download 47599041033 --repo "$repo" --name AlTabloh-1.0.8.9-QA-signed --dir "$RUNNER_TEMP/original"
-          grep -Fx '04eadca1e0a67bccbeb0cfd3146cc3446c898c02' "$RUNNER_TEMP/original/verified-apk/SOURCE-COMMIT.txt"
+          gh run download 47599163943 --repo "$repo" --name AlTabloh-1.0.8.9-QA-signed --dir "$RUNNER_TEMP/original"
+          grep -Fx '0ede5ecdaa5018b7a62c217a3f833938030b4bfb' "$RUNNER_TEMP/original/verified-apk/SOURCE-COMMIT.txt"
           cp "$RUNNER_TEMP/original/verified-apk/AlTabloh-1.0.8.9-QA-signed.apk" "$RUNNER_TEMP/signed.apk"
           APK_SHA=$(sha256sum "$RUNNER_TEMP/signed.apk" | cut -d' ' -f1)
           APK_SIZE=$(stat -c %s "$RUNNER_TEMP/signed.apk")
-          jq -e --arg hash "$APK_SHA" '.commit=="04eadca1e0a67bccbeb0cfd3146cc3446c898c02" and .apkSha256==$hash and .versionCode==1000809 and .version=="1.0.8.9" and .applicationId=="com.altabloh.app"' "$RUNNER_TEMP/original/release/build-manifest.json" >/dev/null
+          jq -e --arg hash "$APK_SHA" '.commit=="0ede5ecdaa5018b7a62c217a3f833938030b4bfb" and .apkSha256==$hash and .versionCode==1000809 and .version=="1.0.8.9" and .applicationId=="com.altabloh.app"' "$RUNNER_TEMP/original/release/build-manifest.json" >/dev/null
           test "$APK_SIZE" -gt 1000000
           printf 'APK_SHA=%s\nAPK_SIZE=%s\n' "$APK_SHA" "$APK_SIZE" >> "$GITHUB_ENV"
           tools="$ANDROID_HOME/build-tools/36.0.0"
@@ -85,7 +85,7 @@ jobs:
           tag="appcore-altabloh-$APK_SHA"
           repo=drkarimelshenawy/AppCore
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --title '3al-Tabloh 1.0.8.9 (1000809)' --notes 'Original-key signed preview with five AutoHome Standby styles, responsive menus, and navigation and music improvements. Source CI run 47599041033. AppCore discovery only. Not approved for general distribution; no update policy or notices sent.' --latest=false
+            gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --draft --title '3al-Tabloh 1.0.8.9 (1000809)' --notes 'Original-key signed preview with five AutoHome Standby styles, responsive menus, and navigation and music improvements. Source CI run 47599163943. AppCore discovery only. Not approved for general distribution; no update policy or notices sent.' --latest=false
             gh release upload "$tag" "$RUNNER_TEMP/signed.apk" --repo "$repo"
             gh release edit "$tag" --repo "$repo" --draft=false --latest=false
           fi
