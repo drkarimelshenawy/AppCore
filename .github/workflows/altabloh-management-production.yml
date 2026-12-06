@@ -1,0 +1,122 @@
+name: AppCore AlTabloh management production
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/altabloh-management-production.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-hosting
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center' && contains(github.event.head_commit.message, '[approved-altabloh-management-production]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Review exact scope and run focused tests
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor c99c0df62fb2f1b6f4e0ed94f5543ad265d1c4df HEAD
+          git diff --exit-code c99c0df62fb2f1b6f4e0ed94f5543ad265d1c4df HEAD -- dashboard/ server/ firestore.rules scripts/broadcast-v2.mjs tests/
+          node --check dashboard/app.js
+          node --check dashboard/auth.js
+          node --test tests/altabloh-management.test.mjs tests/broadcast-v2.test.mjs tests/final-operations.test.mjs
+          npm install -g firebase-tools@15.22.1
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          firebase emulators:exec --only firestore --project demo-appcore 'node --test tests/altabloh-management-firestore.test.cjs'
+      - uses: google-github-actions/auth@v3
+        id: google
+        with:
+          project_id: appcore-2026
+          token_format: access_token
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Require existing Hosting and Firestore rules to match exact reviewed baselines
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, hashlib, json, os, pathlib, subprocess
+          base = 'b733a48fce1eac7df1750b4955fbf4e0eccdb036'
+          host = 'https://appcore-2026.web.app/'
+          def get(url, protected=False):
+              headers = ['-H','Authorization: Bearer '+os.environ['TOKEN']] if protected else ['-H','Cache-Control: no-cache']
+              return subprocess.check_output(['curl','-fsS','--retry','2','--max-time','20',*headers,url])
+          def previous(path):
+              return subprocess.check_output(['git','show',base+':'+path])
+          def validate_asset(file):
+              actual=get(host+file+'?revision='+os.environ['GITHUB_SHA'])
+              allowed=(previous('dashboard/'+file),pathlib.Path('dashboard/'+file).read_bytes())
+              assert actual in allowed, 'Live Hosting changed: '+file+' sha256='+hashlib.sha256(actual).hexdigest()
+          files=['index.html','app.js','auth.js','style.css','release-manager.mjs','release-distribution.mjs','apk-operation-state.mjs','central-release.mjs','broadcast-contract.mjs','broadcast-store.mjs']
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+              list(pool.map(validate_asset, files))
+          api='https://firebaserules.googleapis.com/v1/'
+          release=json.loads(get(api+'projects/appcore-2026/releases/cloud.firestore',True))
+          files=json.loads(get(api+release['rulesetName'],True))['source']['files']
+          assert len(files)==1, 'Unexpected number of live rules files'
+          normalize=lambda raw: raw.replace(b'\r\n',b'\n').strip()
+          actual=normalize(files[0]['content'].encode())
+          wanted=normalize(pathlib.Path('firestore.rules').read_bytes())
+          assert actual in (normalize(previous('firestore.rules')),wanted), 'Live Firestore rules changed; refusing overwrite; sha256='+hashlib.sha256(actual).hexdigest()
+          print('Reviewed Hosting and Firestore baselines verified.')
+          PY
+      - name: Compile and deploy only additive Firestore rules
+        run: |
+          firebase deploy --only firestore:rules --dry-run --project appcore-2026 --non-interactive
+          firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
+      - name: Verify exact deployed rules and untouched neutral public configuration, before exposing controls
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess,time
+          def get(url,protected=False):
+              h=['-H','Authorization: Bearer '+os.environ['TOKEN']] if protected else []
+              return json.loads(subprocess.check_output(['curl','-fsS','--retry','2','--max-time','15',*h,url]))
+          api='https://firebaserules.googleapis.com/v1/'
+          release=get(api+'projects/appcore-2026/releases/cloud.firestore',True)
+          files=get(api+release['rulesetName'],True)['source']['files']
+          normalize=lambda raw: raw.replace(b'\r\n',b'\n').strip()
+          assert len(files)==1 and normalize(files[0]['content'].encode())==normalize(pathlib.Path('firestore.rules').read_bytes())
+          base='https://appcore-poc.dr-karimelshenawy.workers.dev'
+          for _ in range(8):
+              try:
+                  state=get(base+'/api/v1/apps/altabloh/management')
+                  break
+              except subprocess.CalledProcessError:
+                  time.sleep(5)
+          else: raise SystemExit('Public configuration not available; dashboard has not been deployed.')
+          assert state=={'schemaVersion':1,'revision':0,'fuel':None,'features':{'assistant':'beta','drive':'on','autohome':'on'}}, 'Unexpected existing management configuration; do not overwrite'
+          assert get(base+'/health')['status']=='ok'
+          for for_app,platform in [('altabloh','android'),('altabloh','web'),('exmore','android')]:
+              value=get(base+'/api/v1/apps/'+for_app+'/'+platform+'/config?persistent=1')
+              assert value['projectId']==for_app and value['platform']==platform and value['expiresAt']==0
+          print('Exact new rules and neutral existing data verified. No prices published.')
+          PY
+      - name: Publish reviewed AppCore dashboard only
+        run: firebase deploy --only hosting --project appcore-2026 --non-interactive
+      - name: Verify exact published dashboard controller and administration assets
+        run: |
+          set -euo pipefail
+          for file in index.html app.js auth.js altabloh-management.mjs altabloh-management-panel.mjs; do
+            good=false
+            for i in $(seq 1 10); do
+              if curl -fsS --max-time 15 -H 'Cache-Control: no-cache' "https://appcore-2026.web.app/$file?revision=${GITHUB_SHA}&attempt=$i" -o "$RUNNER_TEMP/appcore-management-asset" && cmp -s "dashboard/$file" "$RUNNER_TEMP/appcore-management-asset"; then good=true; break; fi
+              sleep 3
+            done
+            test "$good" = true
+          done
+          printf '%s\n' "Verified AppCore Hosting, Firestore rules, neutral public state and rollback baseline. No prices, customer notices, AI activation or APK distribution." >> "$GITHUB_STEP_SUMMARY"
