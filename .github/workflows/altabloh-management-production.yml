@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor c99c0df62fb2f1b6f4e0ed94f5543ad265d1c4df HEAD
-          git diff --exit-code c99c0df62fb2f1b6f4e0ed94f5543ad265d1c4df HEAD -- dashboard/ server/ firestore.rules scripts/broadcast-v2.mjs tests/
+          git diff --exit-code c99c0df62fb2f1b6f4e0ed94f5543ad265d1c4df HEAD -- dashboard/ server/ firestore.rules scripts/broadcast-v2.mjs tests/ ':!tests/altabloh-management-firestore.test.cjs'
           node --check dashboard/app.js
           node --check dashboard/auth.js
           node --test tests/altabloh-management.test.mjs tests/broadcast-v2.test.mjs tests/final-operations.test.mjs

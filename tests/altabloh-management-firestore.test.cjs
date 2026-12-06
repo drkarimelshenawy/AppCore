@@ -1,3 +1,4 @@
+const assert=require('node:assert/strict');
 const {test,before,after}=require('node:test');
 const fs=require('node:fs');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
