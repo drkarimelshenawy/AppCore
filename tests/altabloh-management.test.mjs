@@ -14,7 +14,7 @@ test('public endpoint provides exact stable defaults, and production wire exclud
  const req=new Request('https://test.invalid/api/v1/apps/altabloh/management');
  assert.deepEqual(await (await readAlTablohManagement(req,async()=>new Response(null,{status:404}))).json(),defaultAlTablohManagement());
  const r=await readAlTablohManagement(req,async(url,options)=>{
-  assert.match(url,/documents\/alTablohManagement\/production$/);assert.equal(options.redirect,'error');
+  assert.match(url,/documents\/alTablohManagement\/production$/);assert.equal(options.redirect,'manual');
   return Response.json({name:firestoreDoc,fields});
  });
  assert.equal(r.headers.get('Cache-Control'),'no-store');

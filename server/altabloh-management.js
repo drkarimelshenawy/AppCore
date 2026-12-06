@@ -15,13 +15,14 @@ function decode(fields){
 }
 export async function readAlTablohManagement(request,fetchImpl=(...a)=>globalThis.fetch(...a)){
  if(request.method!=='GET')return new Response(null,{status:405,headers:{...headers,Allow:'GET'}});
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),5000);
  try{
-  const r=await fetchImpl(url,{redirect:'error',signal:AbortSignal.timeout(5000)});
+  const r=await fetchImpl(url,{redirect:'manual',signal:controller.signal});
   if(r.status===404)return Response.json(publicManagementFromStorage(null),{headers});
   if(!r.ok)return new Response(null,{status:503,headers});
   const raw=await r.text();if(raw.length>12000)throw Error('invalid-size');
   const data=JSON.parse(raw);if(data.name!=='projects/appcore-2026/databases/(default)/documents/alTablohManagement/production')throw Error('invalid-path');
   const config=publicManagementFromStorage(decode(data.fields),Date.parse);
   return Response.json(config,{headers});
- }catch{return new Response(null,{status:503,headers})}
+ }catch{return new Response(null,{status:503,headers})}finally{clearTimeout(timer)}
 }
