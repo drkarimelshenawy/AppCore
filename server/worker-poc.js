@@ -4,6 +4,7 @@ import {createGithubWif} from './google-wif.js';
 import {KeepAlive,PULSE_CRON} from './keepalive/engine.js';
 import {keepAliveAdmin,pulseStub,isSona3Preview} from './keepalive/gateway.js';
 export {KeepAlive};
+import {readAlTablohManagement} from './altabloh-management.js';
 import {readPublicConfig} from './public-config.js';
 import {ownerDispatch,scheduledOperations,ownerOperationStatus,ownerOperationHistory} from './operation-dispatch.js';
 import {ownerIntegrationStatus} from './integration-status.js';
@@ -33,6 +34,7 @@ async function run(){return Promise.all(endpoints.map(probe));}
 export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
+  if(path==='/api/v1/apps/altabloh/management')return readAlTablohManagement(request);
   const accountRoute=/^\/api\/v1\/apps\/(hatchtracker|exmore|altabloh)\/registered-account$/.exec(path);
   if(accountRoute)return registeredAccountRequest(request,env,accountRoute[1]);
   if(path==='/internal/registered-accounts-proof')return accountGatewayProof(request,env,{acquire:createGithubWif()});

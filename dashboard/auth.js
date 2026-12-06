@@ -1,3 +1,4 @@
+import {alTablohManagementStore} from './altabloh-management.mjs';
 import {broadcastStore} from './broadcast-store.mjs?v=notice-recovery-1';
 import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=operation-timeline-4';
 import {summarizeInstallations} from './installation-contract.mjs';
@@ -746,6 +747,7 @@ window.appcoreStageApk=async(app,file,confirm)=>{
  return {...staged,confirm:true};
 };
 
+window.appcoreAlTablohManagement=alTablohManagementStore({db,doc,getDoc:getDocFromServer,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
 window.appcoreBroadcastV2=broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
 window.appcoreUniversalInstallations=async(app,platform)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app),target=project+'_'+platform;

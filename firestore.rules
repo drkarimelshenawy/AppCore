@@ -624,10 +624,60 @@ service cloud.firestore {
       && release.state == 'published' && release.versionCode == d.versionCode && release.stopped == false
       && release.availableAt is int && release.availableAt >= 0 && release.availableAt <= request.time.toMillis();
   }
+
+  match /alTablohManagement/{id} {
+    function exact(m, fields) { return m is map && m.keys().hasAll(fields) && m.keys().hasOnly(fields); }
+    function validPrice(p) { return p is int && p >= 1 && p <= 100000; }
+    function featuresValid(f) {
+      return exact(f,['assistant','drive','autohome']) && f.assistant in ['hidden','off','beta','final']
+        && f.drive in ['hidden','off','on'] && f.autohome in ['hidden','off','on'];
+    }
+    function defaults(f) { return f.assistant == 'beta' && f.drive == 'on' && f.autohome == 'on'; }
+    function base(d) {
+      return exact(d,['schemaVersion','revision','features','fuel','updatedAt']) && d.schemaVersion == 1
+        && d.revision is int && d.revision >= 1 && d.revision <= 2147483647
+        && d.updatedAt == request.time && featuresValid(d.features);
+    }
+    function validFuel(f, next) {
+      return exact(f,['revision','publishedAt','prices','notificationId'])
+        && f.revision is int && f.revision == next && f.publishedAt == request.time
+        && f.notificationId is string && f.notificationId.matches('6f9f756c-4533-5000-8400-[0-9a-f]{12}')
+        && exact(f.prices,['petrol80','petrol92','petrol95','diesel','cng'])
+        && validPrice(f.prices.petrol80) && validPrice(f.prices.petrol92) && validPrice(f.prices.petrol95)
+        && validPrice(f.prices.diesel) && validPrice(f.prices.cng);
+    }
+    function oneFuelNotice(f) {
+      let p = /databases/$(database)/documents/simpleBroadcastJobs/$(f.notificationId);
+      let n = getAfter(p).data;
+      return !exists(p) && n.projectId == 'altabloh' && n.platform == 'android' && n.audience == 'all' && n.versionCode == 0
+        && n.fuelRevision == f.revision && n.status == 'queued' && n.createdAt == request.time;
+    }
+    function canCreate(d) {
+      return d.revision == 1 && (d.fuel == null || (defaults(d.features) && validFuel(d.fuel,1) && oneFuelNotice(d.fuel)));
+    }
+    function canUpdate(d,old) {
+      return d.revision == old.revision + 1 && (
+        (d.fuel == old.fuel && d.features != old.features) ||
+        (d.features == old.features && validFuel(d.fuel,old.fuel == null ? 1 : old.fuel.revision + 1)
+          && (old.fuel == null || d.fuel.prices != old.fuel.prices) && oneFuelNotice(d.fuel))
+      );
+    }
+    allow get: if id == 'production';
+    allow list, delete: if false;
+    allow create: if owner() && id == 'production' && base(request.resource.data) && canCreate(request.resource.data);
+    allow update: if owner() && id == 'production' && base(request.resource.data) && canUpdate(request.resource.data,resource.data);
+  }
+
   match /simpleBroadcastJobs/{id} {
+    function validFuelNotice(d) {
+      let f = getAfter(/databases/$(database)/documents/alTablohManagement/production).data.fuel;
+      return d.projectId == 'altabloh' && d.platform == 'android' && d.audience == 'all' && d.versionCode == 0
+        && d.fuelRevision is int && d.fuelRevision >= 1 && f.revision == d.fuelRevision && f.notificationId == id && f.publishedAt == request.time;
+    }
     function valid() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt'])
+      return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt','fuelRevision'])
+        && (!('fuelRevision' in d) || validFuelNotice(d))
         && d.projectId in ['exmore','altabloh','sona3','hatchtracker'] && d.audience in ['all','version','update']
         && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience in ['version','update'] && d.versionCode > 0 && d.versionCode <= 2100000000))
         && (d.audience != 'update' || validUpdateNotice(d))

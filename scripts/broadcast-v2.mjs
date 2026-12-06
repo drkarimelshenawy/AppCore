@@ -1,4 +1,5 @@
 // Android opt-in topics; Web reuses existing private tokens with explicit general-message consent.
+import {fuelNoticeJobId,fuelNoticeTitle,fuelNoticeBody} from '../dashboard/altabloh-management.mjs';
 import {pathToFileURL} from 'node:url';
 import {broadcastTarget,providerTarget,matchesPublishedUpdate,updateNoticeMessage,validUpdateNoticeJobId} from '../dashboard/broadcast-contract.mjs';
 const root='projects/appcore-2026/databases/(default)/documents',fsBase='https://firestore.googleapis.com/v1/'+root;
@@ -9,11 +10,18 @@ const s=stringValue=>({stringValue}),ts=timestampValue=>({timestampValue}),n=val
 export const WEB_BROADCAST_LIMIT=200;
 // Shared production and explicitly selected single-installation V2 probe payload.
 export function sona3BroadcastMessage(target,id,v,ttl=86400){return {...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'sona3',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:String(ttl)+'s'},webpush:{headers:{TTL:String(ttl)}}};}
+export function fuelPricesMessage(id,revision){
+ if(id!==fuelNoticeJobId(revision))throw Error('Invalid fuel notice ID');
+ return {topic:'appcore_v2_altabloh_android_fuel_prices_v1',data:{type:'appcore_fuel_prices_v1',appcoreNotificationId:id,projectId:'altabloh',fuelRevision:String(revision),route:'#/settings/fuel',title:fuelNoticeTitle,body:fuelNoticeBody},
+ android:{priority:'HIGH',ttl:'86400s',collapseKey:'altabloh-fuel-prices'}};
+}
 export function readBroadcast(fields,now){
  const project=text(fields,'projectId'),platform=text(fields,'platform'),audience=text(fields,'audience'),versionCode=Number(fields?.versionCode?.integerValue),title=text(fields,'title'),body=text(fields,'body'),created=Date.parse(fields?.createdAt?.timestampValue);
  const scope=broadcastTarget(project,platform,audience,versionCode);
  if(text(fields,'status')!=='queued'||!title?.trim()||title.length>80||!body?.trim()||body.length>400||!Number.isFinite(created)||created>now||now-created>86400000)throw Error('Invalid or expired broadcast');
- return {project,platform,audience,versionCode,title,body,scope};
+ const fuelRevision=Object.hasOwn(fields,'fuelRevision')?Number(fields.fuelRevision?.integerValue):null;
+ if(fuelRevision!==null&&(!Number.isSafeInteger(fuelRevision)||fuelRevision<1||fuelRevision>2147483647||project!=='altabloh'||platform!=='android'||audience!=='all'||versionCode!==0||title!==fuelNoticeTitle||body!==fuelNoticeBody))throw Error('Invalid fuel broadcast');
+ return {project,platform,audience,versionCode,title,body,scope,...(fuelRevision!==null?{fuelRevision}:{})};
 }
 export function eligibleWeb(fields,v,now){
  const code=Number(fields?.versionCode?.integerValue),seen=Date.parse(fields?.lastSeen?.timestampValue);
@@ -35,6 +43,15 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
   const app=await request(fsBase+'/apps/'+legacy),modules=app.fields?.modules?.arrayValue?.values;
   if(app.name!==root+'/apps/'+legacy||!modules?.some(m=>m.stringValue==='notifications'))throw Error('Notifications disabled');
   // Owner-approved broadcasts do not require prior acceptance evidence. Do not modify the evidence registry.
+  if(v.fuelRevision){
+   if(id!==fuelNoticeJobId(v.fuelRevision))throw Error('Invalid fuel notification approval');
+   const config=await request(fsBase+'/alTablohManagement/production','GET',undefined,true);
+   const f=config?.fields?.fuel?.mapValue?.fields;
+   if(config?.name!==root+'/alTablohManagement/production'||Number(f?.revision?.integerValue)!==v.fuelRevision||text(f,'notificationId')!==id){
+    await update(name,{status:s('stale_fuel_prices'),finishedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});
+    return {status:'stale_fuel_prices'};
+   }
+  }
   if(v.audience==='update'){
    if(!await validUpdateNoticeJobId(id,v.project,v.versionCode)||!modules.some(m=>m.stringValue==='releases'))throw Error('Invalid update notification approval');
    const latest=await request(fsBase+'/simpleReleases/'+v.project+'_android_production','GET',undefined,true);
@@ -57,11 +74,11 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const message=v.fuelRevision?fuelPricesMessage(id,v.fuelRevision):v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
    const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };
-  if(wantsAndroid){try{androidReceipt=await send(providerTarget(v.project,'android',v.audience,v.versionCode));androidAccepted=true}catch{uncertain++}}
+  if(wantsAndroid){try{androidReceipt=await send(v.fuelRevision?{}:providerTarget(v.project,'android',v.audience,v.versionCode));androidAccepted=true}catch{uncertain++}}
   async function sendWeb(uid){
    try{
     const latest=await request(fsBase+'/'+registry+uid,'GET',undefined,true);
