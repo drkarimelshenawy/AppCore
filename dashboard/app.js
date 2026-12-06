@@ -333,8 +333,8 @@ function appWorkspace(a){
  const back=action('كل التطبيقات',()=>navigate('apps'));back.classList.add('app-back');back.prepend(icon('arrow'));h.append(back);
  const accountRequested=appTab==='accounts';if(accountRequested)appTab='devices';
  const available=appTabs(a);if(!available.some(([k])=>k===appTab))appTab='summary';writeUiPreference('app',a.id);writeUiPreference('tab:'+a.id,accountRequested&&appTab==='devices'&&hasAccountScope(a)?'accounts':appTab);
- const order=['summary','notifications','releases','remote','devices','analytics','operations','audit'];
- const glyphFor={summary:'home',notifications:'bell',releases:'download',remote:'settings',devices:'device',analytics:'chart',operations:'workflow',audit:'terminal'};
+ const order=['summary','notifications','releases','remote','management','devices','analytics','operations','audit'];
+ const glyphFor={summary:'home',notifications:'bell',releases:'download',remote:'settings',management:'layers',devices:'device',analytics:'chart',operations:'workflow',audit:'terminal'};
  const navBox=el('div',undefined,'app-section-navigation'),t=el('div',undefined,'tabs app-section-strip');t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');
  let selectedTab;
  for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const label=entry[1],ico=glyphFor[key]||'layers';const b=action(label==='التحكم عن بُعد'?'التحكم':label,()=>navigate(a.id,key));b.prepend(icon(ico));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));if(key===appTab)selectedTab=b;t.append(b)}
