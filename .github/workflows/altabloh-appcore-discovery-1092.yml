@@ -13,7 +13,7 @@ jobs:
   distribute:
     if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1092-20261206'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     env:
       SIGNER: d37d7e20cddce4324f0f6f5d88b0995773fbacf4f1d898351d06887e3194eda3
     steps:
@@ -56,6 +56,7 @@ jobs:
           packages: 'platform-tools build-tools;36.0.0'
       - name: Retrieve and independently verify existing signed APK
         env:
+          PUBLISH_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ secrets.APPCORE_CLIENT_EVIDENCE_TOKEN }}
         run: |
           set -euo pipefail
@@ -63,8 +64,38 @@ jobs:
           repo=drkarimelshenawy/3al-Tabloh
           gh api "repos/$repo/actions/runs/47713435548" | jq -e '.head_sha=="98c15b5b47d27be60cfe0ee6db5ae3737086a256" and .conclusion=="success"' >/dev/null
 
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
+          openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
+          # Only the public half leaves this runner. The private key is never stored remotely.
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1092-handoff-public-key" '{message:"Publish ephemeral APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/landscape-1092-handoff.pem" --input - >/dev/null
+          for attempt in {1..40}; do
+            seal_run=$(gh api "repos/$repo/actions/workflows/qa-transfer-landscape-1092.yml/runs?branch=qa/altabloh-1092-transfer-20261206&per_page=10" | jq -r '.workflow_runs[]|select(.head_sha=="0e70f8e847be95f533c5384c218461883b7c9f16" and .conclusion=="success")|.id' | head -n1)
+            if [ -n "$seal_run" ]; then break; fi
+            sleep 8
+          done
+          test -n "$seal_run"
+          seal_job=$(gh api "repos/$repo/actions/runs/$seal_run/jobs" | jq -er '.jobs[]|select(.name=="seal" and .conclusion=="success")|.id')
+          gh api "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
+          python - "$work" "$RUNNER_TEMP/al-tabloh-1092-qa.zip" <<'PY'
+          import base64, json, pathlib, re, subprocess, sys, urllib.parse
+          work=pathlib.Path(sys.argv[1])
+          log=(work/'transfer.log').read_text()
+          rows=re.findall(r'ALTABLOH_SEALED=(\["[A-Za-z0-9+/=]+"(?:,"[A-Za-z0-9+/=]+")*\])',log)
+          assert len(rows)==1, 'Missing sealed payload'
+          blocks=json.loads(rows[0])
+          assert 1<=len(blocks)<=30, 'Unexpected sealed payload size'
+          data=b''.join(subprocess.check_output(['openssl','pkeyutl','-decrypt','-inkey',str(work/'private.pem'),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode(x,validate=True)) for x in blocks)
+          url=data.decode('ascii')
+          parsed=urllib.parse.urlsplit(url)
+          assert parsed.scheme=='https' and parsed.hostname in {'release-assets.githubusercontent.com','objects.githubusercontent.com'} and not parsed.username and not parsed.password and not any(x in url for x in '\n\r"\\')
+          cmd=['curl','-fsS','--max-time','90','--proto','=https','--config','-','-o',sys.argv[2]]
+          subprocess.run(cmd,input=('url = "'+url+'"\n').encode(),check=True)
+          PY
           mkdir -p "$RUNNER_TEMP/original"
-          gh release download "qa-altabloh-1092-98c15b5b47d27be60cfe0ee6db5ae3737086a256" --repo "$repo" --pattern al-tabloh-1092-qa.zip --dir "$RUNNER_TEMP"
           unzip -q "$RUNNER_TEMP/al-tabloh-1092-qa.zip" -d "$RUNNER_TEMP/original"
           grep -Fx '98c15b5b47d27be60cfe0ee6db5ae3737086a256' "$RUNNER_TEMP/original/verified-apk/SOURCE-COMMIT.txt"
           cp "$RUNNER_TEMP/original/verified-apk/AlTabloh-1.0.9.2-QA-signed.apk" "$RUNNER_TEMP/signed.apk"
