@@ -748,7 +748,7 @@ window.appcoreStageApk=async(app,file,confirm)=>{
 };
 
 window.appcoreAlTablohManagement=alTablohManagementStore({db,doc,getDoc:getDocFromServer,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
-window.appcoreBroadcastV2=broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
+window.appcoreBroadcastV2=broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,getFreshDoc:getDocFromServer,runTransaction,serverTimestamp,assertOwner:requireSimpleOwner,dispatch:(...args)=>window.appcoreDispatchOperation(...args),publicOrigin:()=>['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin)});
 window.appcoreUniversalInstallations=async(app,platform)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app),target=project+'_'+platform;
  if(!['exmore_android','altabloh_android','altabloh_web','sona3_android','sona3_web'].includes(target))throw Error('Unsupported target');

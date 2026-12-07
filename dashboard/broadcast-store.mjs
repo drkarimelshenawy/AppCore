@@ -1,5 +1,6 @@
 import {broadcastTarget,supportsBroadcast,broadcastPlatforms,updateNotice,matchesPublishedUpdate,updateNoticeId,validUpdateNoticeJobId} from './broadcast-contract.mjs?v=update-notice-auto-2';
-export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner,dispatch,publicOrigin,uuid=()=>crypto.randomUUID()}){
+const uuidPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,getFreshDoc=getDoc,runTransaction,serverTimestamp,assertOwner,dispatch,publicOrigin,uuid=()=>crypto.randomUUID()}){
  return async (action,input)=>{
   const check=assertOwner(),project=input.projectId;
   broadcastPlatforms(project,'all');
@@ -12,6 +13,12 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    // Limit applies before local filtering; no global audience estimates.
    const r=await getDocs(query(collection(db,'simpleBroadcastJobs'),orderBy('createdAt','desc'),limit(50)));check();
    return r.docs.map(d=>({id:d.id,...d.data()})).filter(d=>d.projectId===project);
+  }
+  if(action==='read'){
+   if(!uuidPattern.test(input.id||''))throw Error('Invalid request');
+   const d=(await getFreshDoc(doc(db,'simpleBroadcastJobs',input.id))).data();check();
+   if(!d||d.projectId!==project)throw Error('Broadcast not available');
+   return {id:input.id,...d};
   }
   if(action==='readUpdate'){
    const id=input.id||await updateNoticeId(project,input.versionCode);
@@ -60,12 +67,18 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    if(input.audience==='update')throw Error('Use dedicated update approval');
    const title=input.title?.trim(),body=input.body?.trim();
    if(!title||title.length>80||!body||body.length>400)throw Error('Invalid notification');
-   const id=uuid(),ref=doc(db,'simpleBroadcastJobs',id);
-   await runTransaction(db,async tx=>{
-    const a=await tx.get(doc(db,'apps',app));check();
+   const id=input.requestId??uuid();if(!uuidPattern.test(id))throw Error('Invalid request ID');
+   const ref=doc(db,'simpleBroadcastJobs',id);
+   return runTransaction(db,async tx=>{
+    const [a,prior]=await Promise.all([tx.get(doc(db,'apps',app)),tx.get(ref)]);check();
     if(!a.data()?.modules?.includes('notifications'))throw Error('Notifications disabled');
-    tx.set(ref,{...target.job,title,body,status:'queued',createdAt:serverTimestamp()});
-   });return {id,status:'queued'};
+    if(prior.exists()){
+     const d=prior.data();
+     if(d.fuelRevision||d.title!==title||d.body!==body||Object.entries(target.job).some(([k,v])=>v!==d[k]))throw Error('Request ID already belongs to another approval');
+     return {id,status:d.status,existing:true};
+    }
+    tx.set(ref,{...target.job,title,body,status:'queued',createdAt:serverTimestamp()});return {id,status:'queued',existing:false};
+   });
   }
   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(input.id||''))throw Error('Invalid request');
   const ref=doc(db,'simpleBroadcastJobs',input.id);

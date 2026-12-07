@@ -177,11 +177,11 @@ function broadcastV2Panel(a,audienceType='all'){
  const p=card(audienceType==='version'?'إشعار حسب الإصدار':'إشعار جماعي',audienceType==='version'?'حدد رقم بناء الإصدار المستهدف.':'أرسل إشعارًا للمشتركين المؤهلين.');
  p.classList.add('notification-composer');
  const projectId=a.id==='3al-tabloh'?'altabloh':a.id,platform=el('select'),audience=el('select'),version=el('input'),title=el('input'),body=el('textarea'),status=el('p'),history=el('div'),preview=el('div',undefined,'notification-preview'),readinessText=el('div',undefined,'notification-readiness');
- let caps={},busy=false,reviewed=false,readiness='loading',historyBusy=false,activeJobs=new Set(),latestJob=null;
+ let caps={},busy=false,reviewed=false,readiness='loading',historyBusy=false,activeJobs=new Set(),latestJob=null,requestId=null,lastSubmitted=null;
  const platforms=['exmore','hatchtracker'].includes(a.id)?['android']:['android','web'];
  const platformName=k=>({android:'Android',web:'Web',all:'كل المنصات'})[k]||k;
  for(const k of [...platforms,...(platforms.length>1?['all']:[])]){const o=el('option',platformName(k));o.value=k;platform.append(o)}
- if(platforms.length>1)platform.value='all';
+ if(platforms.length>1)platform.value=projectId==='altabloh'?'android':'all';
  for(const [k,l] of (audienceType==='version'?[['version','إصدار محدد']]:[['all','كل المشتركين المؤهلين']])){const o=el('option',l);o.value=k;audience.append(o)}
  version.type='number';version.min='1';version.max='2100000000';version.placeholder='مثال: 62010';title.maxLength=80;title.placeholder='عنوان الإشعار';body.maxLength=400;body.placeholder='اكتب رسالة عامة بدون بيانات شخصية';status.setAttribute('role','status');
  readinessText.setAttribute('aria-live','polite');
@@ -189,6 +189,7 @@ function broadcastV2Panel(a,audienceType='all'){
  const versionRow=label('رقم بناء الإصدار المستهدف',version);
  const api=(action,input={})=>window.appcoreBroadcastV2(action,{projectId,...input});
  const enabled=()=>true;
+ const draftKey=()=>JSON.stringify([platform.value,audience.value,version.value,title.value.trim(),body.value.trim()]);
  const scopeText=()=>platformName(platform.value)+' · '+(audience.value==='version'?'بناء '+version.value:'كل المشتركين المؤهلين');
  const gate=el('p',undefined,'notification-gate');
  function refresh(){
@@ -202,13 +203,16 @@ function broadcastV2Panel(a,audienceType='all'){
    if(readiness==='ready'&&!ok)readinessText.append(el('small',platformName(k)+' — الاستقبال غير مؤكد؛ الاختبار اختياري.'));
   }
   gate.textContent='الإرسال متاح للمالك بعد المعاينة والتأكيد. حالة اختبار الاستقبال للمعلومات فقط؛ قبول FCM لا يثبت الوصول.';
+  if(projectId==='altabloh'&&platform.value==='all')gate.textContent+=' اختيار كل المنصات يرسل إلى Android وWeb؛ لو الاتنين مشتركين على نفس الهاتف ممكن يظهر تنبيه من كل منصة.';
   gate.dataset.ready=String(enabled());
   load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';
  }
- function reset(){reviewed=false;preview.replaceChildren();latestJob=null;status.textContent='';delete status.dataset.state;refresh()}
+ function reset(){requestId=null;reviewed=false;preview.replaceChildren();latestJob=null;receiptRefresh.hidden=true;status.textContent='';delete status.dataset.state;refresh()}
  const send=action('معاينة الإشعار',()=>{
   if(busy)return;const code=audience.value==='version'?Number(version.value):0;
   if(!title.value.trim()||!body.value.trim()||audience.value==='version'&&(!Number.isSafeInteger(code)||code<1||code>2100000000)){status.textContent='أكمل العنوان والرسالة ورقم البناء عند استهداف إصدار.';return}
+  if(lastSubmitted===draftKey()){status.textContent='تم حفظ نفس الرسالة بالفعل. راجع سجل الإرسال بدل إنشاء نسخة مكررة.';return}
+  requestId??=crypto.randomUUID();
   preview.replaceChildren(el('small',a.name+' • '+scopeText()),el('strong',title.value.trim()),el('p',body.value.trim()));reviewed=true;
   status.textContent='راجع الرسالة قبل الإرسال.';refresh();
  });
@@ -217,18 +221,39 @@ function broadcastV2Panel(a,audienceType='all'){
   if(!confirmScoped(a,'إرسال الإشعار إلى المستلمين المحددين؟',scopeText()))return;
   busy=true;for(const n of [platform,audience,version,title,body])n.disabled=true;refresh();
   let queued;
-  try{queued=await api('queue',{platform:platform.value,audience:audience.value,versionCode:code,title:title.value,body:body.value,confirm:true});reviewed=false;preview.replaceChildren();activeJobs.add(queued.id);latestJob=queued.id;status.dataset.state='sending';status.textContent='جارٍ إرسال الطلب…';const result=await api('send',{id:queued.id,confirm:true});status.textContent=result.status==='requested'?'تم طلب الإرسال. تابع الحالة في السجل.':'لم يتأكد التشغيل. تابع السجل ولا تكرر الطلب.';await loadHistory();followLatest(queued.id)}
-  catch(e){status.textContent=queued?'تم حفظ الطلب؛ لم يتأكد تشغيله. تابع السجل دون تكرار.':'تعذر حفظ الطلب: '+e.message}
+  try{
+   queued=await api('queue',{platform:platform.value,audience:audience.value,versionCode:code,title:title.value,body:body.value,requestId,confirm:true});
+   lastSubmitted=draftKey();reviewed=false;preview.replaceChildren();latestJob=queued.id;
+   status.dataset.state=queued.status;status.textContent=states[queued.status]||'حالة غير مؤكدة';
+   receiptRefresh.hidden=false;
+   if(!queued.existing&&queued.status==='queued'){
+    activeJobs.add(queued.id);
+    const result=await api('send',{id:queued.id,confirm:true});
+    if(result.status!=='requested')status.textContent='الطلب محفوظ؛ التشغيل غير مؤكد. تابع حالة نفس الطلب.';
+   }
+   void followLatest(queued.id);void loadHistory();
+  }catch{
+   status.textContent=queued?'تم حفظ الطلب؛ لم يتأكد تشغيله. تابع حالة نفس الطلب.':'تعذر تأكيد حفظ الطلب؛ استخدام نفس الطلب يمنع إنشاء نسخة ثانية.';
+   if(queued)void followLatest(queued.id);
+  }
   finally{busy=false;for(const n of [platform,audience,version,title,body])n.disabled=false;refresh()}
  },true);
- const states={queued:'قيد الانتظار',sending:'جارٍ الإرسال',accepted_by_fcm:'أُرسل للمزود — الوصول غير مؤكد',cancelled:'ملغى',unknown_or_failed:'إرسال غير مؤكد — لا تكرر',no_eligible_recipients:'لا يوجد مستلمون مؤهلون',blocked_capacity:'تجاوز حد الدفعة'};
+ const states={queued:'قيد الانتظار',sending:'جارٍ الإرسال',accepted_by_fcm:'قبله FCM — وصوله للجهاز غير مؤكد',partially_accepted:'قبله FCM لبعض المسارات فقط',failed_by_fcm:'رفض FCM طلب الإرسال',cancelled:'ملغى',unknown_or_failed:'إرسال غير مؤكد — لا تكرر',no_eligible_recipients:'لا يوجد مستلمون مؤهلون',stale_fuel_prices:'الأسعار استُبدلت بتسعيرة أحدث',blocked_capacity:'تجاوز حد الدفعة'};
+ function showReceipt(d){
+  const accepted=d.androidAccepted===true||Number(d.webAccepted)>0;
+  const evidence=accepted?' • FCM قبِل '+[(d.androidAccepted===true?'طلب Android':''),(Number(d.webAccepted)>0?d.webAccepted+' طلب Web':'')].filter(Boolean).join(' و'):'';
+  const receipt=d.status==='accepted_by_fcm'?'':evidence;
+  const timestamp=d.finishedAt?.toDate?.()?.toLocaleString();
+  return (states[d.status]||'حالة غير مؤكدة')+receipt+(timestamp?' · '+timestamp:'');
+ }
  async function loadHistory(){
   if(historyBusy)return;historyBusy=true;historyLoad.disabled=true;historyLoad.textContent='جارٍ تحميل السجل…';
   try{const rows=await api('list');history.replaceChildren();if(!rows.length)history.append(empty('لا توجد طلبات في العينة الأخيرة.'));
    for(const d of rows){
     const c=card(d.title,platformName(d.platform)+' · '+(d.audience==='update'?'إشعار تحديث · بناء '+d.versionCode:d.audience==='version'?'بناء '+d.versionCode:'كل المشتركين المؤهلين'));
-    if(d.id===latestJob){status.textContent=states[d.status]||'حالة غير مؤكدة';status.dataset.state=d.status;}c.classList.add('notification-history-item');c.append(el('p',d.body||''),badge(states[d.status]||'حالة غير مؤكدة',d.status==='accepted_by_fcm'?'good':d.status==='queued'||d.status==='sending'?'warn':'neutral'));
-    if(d.createdAt?.toDate)c.append(el('small',d.createdAt.toDate().toLocaleString()));
+    c.classList.add('notification-history-item');c.append(el('p',d.body||''),badge(showReceipt(d),d.status==='accepted_by_fcm'?'good':d.status==='queued'||d.status==='sending'?'warn':'neutral'));
+    if(d.createdAt?.toDate)c.append(el('small','أُنشئ: '+d.createdAt.toDate().toLocaleString()));
+    if(d.claimedAt?.toDate)c.append(el('small','بدأ التنفيذ: '+d.claimedAt.toDate().toLocaleString()));
     if(d.status==='queued'){
      const result=el('p');result.setAttribute('role','status');
      const run=action('تشغيل الإرسال',async()=>{
@@ -246,14 +271,28 @@ function broadcastV2Panel(a,audienceType='all'){
   finally{historyBusy=false;historyLoad.disabled=false;historyLoad.textContent='تحديث سجل الإرسال'}
  }
  const load=action('إعادة فحص الجاهزية',async()=>{if(load.disabled)return;readiness='loading';caps={};refresh();try{caps=await api('capabilities');readiness='ready'}catch{readiness='error'}finally{refresh()}});
- function followLatest(id,attempt=0){if(typeof window.setTimeout!=='function'||attempt>=15)return;window.setTimeout(async()=>{if(latestJob!==id||!p.isConnected)return;await loadHistory();if(['queued','sending',undefined].includes(status.dataset.state))followLatest(id,attempt+1)},4000)}
+ async function followLatest(id,attempt=0){
+  if(latestJob!==id||!p.isConnected)return;
+  let pending=true;
+  try{
+   const saved=await api('read',{id});
+   if(latestJob!==id||!p.isConnected)return;
+   status.dataset.state=saved.status;status.textContent=showReceipt(saved);pending=['queued','sending'].includes(saved.status);
+   if(!pending){activeJobs.delete(id);void loadHistory()}
+  }catch{
+   if(latestJob!==id||!p.isConnected)return;
+   status.textContent='تعذر تحديث الحالة من الخادم؛ لا تُعد الإرسال.';
+  }
+  if(pending&&attempt<15&&typeof window.setTimeout==='function')window.setTimeout(()=>followLatest(id,attempt+1),4000);
+ }
+ const receiptRefresh=action('حدّث حالة هذا الطلب',()=>latestJob?followLatest(latestJob,15):undefined);receiptRefresh.hidden=true;
  const historyLoad=action('تحديث سجل الإرسال',loadHistory);
  const historyFold=fold('سجل الإرسال',historyLoad,history);
  const scope=el('div',undefined,'notification-scope');scope.append(label('المنصة',platform),label('المستلمون',audience));
  const readinessBox=el('div',undefined,'notification-readiness-box');readinessBox.append(readinessText,gate,load);
  const buttons=el('div',undefined,'daily-actions notification-actions');buttons.append(send);const edit=action('تعديل الرسالة',()=>{reset()});edit.classList.add('notification-edit');const confirmActions=el('div',undefined,'daily-actions notification-actions');confirmActions.append(approve,edit);
  const limits=fold('معلومات وإعدادات إضافية',readinessBox,el('small','حد Web: 200 موافقة لكل دفعة. قبول المزود لا يثبت الوصول.'));
- status.classList.add('notification-result');p.append(step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status),historyFold,limits);
+ status.classList.add('notification-result');p.append(step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status,receiptRefresh),historyFold,limits);
  for(const n of [platform,audience,version,title,body])n.addEventListener('input',reset);
  // Allow first read even though readiness is initially loading.
  readiness='idle';refresh();void load.onclick();void loadHistory();return p;

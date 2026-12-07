@@ -15,6 +15,17 @@ export function fuelPricesMessage(id,revision){
  return {topic:'appcore_v2_altabloh_android_fuel_prices_v1',data:{type:'appcore_fuel_prices_v1',appcoreNotificationId:id,projectId:'altabloh',fuelRevision:String(revision),route:'#/settings/fuel',title:fuelNoticeTitle,body:fuelNoticeBody},
  android:{priority:'HIGH',ttl:'86400s',collapseKey:'altabloh-fuel-prices'}};
 }
+export const ALTABLOH_NATIVE_NOTICE_TOPIC='appcore_v2_altabloh_android_native_v2';
+export function altablohAndroidMessages(id,v){
+ const {topic}=providerTarget('altabloh','android',v.audience,v.versionCode);
+ const scope="'"+topic+"' in topics",mode="'"+ALTABLOH_NATIVE_NOTICE_TOPIC+"' in topics";
+ // Mutually exclusive on the subscription snapshot. App-managed delivery goes first so
+ // an installation joining the capability topic mid-send cannot receive both paths.
+ return [
+  {condition:'('+scope+') && ('+mode+')',data:{type:'appcore_general_v2',notificationId:id,appcoreNotificationId:id,appId:'altabloh',projectId:'altabloh',title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}},
+  {condition:'('+scope+') && !('+mode+')',notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:'altabloh'},android:{notification:{tag:id},ttl:'300s'}},
+ ];
+}
 export function readBroadcast(fields,now){
  const project=text(fields,'projectId'),platform=text(fields,'platform'),audience=text(fields,'audience'),versionCode=Number(fields?.versionCode?.integerValue),title=text(fields,'title'),body=text(fields,'body'),created=Date.parse(fields?.createdAt?.timestampValue);
  const scope=broadcastTarget(project,platform,audience,versionCode);
@@ -29,10 +40,16 @@ export function eligibleWeb(fields,v,now){
 }
 export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now()}){
  if(!token)throw Error('Google credential required');
- async function request(url,method='GET',body,optional=false){
+ async function request(url,method='GET',body,optional=false,provider=false){
   const r=await fetchImpl(url,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
   if(optional&&r.status===404){await r.body?.cancel();return null}
-  if(!r.ok){await r.body?.cancel();throw Error('Provider request failed');}return r.json();
+  if(!r.ok){
+   await r.body?.cancel();
+   const error=Error('Provider request failed');
+   // These HTTP responses explicitly reject the request. Timeouts/5xx/429 remain
+   // uncertain and must never be retried automatically.
+   error.rejected=provider&&[400,401,403,404].includes(r.status);throw error;
+  }return r.json();
  }
  const update=(name,fields,currentDocument)=>request(fsBase+':commit','POST',{writes:[{update:{name,fields},updateMask:{fieldPaths:Object.keys(fields)},currentDocument}]});
  return async id=>{
@@ -69,16 +86,22 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    ids=[...new Set(docs.filter(d=>d.name?.startsWith(prefix)&&eligibleWeb(d.fields,v,clock())).map(d=>d.name.slice(prefix.length)).filter(uid=>uidPattern.test(uid)))];
   }
   await update(name,{status:s('sending'),claimedAt:ts(new Date(clock()).toISOString())},{updateTime:doc.updateTime});
-  let androidAccepted=false,webAccepted=0,webSkipped=0,uncertain=0,androidReceipt='',seenTokens=new Set();
-  const send=async target=>{
+  let androidAccepted=false,webAccepted=0,webSkipped=0,uncertain=0,rejected=0,androidReceipts=[],seenTokens=new Set();
+  const send=async(target,override)=>{
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.fuelRevision?fuelPricesMessage(id,v.fuelRevision):v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
-   const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
+   const message=override||(v.fuelRevision?fuelPricesMessage(id,v.fuelRevision):v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):v.project==='hatchtracker'?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:'hatchtracker',audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}});
+   const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message},false,true);
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };
-  if(wantsAndroid){try{androidReceipt=await send(v.fuelRevision?{}:providerTarget(v.project,'android',v.audience,v.versionCode));androidAccepted=true}catch{uncertain++}}
+  const recordOutcome=e=>{if(e?.rejected)rejected++;else uncertain++};
+  if(wantsAndroid){
+   const messages=v.project==='altabloh'&&!v.fuelRevision&&v.audience!=='update'?altablohAndroidMessages(id,v):[null];
+   for(const message of messages){
+    try{androidReceipts.push(await send(v.fuelRevision||message?{}:providerTarget(v.project,'android',v.audience,v.versionCode),message));androidAccepted=true}catch(e){recordOutcome(e)}
+   }
+  }
   async function sendWeb(uid){
    try{
     const latest=await request(fsBase+'/'+registry+uid,'GET',undefined,true);
@@ -87,12 +110,13 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
     const subscription=await request(fsBase+'/'+tokenPath,'GET',undefined,true),t=text(subscription?.fields,v.project==='sona3'?'pushToken':'token');
     if(!subscription||subscription.name!==root+'/'+tokenPath||typeof t!=='string'||t.length<20||t.length>4096||v.project==='sona3'&&(text(subscription.fields,'platform')!=='web'||Number(subscription.fields.versionCode?.integerValue)!==Number(latest.fields.versionCode.integerValue))||seenTokens.has(t)){webSkipped++;return}
     seenTokens.add(t);await send({token:t});webAccepted++;
-   }catch{uncertain++}
+   }catch(e){recordOutcome(e)}
   }
   for(let i=0;i<ids.length;i+=8)await Promise.all(ids.slice(i,i+8).map(sendWeb));
-  const status=uncertain?'unknown_or_failed':androidAccepted||webAccepted?'accepted_by_fcm':'no_eligible_recipients';
-  await update(name,{status:s(status),androidAccepted:{booleanValue:androidAccepted},webAccepted:n(webAccepted),webSkipped:n(webSkipped),uncertain:n(uncertain),...(androidReceipt?{messageId:s(androidReceipt)}:{}),finishedAt:ts(new Date(clock()).toISOString())},{exists:true});
-  if(uncertain)throw Error('Partial or uncertain provider result; never auto-resend');
+  const accepted=androidAccepted||webAccepted>0;
+  const status=uncertain?'unknown_or_failed':rejected?(accepted?'partially_accepted':'failed_by_fcm'):accepted?'accepted_by_fcm':'no_eligible_recipients';
+  await update(name,{status:s(status),androidAccepted:{booleanValue:androidAccepted},webAccepted:n(webAccepted),webSkipped:n(webSkipped),uncertain:n(uncertain),...(rejected?{rejected:n(rejected)}:{}),...(androidReceipts.length?{messageId:s(androidReceipts[0]),androidAcceptedRequests:n(androidReceipts.length)}:{}),finishedAt:ts(new Date(clock()).toISOString())},{exists:true});
+  if(uncertain||rejected)throw Error('FCM rejected some requests or the result was uncertain; never auto-resend');
   return {status,androidAccepted,webAccepted,webSkipped,uncertain};
  };
 }
