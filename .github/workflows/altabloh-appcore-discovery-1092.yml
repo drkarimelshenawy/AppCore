@@ -71,15 +71,15 @@ jobs:
           openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
           # Only the public half leaves this runner. The private key is never stored remotely.
           key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1092-handoff-public-key" '{message:"Publish ephemeral APK handoff public key [skip ci]",content:$content,branch:$branch}')
-          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/landscape-1092-handoff.pem" --input - >/dev/null
+          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/landscape-1092-handoff-v2.pem" --input - >/dev/null
           for attempt in {1..40}; do
-            seal_run=$(gh api "repos/$repo/actions/workflows/qa-transfer-landscape-1092.yml/runs?branch=qa/altabloh-1092-transfer-20261206&per_page=10" | jq -r '.workflow_runs[]|select(.head_sha=="0e70f8e847be95f533c5384c218461883b7c9f16" and .conclusion=="success")|.id' | head -n1)
+            seal_run=$(gh api "repos/$repo/actions/workflows/qa-transfer-landscape-1092.yml/runs?branch=qa/altabloh-1092-transfer-20261206&per_page=10" | jq -r '.workflow_runs[]|select(.head_sha=="27467160c62d2d64d31808404016f1a8c56ed960" and .conclusion=="success")|.id' | head -n1)
             if [ -n "$seal_run" ]; then break; fi
             sleep 8
           done
           test -n "$seal_run"
           seal_job=$(gh api "repos/$repo/actions/runs/$seal_run/jobs" | jq -er '.jobs[]|select(.name=="seal" and .conclusion=="success")|.id')
-          gh api "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
+          gh api --allow-escape-sequences "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
           python - "$work" "$RUNNER_TEMP/al-tabloh-1092-qa.zip" <<'PY'
           import base64, json, pathlib, re, subprocess, sys, urllib.parse
           work=pathlib.Path(sys.argv[1])
