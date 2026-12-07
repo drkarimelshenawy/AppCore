@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/operations.test.mjs tests/final-operations.test.mjs
+      - run: node --test tests/operations.test.mjs tests/final-operations.test.mjs tests/verify-public-apk.test.mjs
       - name: Validate explicit operation request
         id: request
         env:

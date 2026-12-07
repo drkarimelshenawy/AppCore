@@ -2,6 +2,7 @@
 import {mkdtempSync,rmSync,statSync,createWriteStream} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {Readable,Transform} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
@@ -23,6 +24,35 @@ export function validateResult(row,result){
  return {...result,projectId:row.projectId,url:row.url};
 }
 const githubRoot='https://api.github.com/repos/drkarimelshenawy/AppCore';
+// This independent public-byte check never sends a token or follows a redirect
+// outside GitHub's asset hosts. Use it when the public REST endpoint is stale or limited.
+export async function confirmPublicBytes(row, fetcher=fetch){
+ if(!isCentralAsset(row.projectId,row.url,row.sha256)||!validAsset(row.projectId,row.url,row.size,row.sha256))throw Error('Invalid public artifact');
+ const first=new URL(row.url),assetHosts=new Set(['release-assets.githubusercontent.com','objects.githubusercontent.com']);
+ const signal=AbortSignal.timeout(120000);
+ let url=first;
+ for(let redirects=0;redirects<=4;redirects++){
+  const r=await fetcher(url,{redirect:'manual',signal,headers:{'User-Agent':'AppCore-verifier'}});
+  if([301,302,303,307,308].includes(r.status)){
+   await r.body?.cancel();
+   const location=r.headers.get('location');
+   if(!location||redirects===4)throw Error('Unconfirmed public asset redirect');
+   const target=new URL(location,url);
+   if(target.protocol!=='https:'||target.username||target.password||target.port||!assetHosts.has(target.hostname))throw Error('Unexpected public asset host');
+   url=target;continue;
+  }
+  if(r.status!==200||!r.body){await r.body?.cancel();throw Error('Public APK unavailable (HTTP '+r.status+')');}
+  const hash=createHash('sha256');let count=0;
+  for await(const chunk of r.body){
+   count+=chunk.byteLength;
+   if(count>row.size)throw Error('Oversized public APK');
+   hash.update(chunk);
+  }
+  if(count!==row.size||hash.digest('hex')!==row.sha256)throw Error('Public APK bytes do not match');
+  return;
+ }
+}
+
 export function checkStagedRelease(row,release){
  const spec=centralAsset(row.projectId,row.sha256),assets=release.assets;
  if(release.id!==row.releaseId||release.tag_name!==spec.tag||!Array.isArray(assets)||assets.length!==1)throw Error('Unexpected staged release');
@@ -57,10 +87,18 @@ async function centralGitHub(row,token){
    const v=await verifyRelease(),a=checkStagedRelease(row,v);
    if(v.draft!==false||a.browser_download_url!==row.url)throw Error('Public distribution not confirmed');
    // Never assert delivery; only the distribution artifact is ready.
-   const publicMeta=await fetch(githubRoot+'/releases/tags/'+centralAsset(row.projectId,row.sha256).tag,{headers:{Accept:'application/vnd.github+json','User-Agent':'AppCore-verifier'},redirect:'error',signal:AbortSignal.timeout(15000)});
-   if(!publicMeta.ok)throw Error('Public distribution unavailable');
-   const publicRelease=await publicMeta.json();checkStagedRelease(row,publicRelease);
-   if(publicRelease.draft!==false)throw Error('Distribution remains private');
+   let publicMeta;
+   try{publicMeta=await fetch(githubRoot+'/releases/tags/'+centralAsset(row.projectId,row.sha256).tag,{headers:{Accept:'application/vnd.github+json','User-Agent':'AppCore-verifier','Cache-Control':'no-cache'},redirect:'error',signal:AbortSignal.timeout(15000)});}
+   catch{/* A failing public metadata request is not proof the bytes are unavailable. */}
+   if(publicMeta?.ok){
+    const publicRelease=await publicMeta.json();checkStagedRelease(row,publicRelease);
+    if(publicRelease.draft!==false)throw Error('Distribution remains private');
+   }else{
+    const status=publicMeta?.status;
+    await publicMeta?.body?.cancel();
+    if(status&&![403,404,429].includes(status)&&status<500)throw Error('Public release metadata unavailable (HTTP '+status+')');
+    await confirmPublicBytes(row);
+   }
   }
  };
 }
