@@ -29,12 +29,15 @@ export async function dispatchOperation(input,{token,readToken=token,fetchImpl=(
  if(typeof old.content==='string'&&old.encoding==='base64'){
   let previous;try{previous=JSON.parse(atob(old.content.replace(/\s/g,'')))}catch{}
   if(previous?.confirm===true&&operations.has(previous.operation)){
-   const history=await requestHistory(readToken,fetchImpl),latest=history[0];
-   if(!latest||latest.operation!==previous.operation)throw new UpstreamError('prior_request_unavailable',409);
-   const saved=await githubRequest(fetchImpl,url+'?ref='+latest.commit,{headers},'prior_request_content');
-   if(saved.sha!==old.sha)throw new UpstreamError('prior_request_changed',409);
-   if(previous.invocation===value.invocation){if(previous.operation!==value.operation||previous.notificationId!==value.notificationId)throw new UpstreamError('idempotency_conflict',409);return {status:'requested',commit:latest.commit}}
-   const prior=await latestRequestRun(latest.commit,readToken,fetchImpl);
+   // GitHub evaluates the actual path-touching commit, not its title. Human
+   // retries must be checked against their own run rather than an older receipt.
+   const history=await githubRequest(fetchImpl,repo+'/commits?sha='+encodeURIComponent(branch)+'&path='+encodeURIComponent(path)+'&per_page=1',{headers:readHeaders(readToken)},'prior_request_history');
+   const commit=Array.isArray(history)&&history.length===1?history[0]?.sha:null;
+   if(!receiptSha.test(commit??''))throw new UpstreamError('prior_request_unavailable',409);
+   const saved=await githubRequest(fetchImpl,url+'?ref='+commit,{headers},'prior_request_content');
+   if(saved.path!==path||saved.sha!==old.sha)throw new UpstreamError('prior_request_changed',409);
+   if(previous.invocation===value.invocation){if(previous.operation!==value.operation||previous.notificationId!==value.notificationId)throw new UpstreamError('idempotency_conflict',409);return {status:'requested',commit}}
+   const prior=await latestRequestRun(commit,readToken,fetchImpl);
    if(prior.status!=='completed'||!prior.conclusion)throw new UpstreamError('prior_request_pending',409);
   }
  }
