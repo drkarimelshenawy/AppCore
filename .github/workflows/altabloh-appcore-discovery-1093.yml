@@ -7,7 +7,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: altabloh-appcore-discovery-1093
+  group: altabloh-appcore-discovery-1093-sealed
   cancel-in-progress: false
 jobs:
   distribute:
@@ -20,30 +20,58 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Retrieve the already signed APK
+      - name: Retrieve and independently verify existing signed APK
         env:
+          PUBLISH_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ secrets.APPCORE_CLIENT_EVIDENCE_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          : "${GH_TOKEN:?Private source evidence token not configured}"
           repo=drkarimelshenawy/3al-Tabloh
-          sha=778ab520e96563dfdb0bd0e5ff3424a950d701c0667d610094ab1fd2d58f61bf
           gh api "repos/$repo/actions/runs/47866679921/jobs" | jq -e '.jobs | any(.name=="signed-qa" and .head_sha=="3792455f5d5f154119d1f3e0eeb6d454f51e1215" and .conclusion=="success")' >/dev/null
+
           gh api "repos/$repo/actions/runs/47871517679" | jq -e '.head_sha=="3857942bb0de440081b7456ced417c4883fa5b3f" and .conclusion=="success"' >/dev/null
-          if gh release download 'qa-altabloh-1093-3792455f5d5f154119d1f3e0eeb6d454f51e1215' --repo "$repo" --pattern al-tabloh-1093-qa.zip --dir "$RUNNER_TEMP"; then
-            unzip -p "$RUNNER_TEMP/al-tabloh-1093-qa.zip" verified-apk/AlTabloh-1.0.9.3-QA-signed.apk > "$RUNNER_TEMP/signed.apk"
-          else
-            for n in {1..30}; do
-              id=$(gh api "repos/$repo/actions/workflows/qa-appcore-readonly-transfer-1093.yml/runs?branch=qa/altabloh-portrait-1093-20261207&status=success&per_page=5" --jq '.workflow_runs[0].id // empty' 2>/dev/null || true)
-              if [ -n "$id" ]; then
-                gh run download "$id" --repo "$repo" --name 'altabloh-1093-appcore-exact-signed' --dir "$RUNNER_TEMP"
-                break
-              fi
-              sleep 10
-            done
-          fi
-          echo "$sha  $RUNNER_TEMP/signed.apk" | sha256sum -c -
-          printf 'APK_SHA=%s\nAPK_SIZE=%s\n' "$sha" "$(stat -c %s "$RUNNER_TEMP/signed.apk")" >> "$GITHUB_ENV"
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
+          openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
+          # Only the public half leaves this runner. The private key is never stored remotely.
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1093-handoff-pubkey" '{message:"Publish ephemeral APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1093-handoff-pub.pem" --input - >/dev/null
+          for attempt in {1..48}; do
+            seal_run=$(gh api "repos/$repo/actions/workflows/qa-transfer-appcore-1093.yml/runs?branch=qa/altabloh-portrait-1093-20261207&per_page=10" | jq -r '.workflow_runs[]|select(.head_sha=="e062210a8b180f36e5c432ecf4ad421b3b9fbdc0" and .conclusion=="success")|.id' | head -n1)
+            if [ -n "$seal_run" ]; then break; fi
+            sleep 8
+          done
+          test -n "$seal_run"
+          seal_job=$(gh api "repos/$repo/actions/runs/$seal_run/jobs" | jq -er '.jobs[]|select(.name=="seal" and .conclusion=="success")|.id')
+          gh api --allow-escape-sequences "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
+          python - "$work" "$RUNNER_TEMP/al-tabloh-1093-qa.zip" <<'PY'
+          import base64, json, pathlib, re, subprocess, sys, urllib.parse
+          work=pathlib.Path(sys.argv[1])
+          log=(work/'transfer.log').read_text()
+          rows=re.findall(r'ALTABLOH_SEALED=(\["[A-Za-z0-9+/=]+"(?:,"[A-Za-z0-9+/=]+")*\])',log)
+          assert len(rows)==1, 'Missing sealed payload'
+          blocks=json.loads(rows[0])
+          assert 1<=len(blocks)<=30, 'Unexpected sealed payload size'
+          data=b''.join(subprocess.check_output(['openssl','pkeyutl','-decrypt','-inkey',str(work/'private.pem'),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode(x,validate=True)) for x in blocks)
+          url=data.decode('ascii')
+          parsed=urllib.parse.urlsplit(url)
+          assert parsed.scheme=='https' and parsed.hostname in {'release-assets.githubusercontent.com','objects.githubusercontent.com'} and not parsed.username and not parsed.password and not any(x in url for x in '\n\r"\\')
+          cmd=['curl','-fsS','--max-time','90','--proto','=https','--config','-','-o',sys.argv[2]]
+          subprocess.run(cmd,input=('url = "'+url+'"\n').encode(),check=True)
+          PY
+          mkdir -p "$RUNNER_TEMP/original"
+          unzip -q "$RUNNER_TEMP/al-tabloh-1093-qa.zip" -d "$RUNNER_TEMP/original"
+          grep -Fx '3792455f5d5f154119d1f3e0eeb6d454f51e1215' "$RUNNER_TEMP/original/verified-apk/SOURCE-COMMIT.txt"
+          cp "$RUNNER_TEMP/original/verified-apk/AlTabloh-1.0.9.3-QA-signed.apk" "$RUNNER_TEMP/signed.apk"
+          APK_SHA=$(sha256sum "$RUNNER_TEMP/signed.apk" | cut -d' ' -f1)
+          test "$APK_SHA" = '778ab520e96563dfdb0bd0e5ff3424a950d701c0667d610094ab1fd2d58f61bf'
+          APK_SIZE=$(stat -c %s "$RUNNER_TEMP/signed.apk")
+          jq -e --arg hash "$APK_SHA" '.commit=="3792455f5d5f154119d1f3e0eeb6d454f51e1215" and .apkSha256==$hash and .versionCode==1000903 and .version=="1.0.9.3" and .applicationId=="com.altabloh.app"' "$RUNNER_TEMP/original/release/build-manifest.json" >/dev/null
+          test "$APK_SIZE" -gt 1000000
+          printf 'APK_SHA=%s\nAPK_SIZE=%s\n' "$APK_SHA" "$APK_SIZE" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
