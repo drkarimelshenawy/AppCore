@@ -28,15 +28,15 @@ jobs:
           set -euo pipefail
           : "${GH_TOKEN:?Private source evidence token not configured}"
           repo=drkarimelshenawy/3al-Tabloh
-          source_run=47926902314
-          source_sha=a7310a9c45a741296bb3cfa49a81c998a8036d69
+          source_run=47928219423
+          source_sha=1225d3a956183950af0bb262206f82e11ae91812
           umask 077
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
           openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
           # Only a public key is published; the private key remains in this runner.
-          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1094-handoff-r3-pubkey" '{message:"Publish ephemeral 1.0.9.4 APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1094-handoff-r4-pubkey" '{message:"Publish ephemeral 1.0.9.4 APK handoff public key [skip ci]",content:$content,branch:$branch}')
           printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1094-handoff-pub.pem" --input - >/dev/null
           source_done=''
           for attempt in {1..175}; do
