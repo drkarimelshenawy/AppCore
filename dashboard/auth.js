@@ -737,6 +737,13 @@ const accountProjects=new Set(['hatchtracker','exmore','altabloh','sona3']);
 function requireAccountOwner(project){if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');}
 window.appcoreAccountSetting=async(project)=>{
  requireAccountOwner(project);const ticket=generation;
+ if(project==='sona3'){
+  const snapshot=await getDocFromServer(doc(db,'sona3WorkAccountApprovals','sona3'));
+  requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended');
+  const approval=snapshot.exists()?snapshot.data():null;
+  const approved=approval?.enabled===true&&approval?.mode==='verified-supabase-broker'&&approval?.issuer==='sona3-supabase-broker'&&typeof approval?.gatewayUid==='string';
+  return {enabled:approved,configured:snapshot.exists(),integrationApproved:approved,workAccountBroker:true};
+ }
  const [snap,approval]=await Promise.all([getDocFromServer(doc(db,'registeredAccountSettings',project)),getDocFromServer(doc(db,'registeredAccountApprovals',project))]);
  requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended');
  const trusted=approval.exists()?approval.data():null;
@@ -752,14 +759,14 @@ window.appcoreSetAccountSetting=async(project,enabled)=>{
 window.appcoreRegisteredAccounts=async(project,cursor=null)=>{
  if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');
  if(cursor!==null&&(typeof cursor!=='string'||! /^[A-Za-z0-9_-]{1,128}$/.test(cursor)))throw Error('Invalid cursor');
- const ticket=generation,ref=collection(db,'registeredAccounts',project,'items');
+ const ticket=generation,ref=project==='sona3'?collection(db,'sona3WorkAccounts'):collection(db,'registeredAccounts',project,'items');
  const constraints=[orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(50)];
  const snap=await getDocsFromServer(query(ref,...constraints));
  if(ticket!==generation||!ready||auth.currentUser?.uid!==owner)throw Error('Session ended');
- return {rows:snap.docs.map(d=>{const r=d.data();return {id:d.id,email:r.email,displayName:r.displayName,platform:r.platform,versionCode:r.versionCode,firstSeen:r.firstSeen,lastSeen:r.lastSeen}}),next:snap.size===50?snap.docs.at(-1).id:null};
+ return {rows:snap.docs.map(d=>{const r=d.data();return {id:d.id,...(project==='sona3'?{}:{email:r.email}),displayName:r.displayName,platform:r.platform,versionCode:r.versionCode,firstSeen:r.firstSeen,lastSeen:r.lastSeen}}),next:snap.size===50?snap.docs.at(-1).id:null};
 };
 window.appcoreDeleteRegisteredAccount=async(project,uid,confirmed)=>{
- if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project)||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
+ if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project)||project==='sona3'||confirmed!==true||! /^[A-Za-z0-9_-]{1,128}$/.test(uid))throw Error('Unauthorized');
  const ticket=generation;
  const ref=doc(db,'registeredAccounts',project,'items',uid);
  const marker=doc(db,'registeredAccountDeletionMarkers',project,'items',uid);

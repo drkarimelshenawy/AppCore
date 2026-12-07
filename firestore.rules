@@ -707,6 +707,46 @@ service cloud.firestore {
     allow delete: if accountProject(appId) && owner()
       && getAfter(/databases/$(database)/documents/registeredAccountDeletionMarkers/$(appId)/items/$(uid)).data.deletedAt == request.time;
   }
+  // Sona3 work identities use a separate verified broker and restricted Firebase writer.
+  function sona3WorkGateway(approval) {
+    return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom'
+      && request.auth.token.get('sona3WorkAccountsGateway',false) == true
+      && request.auth.token.get('registeredAccountsGateway',false) == false
+      && approval.enabled == true && approval.mode == 'verified-supabase-broker'
+      && approval.issuer == 'sona3-supabase-broker' && approval.gatewayUid == request.auth.uid;
+  }
+  function sona3WorkAllowed() {
+    return sona3WorkGateway(get(/databases/$(database)/documents/sona3WorkAccountApprovals/sona3).data);
+  }
+  match /sona3WorkAccountApprovals/sona3 {
+    allow get: if owner() || sona3WorkGateway(resource.data);
+    allow list, write: if false;
+  }
+  match /sona3WorkAccounts/{opaqueId} {
+    function validWorkAccount() {
+      let d=request.resource.data;
+      return opaqueId.matches('^[A-Za-z0-9_-]{43}$')
+        && d.keys().hasAll(['displayName','platform','versionCode','firstSeen','lastSeen'])
+        && d.keys().hasOnly(['displayName','platform','versionCode','firstSeen','lastSeen'])
+        && d.displayName is string && d.displayName.size()>0 && d.displayName.size()<=240
+        && d.platform in ['android','web']
+        && d.versionCode is int && d.versionCode>0 && d.versionCode<=2147483647
+        && d.firstSeen is timestamp && d.firstSeen<=request.time && d.lastSeen==request.time;
+    }
+    allow get: if owner() || sona3WorkAllowed();
+    allow list: if owner() && request.query.limit<=50;
+    allow create: if sona3WorkAllowed() && validWorkAccount() && request.resource.data.firstSeen==request.time;
+    allow update: if sona3WorkAllowed() && validWorkAccount() && request.resource.data.firstSeen==resource.data.firstSeen;
+    allow delete: if owner();
+  }
+  match /sona3WorkAccountReceipts/{receiptId} {
+    allow get: if sona3WorkAllowed();
+    allow create: if sona3WorkAllowed() && receiptId.matches('^[A-Za-z0-9_-]{43}$')
+      && request.resource.data.keys().hasOnly(['expiresAt'])
+      && request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt>request.time
+      && request.resource.data.expiresAt<=request.time+duration.value(12,'m');
+    allow list, update, delete: if false;
+  }
   // HatchTracker isolated essential pilot; preserve all existing application rules.
   match /registeredDevices/hatchtracker/items/{uid} {
     function installation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
