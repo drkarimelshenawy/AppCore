@@ -32,8 +32,8 @@ test('exact owner receipt denies anonymous access and returns only matching safe
 });
 
 const verifyId='hatchtracker_'+'b'.repeat(64),oldSha='c'.repeat(40),branchName='feat/appcore-command-center';
-function historyFixture(status='completed'){
- const calls=[],row={sha:oldSha,commit:{message:'AppCore: approve verifyapk operation',committer:{date:'2026-12-02T20:00:00Z'}}},content={path:'.appcore/operation-request.json',sha,encoding:'base64',content:btoa(JSON.stringify({operation:'verifyapk',notificationId:verifyId,confirm:true,invocation:'previous'}))};
+function historyFixture(status='completed',message='AppCore: approve verifyapk operation'){
+ const calls=[],row={sha:oldSha,commit:{message,committer:{date:'2026-12-02T20:00:00Z'}}},content={path:'.appcore/operation-request.json',sha,encoding:'base64',content:btoa(JSON.stringify({operation:'verifyapk',notificationId:verifyId,confirm:true,invocation:'previous'}))};
  const fetchImpl=async(url,options)=>{calls.push({url,options});if(options.method==='PUT')return Response.json({commit:{sha}});if(url.includes('/commits?'))return Response.json([row]);if(url.includes('/contents/'))return Response.json(content);if(url.includes('/runs?'))return Response.json({workflow_runs:status==='not-observed'?[]:[{id:42,head_branch:branchName,head_sha:oldSha,event:'push',status,conclusion:status==='completed'?'success':null}]});throw Error('Unexpected request')};
  return {calls,fetchImpl};
 }
@@ -51,3 +51,21 @@ test('history endpoint requires owner authentication',async()=>{
 });
 
 test('failure detail exposes only a known stage, not logs or injected text',()=>{assert.equal(safeFailureStage([{name:'verify-apk',conclusion:'failure',steps:[{name:'Verify owner-approved APK request',conclusion:'failure'}]}]),'apk_verification');assert.equal(safeFailureStage([{name:'verify-apk',conclusion:'failure',steps:[{name:'private token here',conclusion:'failure'}]}]),'apk_job');assert.equal(safeFailureStage([{name:'unknown',conclusion:'failure',steps:[{name:'private',conclusion:'failure'}]}]),null)});
+
+test('completed verification retry with a descriptive title does not lock the broadcast queue',async()=>{
+ const title='Retry the existing owner-approved AlTabloh APK verification only',input={operation:'broadcast',notificationId:job,confirm:true};
+ const {fetchImpl,calls}=historyFixture('completed',title);
+ const result=await dispatchOperation(input,{token:'fixture',invocation:'new',fetchImpl});
+ assert.equal(result.status,'requested');
+ const lookup=new URL(calls.find(c=>c.url.includes('/commits?')).url);
+ assert.equal(lookup.searchParams.get('path'),'.appcore/operation-request.json');
+ assert.equal(lookup.searchParams.get('per_page'),'1');
+ assert.equal(new URL(calls.find(c=>c.url.includes('/runs?')).url).searchParams.get('head_sha'),oldSha);
+ assert.equal(calls.filter(c=>c.options.method==='PUT').length,1);
+ const pending=historyFixture('in_progress',title);
+ await assert.rejects(dispatchOperation(input,{token:'fixture',invocation:'new',fetchImpl:pending.fetchImpl}),e=>e.stage==='prior_request_pending');
+ assert.ok(pending.calls.every(c=>c.options.method!=='PUT'));
+ const changed=historyFixture('completed',title);
+ await assert.rejects(dispatchOperation(input,{token:'fixture',invocation:'new',fetchImpl:async(url,opts)=>url.endsWith('?ref='+oldSha)?Response.json({path:'.appcore/operation-request.json',sha:'d'.repeat(40)}):changed.fetchImpl(url,opts)}),e=>e.stage==='prior_request_changed');
+ assert.ok(changed.calls.every(c=>c.options.method!=='PUT'));
+});
