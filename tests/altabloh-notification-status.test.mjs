@@ -66,6 +66,7 @@ test('all-platform single job reports FCM acceptance; duplicate Web tokens/secon
  const h=runnerFixture();assert.equal((await h.runner(id)).status,'accepted_by_fcm');
  assert.equal(h.claims(),1);assert.equal(h.sent.length,3);
  assert.ok(h.sent[0].condition);assert.ok(h.sent[1].condition);assert.equal(h.sent[2].token,'EXAMPLE_SAME_TOKEN_WEB_ONLY');
+ assert.equal(h.sent[2].data.appcoreNotificationId,id);assert.equal(h.sent[2].webpush.notification.tag,id);assert.equal(h.sent[2].webpush.notification.icon,'https://al-tabloh.web.app/assets/logo-round.png');
  assert.equal(h.last().webAccepted.integerValue,'1');assert.equal(h.last().androidAcceptedRequests.integerValue,'2');
  await assert.rejects(()=>h.runner(id),/Invalid or expired/);assert.equal(h.sent.length,3);
 });
