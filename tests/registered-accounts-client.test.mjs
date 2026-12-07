@@ -12,3 +12,10 @@ test('unsupported projects, missing tokens, offline and fresh consent preserve l
  const offline=createRegisteredAccountClient({...options,fetchImpl:async()=>{throw Error('offline')}});assert.deepEqual(await offline.report(),{state:'registration-unconfirmed',localAccess:true});
  const deleted=createRegisteredAccountClient({...options,fetchImpl:async()=>Response.json({status:'fresh_consent_required'},{status:409})});assert.equal((await deleted.report()).state,'fresh-consent-required');
 });
+test('the explicit app-account action carries no consent boolean or user data',async()=>{
+ const c=createRegisteredAccountClient({...options,fetchImpl:async(_,init)=>{
+  assert.deepEqual(JSON.parse(init.body),{versionCode:options.versionCode,registrationAction:'app-account-sign-in'});
+  return Response.json({status:'fresh_app_sign_in_required'},{status:409});
+ }});
+ assert.deepEqual(await c.reportAppSignIn(),{state:'fresh-app-sign-in-required',localAccess:true});
+});

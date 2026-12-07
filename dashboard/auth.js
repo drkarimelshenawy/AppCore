@@ -740,7 +740,8 @@ window.appcoreAccountSetting=async(project)=>{
  const [snap,approval]=await Promise.all([getDocFromServer(doc(db,'registeredAccountSettings',project)),getDocFromServer(doc(db,'registeredAccountApprovals',project))]);
  requireAccountOwner(project);if(ticket!==generation)throw Error('Session ended');
  const trusted=approval.exists()?approval.data():null;
- return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists(),integrationApproved:project!=='sona3'&&trusted?.mode==='attested-gateway'&&trusted?.approved===true&&typeof trusted?.gatewayUid==='string'};
+ const integrationApproved=project!=='sona3'&&trusted?.mode==='attested-gateway'&&trusted?.approved===true&&typeof trusted?.gatewayUid==='string';
+ return {enabled:snap.exists()&&snap.data().enabled===true,configured:snap.exists(),integrationApproved,appSignInApproved:integrationApproved&&trusted?.allowAppAccountSignIn===true};
 };
 window.appcoreSetAccountSetting=async(project,enabled)=>{
  requireAccountOwner(project);if(typeof enabled!=='boolean'||(project==='sona3'&&enabled))throw Error('Invalid setting');const ticket=generation;

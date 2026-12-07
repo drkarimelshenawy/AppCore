@@ -3,6 +3,7 @@ const projectId='appcore-2026',projectNumber='316863421809';
 const database='projects/'+projectId+'/databases/(default)';
 const base='https://firestore.googleapis.com/v1/'+database+'/documents';
 const known=new Set(['hatchtracker','exmore','altabloh']);
+const appSignIn='app-account-sign-in';
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const appIdPattern=/^1:316863421809:(android|web):[a-f0-9]+$/i;
 const encoder=new TextEncoder(),decoder=new TextDecoder();
@@ -33,9 +34,11 @@ export async function verifyAccountUser(token,apiKey,fetchImpl=globalThis.fetch,
  const u=(await r.json()).users?.[0];
  if(!u||u.localId!==c.sub||u.disabled===true||u.emailVerified!==true||u.email!==c.email||!u.providerUserInfo?.some(p=>p.providerId==='google.com')||!Number.isFinite(Number(u.validSince))||c.auth_time<Number(u.validSince))reject(401,'identity_not_confirmed');
  const name=typeof u.displayName==='string'?u.displayName:'';
+ const providerName=u.providerUserInfo.find(p=>p.providerId==='google.com'&&p.email===u.email)?.displayName;
+ const googleDisplayName=typeof providerName==='string'&&providerName.length>0&&providerName.length<=256?providerName:name;
  if(typeof u.email!=='string'||typeof u.validSince!=='string'||!/^\d+$/.test(u.validSince))reject(401,'identity_not_confirmed');
  if(u.email.length>320||u.email.length<1||name.length>256)reject(422,'unsupported_identity');
- return {uid:u.localId,email:u.email,displayName:name,authTime:c.auth_time};
+ return {uid:u.localId,email:u.email,displayName:name,googleDisplayName,authTime:c.auth_time};
 }
 let credentialCache;
 async function gatewayToken(env,fetchImpl,now){
@@ -53,10 +56,13 @@ function store(token,fetchImpl){
  async commit(tx,writes){return request(base+':commit',{transaction:tx,writes})},async rollback(tx){try{await request(base+':rollback',{transaction:tx})}catch{}}};
 }
 const field=(d,k)=>d?.fields?.[k];
-export function accountRegistrationPlan({existing,marker,identity,platform,versionCode,consent,now=nowSeconds()}){
+export function accountRegistrationPlan({existing,marker,identity,platform,versionCode,consent,registrationAction,now=nowSeconds()}){
  if(!Number.isSafeInteger(identity.authTime)||identity.authTime<=0||identity.authTime>now)reject(401,'invalid_identity');
- if(!existing){if(consent!==true||identity.authTime<now-300)reject(409,'fresh_consent_required');
- const deleted=field(marker,'deletedAt')?.timestampValue;if(marker&&(!deleted||!Number.isFinite(Date.parse(deleted))||identity.authTime*1000<=Date.parse(deleted)))reject(409,'fresh_consent_required');}
+ const explicitSignIn=registrationAction===appSignIn;
+ const freshError=explicitSignIn?'fresh_app_sign_in_required':'fresh_consent_required';
+ if(explicitSignIn&&identity.authTime<now-300)reject(409,freshError);
+ if(!existing){if(!explicitSignIn&&(consent!==true||identity.authTime<now-300))reject(409,freshError);
+ const deleted=field(marker,'deletedAt')?.timestampValue;if(marker&&(!deleted||!Number.isFinite(Date.parse(deleted))||identity.authTime*1000<=Date.parse(deleted)))reject(409,freshError);}
  const last=Date.parse(field(existing,'lastSeen')?.timestampValue??'');
  // An older login must not overwrite metadata recorded for a newer session.
  if(existing&&Number.isFinite(last)&&identity.authTime*1000<last)return null;
@@ -82,18 +88,23 @@ export async function registeredAccountRequest(request,env,project,{fetchImpl=gl
  if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))reject(415,'json_required');
  const reader=request.body?.getReader();if(!reader)reject(400,'invalid_request');let size=0,chunks=[];for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();reject(413,'request_too_large')}chunks.push(value)}const raw=new Uint8Array(size);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length}
  let data;try{data=JSON.parse(decoder.decode(raw))}catch{reject(400,'invalid_request')}
- if(!data||Array.isArray(data)||typeof data!=='object'||Object.keys(data).some(k=>!['versionCode','consent'].includes(k))||!Number.isSafeInteger(data.versionCode)||data.versionCode<1||data.versionCode>2100000000||typeof data.consent!=='boolean')reject(400,'invalid_request');
+ if(!data||Array.isArray(data)||typeof data!=='object'||!Number.isSafeInteger(data.versionCode)||data.versionCode<1||data.versionCode>2100000000)reject(400,'invalid_request');
+ const keys=Object.keys(data);
+ const explicitSignIn=keys.length===2&&keys.includes('registrationAction')&&data.registrationAction===appSignIn;
+ const legacy=keys.length===2&&keys.includes('consent')&&typeof data.consent==='boolean';
+ if(!explicitSignIn&&!legacy)reject(400,'invalid_request');
  const time=now(),appId=await verifyAccountApp(request.headers.get('X-Firebase-AppCheck'),fetchImpl,time),identity=await verifyAccountUser(bearer.slice(7),env.ACCOUNTS_FIREBASE_API_KEY,fetchImpl,time);
  db=store(await gatewayToken(env,fetchImpl,time),fetchImpl);transaction=await db.begin();
  const approval=await db.get('registeredAccountApprovals/'+project,transaction),platform=platformForApproval(approval,appId,project);
+ if(explicitSignIn&&field(approval,'allowAppAccountSignIn')?.booleanValue!==true)reject(403,'app_sign_in_not_approved');
  const settings=await db.get('registeredAccountSettings/'+project,transaction);if(field(settings,'enabled')?.booleanValue!==true)reject(403,'registration_disabled');
  const path='registeredAccounts/'+project+'/items/'+identity.uid,markerPath='registeredAccountDeletionMarkers/'+project+'/items/'+identity.uid;
  const [existing,marker]=await Promise.all([db.get(path,transaction),db.get(markerPath,transaction)]);
- const plan=accountRegistrationPlan({existing,marker,identity,platform,versionCode:data.versionCode,consent:data.consent,now:time});
+ const plan=accountRegistrationPlan({existing,marker,identity:explicitSignIn?{...identity,displayName:identity.googleDisplayName}:identity,platform,versionCode:data.versionCode,consent:data.consent,registrationAction:data.registrationAction,now:time});
  if(!plan){await db.rollback(transaction);transaction=null;return respond(200,'already_registered')}
  const write={update:{name:database+'/documents/'+path,fields:plan.fields},updateMask:{fieldPaths:Object.keys(plan.fields)},updateTransforms:plan.updateTransforms,currentDocument:existing?{updateTime:existing.updateTime}:{exists:false}};
  const writes=[write];
- // Remove the minimal deletion marker only when a fresh, newly consented registration succeeds.
+ // Remove the minimal deletion marker only when a fresh, authorized registration succeeds.
  if(!existing&&marker){if(typeof marker.updateTime!=='string')reject(503,'storage_not_confirmed');writes.push({delete:database+'/documents/'+markerPath,currentDocument:{updateTime:marker.updateTime}});}
  await db.commit(transaction,writes);transaction=null;return respond(200,'registered');
  }catch(e){return respond(e instanceof Rejected?e.status:503,e instanceof Rejected?e.code:'request_not_confirmed')}finally{if(transaction&&db)await db.rollback(transaction)}

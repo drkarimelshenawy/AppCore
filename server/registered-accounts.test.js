@@ -24,6 +24,13 @@ test('invalid login times never register; stale sessions cannot update metadata 
  const existing={fields:{lastSeen:{timestampValue:new Date(1050000).toISOString()}}};assert.equal(accountRegistrationPlan({...args,existing,consent:false}),null);assert.equal(accountRegistrationPlan({...args,existing,consent:true}),null);
 });
 
+test('app sign-in accepts no legacy consent and requires recent auth for an existing record',()=>{
+ const args={identity,platform:'android',versionCode:2,now:1100,registrationAction:'app-account-sign-in'};
+ assert.equal(accountRegistrationPlan(args).fields.displayName.stringValue,'QA');
+ assert.throws(()=>accountRegistrationPlan({...args,now:1301,existing:{fields:{lastSeen:{timestampValue:new Date(900000).toISOString()}}}}),/fresh_app_sign_in_required/);
+ assert.throws(()=>accountRegistrationPlan({...args,marker:{fields:{deletedAt:{timestampValue:new Date(1000000).toISOString()}}}}),/fresh_app_sign_in_required/);
+});
+
 test('gateway request validates identity, app mapping, settings and atomic fresh registration',async()=>{
  const time=2000,pid='appcore-2026',number='316863421809',appId='1:'+number+':android:65ce4eb0f7ea7bd34f2ad0',user='synthetic-user',gateway='synthetic-gateway';
  const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -34,27 +41,28 @@ test('gateway request validates identity, app mapping, settings and atomic fresh
  const key=await crypto.subtle.exportKey('jwk',keyPair.publicKey);key.kid='qa-e2e';
  const input=b64({alg:'RS256',typ:'JWT',kid:key.kid})+'.'+b64({iss:'https://firebaseappcheck.googleapis.com/'+number,aud:['projects/'+number],sub:appId,iat:1900,exp:2500});
  const appToken=input+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',keyPair.privateKey,new TextEncoder().encode(input))).toString('base64url');
- let enabled=true,verified=true,marker=true,commits=[],rollback=0;
+ let enabled=true,verified=true,marker=true,allowAppAccountSignIn=false,commits=[],rollback=0;
  const json=x=>Response.json(x),missing=()=>new Response(null,{status:404});
  const fetchImpl=async(url,init={})=>{
   assert.equal(init.redirect,'error');
   const u=new URL(url);
   if(u.hostname==='firebaseappcheck.googleapis.com')return json({keys:[key]});
-  if(u.hostname==='identitytoolkit.googleapis.com'){assert.equal(JSON.parse(init.body).idToken,userToken);return verified?json({users:[{localId:user,email:'synthetic@example.test',emailVerified:true,displayName:'Synthetic QA',validSince:'1800',providerUserInfo:[{providerId:'google.com'}]}]}):new Response(null,{status:400});}
+  if(u.hostname==='identitytoolkit.googleapis.com'){assert.equal(JSON.parse(init.body).idToken,userToken);return verified?json({users:[{localId:user,email:'synthetic@example.test',emailVerified:true,displayName:'Synthetic QA',validSince:'1800',providerUserInfo:[{providerId:'google.com',email:'synthetic@example.test',displayName:'Provider QA'}]}]}):new Response(null,{status:400});}
   if(u.hostname==='securetoken.googleapis.com')return json({id_token:gatewayToken});
   assert.equal(u.hostname,'firestore.googleapis.com');assert.equal(init.headers.Authorization,'Bearer '+gatewayToken);
   if(u.pathname.endsWith(':beginTransaction'))return json({transaction:'synthetic-tx'});
   if(u.pathname.endsWith(':rollback')){rollback++;return json({});}
   if(u.pathname.endsWith(':commit')){const body=JSON.parse(init.body);assert.equal(body.transaction,'synthetic-tx');commits.push(body.writes);return json({writeResults:[]});}
   assert.equal(u.searchParams.get('transaction'),'synthetic-tx');
-  if(u.pathname.endsWith('/registeredAccountApprovals/exmore'))return json({fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(appId)}});
+  if(u.pathname.endsWith('/registeredAccountApprovals/exmore'))return json({fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(appId),allowAppAccountSignIn:{booleanValue:allowAppAccountSignIn}}});
   if(u.pathname.endsWith('/registeredAccountSettings/exmore'))return json({fields:{enabled:{booleanValue:enabled}}});
   if(u.pathname.endsWith('/registeredAccounts/exmore/items/'+user))return missing();
   if(u.pathname.endsWith('/registeredAccountDeletionMarkers/exmore/items/'+user))return marker?json({updateTime:new Date(1800000).toISOString(),fields:{deletedAt:{timestampValue:new Date(1800000).toISOString()}}}):missing();
   throw Error('Unexpected synthetic route');
  };
  const env={ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'qa-only',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'qa-only'};
- const report=(consent,extra={})=>registeredAccountRequest(new Request('https://example.test/api/v1/apps/exmore/registered-account',{method:'POST',headers:{Authorization:'Bearer '+userToken,'X-Firebase-AppCheck':appToken,'Content-Type':'application/json'},body:JSON.stringify({versionCode:5,consent,...extra})}),env,'exmore',{fetchImpl,now:()=>time});
+ const report=(consent,extra={})=>submit({versionCode:5,consent,...extra});
+ const submit=data=>registeredAccountRequest(new Request('https://example.test/api/v1/apps/exmore/registered-account',{method:'POST',headers:{Authorization:'Bearer '+userToken,'X-Firebase-AppCheck':appToken,'Content-Type':'application/json'},body:JSON.stringify(data)}),env,'exmore',{fetchImpl,now:()=>time});
  assert.equal((await report(false)).status,409);assert.equal(commits.length,0);
  assert.equal((await report(true,{email:'forged@example.test'})).status,400);assert.equal(commits.length,0);
  enabled=false;assert.equal((await report(true)).status,403);assert.equal(commits.length,0);enabled=true;
@@ -64,4 +72,9 @@ test('gateway request validates identity, app mapping, settings and atomic fresh
  assert.equal(commits[0][0].update.fields.versionCode.integerValue,'5');assert.equal(commits[0][1].delete.endsWith('/registeredAccountDeletionMarkers/exmore/items/'+user),true);
  assert.deepEqual(commits[0][0].updateTransforms.map(t=>t.fieldPath),['firstSeen','lastSeen']);assert.ok(rollback>=2);
  marker=false;assert.equal((await report(true)).status,200);assert.equal(commits[1].length,1);
+ const current={versionCode:6,registrationAction:'app-account-sign-in'};
+ assert.equal((await submit({...current,consent:true})).status,400);assert.equal((await submit({...current,displayName:'Forged'})).status,400);
+ const unapproved=await submit(current);assert.equal(unapproved.status,403);assert.equal((await unapproved.json()).status,'app_sign_in_not_approved');assert.equal(commits.length,2);
+ allowAppAccountSignIn=true;assert.equal((await submit(current)).status,200);assert.equal(commits.length,3);
+ assert.equal(commits[2][0].update.fields.displayName.stringValue,'Provider QA');
 });
