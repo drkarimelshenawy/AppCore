@@ -1,0 +1,126 @@
+name: 3al-Tabloh 1.0.9.5 QA discovery only
+on:
+  push:
+    branches: [qa/altabloh-appcore-discovery-1095-r2-20261208]
+    paths: ['.github/workflows/altabloh-appcore-discovery-1095.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: altabloh-appcore-discovery-1095-sealed
+  cancel-in-progress: false
+jobs:
+  distribute:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1095-r2-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      SIGNER: d37d7e20cddce4324f0f6f5d88b0995773fbacf4f1d898351d06887e3194eda3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Retrieve and independently verify existing signed APK
+        env:
+          PUBLISH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.APPCORE_CLIENT_EVIDENCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?Private source evidence token not configured}"
+          repo=drkarimelshenawy/3al-Tabloh
+          source_run=48061582014
+          source_sha=1e77d50c890ca9576a7fdc94918fbeea8a1e255a
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
+          openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
+          # Only a public key is published; the private key remains in this runner.
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1095-handoff-r2-pubkey" '{message:"Publish ephemeral 1.0.9.5 APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1095-handoff-pub.pem" --input - >/dev/null
+          source_done=''
+          for attempt in {1..175}; do
+            if result=$(gh api "repos/$repo/actions/runs/$source_run" 2>/dev/null); then
+              jq -e --arg commit "$source_sha" '.head_sha==$commit and .head_branch=="qa/altabloh-appcore-1095-20261208" and .event=="push"' <<<"$result" >/dev/null
+              if jq -e '.status=="completed"' <<<"$result" >/dev/null; then
+                jq -e '.conclusion=="success"' <<<"$result" >/dev/null || { echo 'The signed source run or upgrade tests did not pass.'; exit 1; }
+                source_done=yes
+                break
+              fi
+            fi
+            sleep 20
+          done
+          test "$source_done" = yes
+          jobs=$(gh api "repos/$repo/actions/runs/$source_run/jobs")
+          jq -e '.jobs | any(.name=="signed-qa" and .conclusion=="success") and any(.name=="Upgrade with profile" and .conclusion=="success") and any(.name=="Upgrade with trip" and .conclusion=="success")' <<<"$jobs" >/dev/null
+          seal_job=$(jq -er '.jobs[]|select(.name=="Seal exact signed QA transfer after upgrade checks" and .conclusion=="success")|.id' <<<"$jobs")
+          gh api --allow-escape-sequences "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
+          python - "$work" "$RUNNER_TEMP/al-tabloh-1095-qa.zip" <<'PY'
+          import base64, json, pathlib, re, subprocess, sys, urllib.parse
+          work=pathlib.Path(sys.argv[1])
+          log=(work/'transfer.log').read_text()
+          rows=re.findall(r'ALTABLOH_SEALED=(\["[A-Za-z0-9+/=]+"(?:,"[A-Za-z0-9+/=]+")*\])',log)
+          assert len(rows)==1, 'Missing sealed payload'
+          blocks=json.loads(rows[0])
+          assert 1<=len(blocks)<=30, 'Unexpected sealed payload size'
+          data=b''.join(subprocess.check_output(['openssl','pkeyutl','-decrypt','-inkey',str(work/'private.pem'),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode(x,validate=True)) for x in blocks)
+          url=data.decode('ascii')
+          parsed=urllib.parse.urlsplit(url)
+          assert parsed.scheme=='https' and parsed.hostname in {'release-assets.githubusercontent.com','objects.githubusercontent.com'} and not parsed.username and not parsed.password and not any(x in url for x in '\n\r"\\')
+          cmd=['curl','-fsS','--max-time','90','--proto','=https','--config','-','-o',sys.argv[2]]
+          subprocess.run(cmd,input=('url = "'+url+'"\n').encode(),check=True)
+          PY
+          mkdir -p "$RUNNER_TEMP/original"
+          unzip -q "$RUNNER_TEMP/al-tabloh-1095-qa.zip" -d "$RUNNER_TEMP/original"
+          grep -Fx "$source_sha" "$RUNNER_TEMP/original/verified-apk/SOURCE-COMMIT.txt"
+          (cd "$RUNNER_TEMP/original/verified-apk" && sha256sum -c SHA256SUMS)
+          cp "$RUNNER_TEMP/original/verified-apk/AlTabloh-1.0.9.5-QA-signed.apk" "$RUNNER_TEMP/signed.apk"
+          APK_SHA=$(sha256sum "$RUNNER_TEMP/signed.apk" | cut -d' ' -f1)
+          APK_SIZE=$(stat -c %s "$RUNNER_TEMP/signed.apk")
+          jq -e --arg build "$source_sha" --arg hash "$APK_SHA" '.commit==$build and .apkSha256==$hash and .versionCode==1000905 and .version=="1.0.9.5" and .applicationId=="com.altabloh.app"' "$RUNNER_TEMP/original/release/build-manifest.json" >/dev/null
+          test "$APK_SIZE" -gt 1000000
+          printf 'APK_SHA=%s\nAPK_SIZE=%s\n' "$APK_SHA" "$APK_SIZE" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;36.0.0'
+      - name: Verify original certificate, package and version
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/signed.apk" > "$RUNNER_TEMP/signature.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $SIGNER" "$RUNNER_TEMP/signature.txt"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/signature.txt"
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/signature.txt"
+          "$sdk/aapt" dump badging "$RUNNER_TEMP/signed.apk" | grep -F "package: name='com.altabloh.app' versionCode='1000905' versionName='1.0.9.5'"
+      - name: Verify live discovery code before upload
+        run: |
+          curl -fsS --retry 2 --max-time 20 "https://appcore-2026.web.app/release-sources.mjs?rev=$GITHUB_SHA" -o "$RUNNER_TEMP/live-module.mjs"
+          node --check "$RUNNER_TEMP/live-module.mjs"
+          grep -F 'appcore-altabloh-' "$RUNNER_TEMP/live-module.mjs"
+      - name: Upload exact signed binary for AppCore discovery only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="appcore-altabloh-$APK_SHA"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title '3al-Tabloh 1.0.9.5 (1000905)' --notes 'Verified original-key signed APK for AppCore discovery only. No rollout, release policy, or notification.'
+          fi
+          meta=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
+          if jq -e '.isDraft==true and (.assets|length==0)' <<<"$meta" >/dev/null; then
+            gh release upload "$tag" "$RUNNER_TEMP/signed.apk" --repo "$GITHUB_REPOSITORY"
+          fi
+          if jq -e '.isDraft==true' <<<"$meta" >/dev/null; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" >/dev/null 2>&1 || true
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --argjson size "$APK_SIZE" '(.assets|length)==1 and .assets[0].name=="signed.apk" and .assets[0].size==$size' >/dev/null
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg sha "sha256:$APK_SHA" --argjson size "$APK_SIZE" '.draft==false and .prerelease==false and (.assets|length)==1 and .assets[0].name=="signed.apk" and .assets[0].digest==$sha and .assets[0].size==$size' >/dev/null
+      - name: Confirm AppCore can discover 1.0.9.5 only
+        run: |
+          set -euo pipefail
+          node --input-type=module -e 'import {pathToFileURL} from "node:url";const {discoverReleases}=await import(pathToFileURL(process.env.RUNNER_TEMP+"/live-module.mjs"));const hash="sha256:"+process.env.APK_SHA;let found;for(let i=0;i<24&&!found;i++){try{found=(await discoverReleases("altabloh")).find(x=>x.digest===hash)}catch{}if(!found)await new Promise(r=>setTimeout(r,5000));}if(!found)throw Error("Signed APK is uploaded; AppCore discovery did not confirm it yet");console.log("DISCOVERED",found.url,hash);'
