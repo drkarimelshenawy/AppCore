@@ -1,7 +1,7 @@
 name: 3al-Tabloh 1.0.9.5 QA discovery only
 on:
   push:
-    branches: [qa/altabloh-appcore-discovery-1095-r2-20261208]
+    branches: [qa/altabloh-appcore-discovery-1095-r3-20261208]
     paths: ['.github/workflows/altabloh-appcore-discovery-1095.yml']
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   distribute:
-    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1095-r2-20261208'
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1095-r3-20261208'
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     env:
@@ -28,15 +28,15 @@ jobs:
           set -euo pipefail
           : "${GH_TOKEN:?Private source evidence token not configured}"
           repo=drkarimelshenawy/3al-Tabloh
-          source_run=48061582014
-          source_sha=1e77d50c890ca9576a7fdc94918fbeea8a1e255a
+          source_run=48063272986
+          source_sha=aebd2044c2fe76fe333b265a791fbda639010e29
           umask 077
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
           openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
           # Only a public key is published; the private key remains in this runner.
-          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1095-handoff-r2-pubkey" '{message:"Publish ephemeral 1.0.9.5 APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-1095-handoff-r3-pubkey" '{message:"Publish ephemeral 1.0.9.5 APK handoff public key [skip ci]",content:$content,branch:$branch}')
           printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1095-handoff-pub.pem" --input - >/dev/null
           source_done=''
           for attempt in {1..175}; do
