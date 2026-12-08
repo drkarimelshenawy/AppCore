@@ -1,6 +1,6 @@
 {
-  "operation": "verifyapk",
-  "notificationId": "altabloh_8b62aba2f5c6d5c8ed317b7b5b14749a8bb288bf16434f7b4fb412a837f59101",
+  "operation": "broadcast",
+  "notificationId": "15cb00c8-dddb-5a70-bfe7-70b007bba616",
   "confirm": true,
-  "invocation": "7f7c61ee-8939-4488-a040-427690c7778c"
+  "invocation": "65d366d4-342b-4384-8c68-899d22c24a02"
 }
