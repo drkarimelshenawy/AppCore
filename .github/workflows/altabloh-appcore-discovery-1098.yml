@@ -1,43 +1,78 @@
-name: 3al-Tabloh 1.0.9.8 owner QA discovery only
+name: 3al-Tabloh 1.0.9.8 QA discovery only
 on:
   push:
     branches: [qa/altabloh-appcore-discovery-1098-20261209]
     paths: ['.github/workflows/altabloh-appcore-discovery-1098.yml']
+  workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
-  group: altabloh-appcore-discovery-1098
+  group: altabloh-appcore-discovery-1098-sealed
   cancel-in-progress: false
 jobs:
-  discover:
+  distribute:
     if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1098-20261209'
-    permissions:
-      contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 14
     env:
       SIGNER: d37d7e20cddce4324f0f6f5d88b0995773fbacf4f1d898351d06887e3194eda3
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Read the private verified release using the existing evidence credential
+      - name: Retrieve and independently verify existing signed APK
         env:
+          PUBLISH_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ secrets.APPCORE_CLIENT_EVIDENCE_TOKEN }}
         run: |
           set -euo pipefail
           : "${GH_TOKEN:?Private source evidence token not configured}"
           repo=drkarimelshenawy/3al-Tabloh
-          source=cead910b8b7922c6720cebc64a7263d0e35dee36
-          tag="qa-altabloh-1098-$source"
-          asset="AlTabloh-1.0.9.8-QA-signed.apk"
-          gh api "repos/$repo/actions/runs/48295797054" | jq -e --arg sha "$source" '.head_sha == $sha and .conclusion == "success"' >/dev/null
-          meta=$(gh api "repos/$repo/releases/tags/$tag")
-          expected=$(jq -er --arg asset "$asset" --arg sha "$source" 'select(.target_commitish==$sha and .prerelease and (.draft|not))|.assets[]|select(.name==$asset and .state=="uploaded")|.digest' <<<"$meta")
-          gh release download "$tag" --repo "$repo" --pattern "$asset" --output "$RUNNER_TEMP/signed.apk"
+          source_sha=e84dcc578d70605f79dbf58fd62ad3c046b16bb9
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
+          openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
+          # Only a public key is published; the private key remains in this runner.
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-appcore-discovery-1098-20261209" '{message:"Publish ephemeral 1.0.9.8 APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1098-handoff-pub.pem" --input - >/dev/null
+          source_done=''
+          for attempt in {1..48}; do
+            source_run=$(gh api "repos/$repo/actions/runs?head_sha=$source_sha&event=push&per_page=10" --jq '.workflow_runs[] | select(.path==".github/workflows/altabloh-1098-sealed-discovery.yml") | .id' 2>/dev/null | head -1 || true)
+            if [[ "$source_run" =~ ^[0-9]+$ ]] && result=$(gh api "repos/$repo/actions/runs/$source_run" 2>/dev/null); then
+              jq -e --arg commit "$source_sha" '.head_sha==$commit and .head_branch=="qa/altabloh-1098-sealed-discovery-20261209" and .event=="push"' <<<"$result" >/dev/null
+              if jq -e '.status=="completed"' <<<"$result" >/dev/null; then
+                jq -e '.conclusion=="success"' <<<"$result" >/dev/null || { echo 'The signed-APK transfer did not pass.'; exit 1; }
+                source_done=yes
+                break
+              fi
+            fi
+            sleep 10
+          done
+          test "$source_done" = yes
+          jobs=$(gh api "repos/$repo/actions/runs/$source_run/jobs")
+          gh api "repos/$repo/actions/runs/48295797054/jobs" | jq -e '.jobs | any(.name=="signed-qa" and .conclusion=="success")' >/dev/null
+          seal_job=$(jq -er '.jobs[]|select(.name=="Seal exact signed QA transfer after upgrade checks" and .conclusion=="success")|.id' <<<"$jobs")
+          gh api --allow-escape-sequences "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
+          python - "$work" "$RUNNER_TEMP/signed.apk" <<'PY'
+          import base64, json, pathlib, re, subprocess, sys, urllib.parse
+          work=pathlib.Path(sys.argv[1])
+          log=(work/'transfer.log').read_text()
+          rows=re.findall(r'ALTABLOH_SEALED=(\["[A-Za-z0-9+/=]+"(?:,"[A-Za-z0-9+/=]+")*\])',log)
+          assert len(rows)==1, 'Missing sealed payload'
+          blocks=json.loads(rows[0])
+          assert 1<=len(blocks)<=30, 'Unexpected sealed payload size'
+          data=b''.join(subprocess.check_output(['openssl','pkeyutl','-decrypt','-inkey',str(work/'private.pem'),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode(x,validate=True)) for x in blocks)
+          url=data.decode('ascii')
+          parsed=urllib.parse.urlsplit(url)
+          assert parsed.scheme=='https' and parsed.hostname in {'release-assets.githubusercontent.com','objects.githubusercontent.com'} and not parsed.username and not parsed.password and not any(x in url for x in '\n\r"\\')
+          cmd=['curl','-fsS','--max-time','90','--proto','=https','--config','-','-o',sys.argv[2]]
+          subprocess.run(cmd,input=('url = "'+url+'"\n').encode(),check=True)
+          PY
           APK_SHA=$(sha256sum "$RUNNER_TEMP/signed.apk" | cut -d' ' -f1)
           APK_SIZE=$(stat -c %s "$RUNNER_TEMP/signed.apk")
-          test "sha256:$APK_SHA" = "$expected"
+          test "$APK_SHA" = '76bacce7585f89046df0887ae4943348ce41184bb4b416f4b3f35287b885e00f'
           test "$APK_SIZE" -gt 1000000
           printf 'APK_SHA=%s\nAPK_SIZE=%s\n' "$APK_SHA" "$APK_SIZE" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
@@ -68,7 +103,7 @@ jobs:
           set -euo pipefail
           tag="appcore-altabloh-$APK_SHA"
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title '3al-Tabloh 1.0.9.8 (1000908)' --notes 'Original-key signed 1.0.9.8 from cead910b8b7922c6720cebc64a7263d0e35dee36. Owner field QA only; installed navigation and offline acceptance not yet verified. No rollout, release policy, or notification.'
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title '3al-Tabloh 1.0.9.8 (1000908)' --notes 'Original-key signed 1.0.9.8 QA APK built from cead910b8b7922c6720cebc64a7263d0e35dee36. Owner field testing only; navigation and offline acceptance tests remain open. No rollout, release policy, or notification.'
           fi
           meta=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
           if jq -e '.isDraft==true and (.assets|length==0)' <<<"$meta" >/dev/null; then
