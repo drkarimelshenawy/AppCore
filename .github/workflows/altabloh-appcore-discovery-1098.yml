@@ -1,17 +1,17 @@
 name: 3al-Tabloh 1.0.9.8 QA discovery only
 on:
   push:
-    branches: [qa/altabloh-appcore-discovery-1098-20261209]
+    branches: [qa/altabloh-appcore-discovery-1098-20261209-compact]
     paths: ['.github/workflows/altabloh-appcore-discovery-1098.yml']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: altabloh-appcore-discovery-1098-sealed
+  group: altabloh-appcore-discovery-1098-sealed-compact
   cancel-in-progress: false
 jobs:
   distribute:
-    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1098-20261209'
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/qa/altabloh-appcore-discovery-1098-20261209-compact'
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     env:
@@ -28,20 +28,20 @@ jobs:
           set -euo pipefail
           : "${GH_TOKEN:?Private source evidence token not configured}"
           repo=drkarimelshenawy/3al-Tabloh
-          source_sha=e84dcc578d70605f79dbf58fd62ad3c046b16bb9
+          source_sha=edac004ed0a3cb172ae35e286ae87bf1c771266d
           umask 077
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem"
           openssl pkey -in "$work/private.pem" -pubout -out "$work/pub.pem"
           # Only a public key is published; the private key remains in this runner.
-          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-appcore-discovery-1098-20261209" '{message:"Publish ephemeral 1.0.9.8 APK handoff public key [skip ci]",content:$content,branch:$branch}')
-          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1098-handoff-pub.pem" --input - >/dev/null
+          key_json=$(jq -nc --arg content "$(base64 -w0 "$work/pub.pem")" --arg branch "qa/altabloh-appcore-discovery-1098-20261209-compact" '{message:"Publish ephemeral 1.0.9.8 APK handoff public key [skip ci]",content:$content,branch:$branch}')
+          printf '%s' "$key_json" | GH_TOKEN="$PUBLISH_TOKEN" gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/.appcore/altabloh-1098-compact-handoff-pub.pem" --input - >/dev/null
           source_done=''
           for attempt in {1..48}; do
             source_run=$(gh api "repos/$repo/actions/runs?head_sha=$source_sha&event=push&per_page=10" --jq '.workflow_runs[] | select(.path==".github/workflows/altabloh-1098-sealed-discovery.yml") | .id' 2>/dev/null | head -1 || true)
             if [[ "$source_run" =~ ^[0-9]+$ ]] && result=$(gh api "repos/$repo/actions/runs/$source_run" 2>/dev/null); then
-              jq -e --arg commit "$source_sha" '.head_sha==$commit and .head_branch=="qa/altabloh-1098-sealed-discovery-20261209" and .event=="push"' <<<"$result" >/dev/null
+              jq -e --arg commit "$source_sha" '.head_sha==$commit and .head_branch=="qa/altabloh-1098-sealed-discovery-20261209-compact" and .event=="push"' <<<"$result" >/dev/null
               if jq -e '.status=="completed"' <<<"$result" >/dev/null; then
                 jq -e '.conclusion=="success"' <<<"$result" >/dev/null || { echo 'The signed-APK transfer did not pass.'; exit 1; }
                 source_done=yes
@@ -52,8 +52,8 @@ jobs:
           done
           test "$source_done" = yes
           jobs=$(gh api "repos/$repo/actions/runs/$source_run/jobs")
-          gh api "repos/$repo/actions/runs/48295797054/jobs" | jq -e '.jobs | any(.name=="signed-qa" and .conclusion=="success")' >/dev/null
-          seal_job=$(jq -er '.jobs[]|select(.name=="Seal exact signed QA transfer after upgrade checks" and .conclusion=="success")|.id' <<<"$jobs")
+          gh api "repos/$repo/actions/runs/48300840048/jobs" | jq -e '.jobs | any(.name=="signed-qa" and .conclusion=="success")' >/dev/null
+          seal_job=$(jq -er '.jobs[]|select(.name=="Seal exact signed compact APK transfer" and .conclusion=="success")|.id' <<<"$jobs")
           gh api --allow-escape-sequences "repos/$repo/actions/jobs/$seal_job/logs" > "$work/transfer.log"
           python - "$work" "$RUNNER_TEMP/signed.apk" <<'PY'
           import base64, json, pathlib, re, subprocess, sys, urllib.parse
@@ -72,8 +72,9 @@ jobs:
           PY
           APK_SHA=$(sha256sum "$RUNNER_TEMP/signed.apk" | cut -d' ' -f1)
           APK_SIZE=$(stat -c %s "$RUNNER_TEMP/signed.apk")
-          test "$APK_SHA" = '76bacce7585f89046df0887ae4943348ce41184bb4b416f4b3f35287b885e00f'
-          test "$APK_SIZE" -gt 1000000
+          test "$APK_SHA" = '343b293869d7f063831a449ef48e1e7cd501dca1306016c0b91b24ecb35ffb0c'
+          test "$APK_SIZE" -eq 89806093
+          test "$APK_SIZE" -le 94371840
           printf 'APK_SHA=%s\nAPK_SIZE=%s\n' "$APK_SHA" "$APK_SIZE" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
@@ -103,7 +104,7 @@ jobs:
           set -euo pipefail
           tag="appcore-altabloh-$APK_SHA"
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title '3al-Tabloh 1.0.9.8 (1000908)' --notes 'Original-key signed 1.0.9.8 QA APK built from cead910b8b7922c6720cebc64a7263d0e35dee36. Owner field testing only; navigation and offline acceptance tests remain open. No rollout, release policy, or notification.'
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title '3al-Tabloh 1.0.9.8 (1000908)' --notes 'Original-key signed 1.0.9.8 QA APK built from a7644abbfa544a8fb693cbe58450e09e166aefe2. Owner field testing only; navigation and offline acceptance tests remain open. No rollout, release policy, or notification.'
           fi
           meta=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
           if jq -e '.isDraft==true and (.assets|length==0)' <<<"$meta" >/dev/null; then
