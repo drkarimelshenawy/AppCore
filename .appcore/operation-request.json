@@ -1,6 +1,6 @@
 {
-  "operation": "broadcast",
-  "notificationId": "af31f6ea-f68a-5a6e-91d8-e311b9190c88",
+  "operation": "verifyapk",
+  "notificationId": "hatchtracker_70f5d15ad41504884ac48caff54f70d2fbbef973daeadd89fceccfafb0695fa8",
   "confirm": true,
-  "invocation": "d859e4ff-4d89-4a3b-a60a-77ae7c1f429a"
+  "invocation": "32279f23-6062-446f-8f76-527b2cded8b7"
 }
