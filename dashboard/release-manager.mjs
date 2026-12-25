@@ -117,7 +117,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
   let staged=null, verificationState='not-requested';
   let selected, candidates=[], published=null, generation=0, busy=false;
-  const isHatch=()=>app.value==='hatchtracker';
+  const isHatch=()=>['hatchtracker','cashtracker'].includes(app.value);
   const target = () => ({app:app.value,platform:platform.value,channel:isHatch()?'production':channel.value});
   let dynamic=[];
   const pins = () => [...approvedApks,...dynamic].filter(a=>a.projectId===canonicalProjectId(app.value));
@@ -179,7 +179,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       published=live;observePublished(live);report('');
       current.textContent=t('الإصدار المنشور: ','Published: ')+describe(live);
       const saved=live;
-      const simpleExmore=['exmore','hatchtracker'].includes(scope.app);
+      const simpleExmore=['exmore','hatchtracker','cashtracker'].includes(scope.app);
       mode.value=!simpleExmore&&saved?.mode==='required'?'required':'optional';
       minimum.value='0';available.value=deadline.value='';stopped.checked=false;notes.value=saved?.notes||'';
       for(const node of Object.values(messages))node.value='';
@@ -372,14 +372,14 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     requestCheck.textContent=verificationState==='not-requested'?t('طلب الفحص','Request verification'):t('إعادة طلب الفحص','Request verification again');
     updateAssetLabels();
     apkRow.hidden=isHatch()||web||github;upload.hidden=isHatch()||web||github||!production||!stageApk||!file.files.length||!!selected||!!staged;
-    history.hidden=web||github||!listRequests;pending.hidden=!savedRequests.length;optionalCard.disabled=busy||loading;requiredCard.disabled=busy||loading||['exmore','hatchtracker'].includes(app.value);optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
+    history.hidden=web||github||!listRequests;pending.hidden=!savedRequests.length;optionalCard.disabled=busy||loading;requiredCard.disabled=busy||loading||['exmore','hatchtracker','cashtracker'].includes(app.value);optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
   }
   function policyChanged(reset=true){
     if(reset)invalidate();
-    if(['exmore','hatchtracker'].includes(app.value))mode.value='optional';
+    if(['exmore','hatchtracker','cashtracker'].includes(app.value))mode.value='optional';
     minimum.value='0';available.value=deadline.value='';stopped.checked=false;
     optionalCard.setAttribute('aria-pressed',String(mode.value==='optional'));requiredCard.setAttribute('aria-pressed',String(mode.value==='required'));
-    policyHint.textContent=['exmore','hatchtracker'].includes(app.value)?t('الإجباري غير مدعوم في النسخة الحالية لهذا التطبيق.','Required updates are not supported by this client.'):t('الإجباري للخدمات المتصلة فقط؛ لا يعطّل البيانات المحلية.','Required for connected services only; local data remains accessible.');
+    policyHint.textContent=['exmore','hatchtracker','cashtracker'].includes(app.value)?t('الإجباري غير مدعوم في النسخة الحالية لهذا التطبيق.','Required updates are not supported by this client.'):t('الإجباري للخدمات المتصلة فقط؛ لا يعطّل البيانات المحلية.','Required for connected services only; local data remains accessible.');
   }
   function clearSource(){latest.hidden=true;latest.textContent='';resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;pending.value='';display(null);report('');refreshSource();}
   source.onchange=clearSource;mode.onchange=()=>policyChanged();
@@ -389,7 +389,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     latest.hidden=true;latest.textContent='';
     mode.replaceChildren();
     const modes=[['optional',t('اختياري','Optional')],['required',t('إجباري للخدمات المتصلة','Required for online services')]];
-    for(const [key,label] of (['exmore','hatchtracker'].includes(app.value)?modes.slice(0,1):modes))option(mode,key,label);
+    for(const [key,label] of (['exmore','hatchtracker','cashtracker'].includes(app.value)?modes.slice(0,1):modes))option(mode,key,label);
     resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();candidates=[];assets.replaceChildren();file.value='';staged=null;legacy.checked=false;
     pending.replaceChildren();savedRequests=[];advanced.open=false;history.open=false;messageFields.open=false;moreTiming.open=false;
     legacyRow.hidden=isHatch()||channel.value!=='production'||platform.value!=='android';

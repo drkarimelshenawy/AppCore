@@ -389,6 +389,26 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/apps/hatchtracker).data.modules.hasAny(['notifications'])
       && eligibleHatchTarget(request.resource.data.installation);
   }
+  // CashTracker: explicit owner-confirmed, version-linked individual notification.
+  match /webPushJobs/{id} {
+    function eligibleCashTarget(uid) {
+      let reg = get(/databases/$(database)/documents/registeredDevices/cashtracker/items/$(uid)).data;
+      let sub = get(/databases/$(database)/documents/cashtrackerPushSubscriptions/$(uid)).data;
+      return reg.platform == 'android' && sub.platform == 'android'
+        && reg.versionCode is int && reg.versionCode > 0 && sub.versionCode == reg.versionCode
+        && sub.token is string && sub.token.size() >= 20 && sub.token.size() <= 4096;
+    }
+    allow create: if owner() && id.matches('[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')
+      && request.resource.data.keys().hasAll(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.keys().hasOnly(['appId','installation','title','body','status','createdAt'])
+      && request.resource.data.appId == 'cashtracker' && request.resource.data.status == 'queued'
+      && request.resource.data.installation is string && request.resource.data.installation.matches('[A-Za-z0-9_-]{1,128}')
+      && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 80
+      && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 400
+      && request.resource.data.createdAt == request.time
+      && get(/databases/$(database)/documents/apps/cashtracker).data.modules.hasAny(['notifications'])
+      && eligibleCashTarget(request.resource.data.installation);
+  }
   // ExMore V84 advisory capability reports; scoped to its linked registry.
   match /simpleCapabilityReports/exmore_android/items/{uid} {
     function self() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
@@ -508,8 +528,9 @@ service cloud.firestore {
     let key = d.projectId + '_' + d.sha256;
     let a = get(/databases/$(database)/documents/simpleApkAttestations/$(key)).data;
     return d.sha256.matches('[a-f0-9]{64}') && a.verification == 'verified'
-      && a.projectId == d.projectId && a.applicationId == (d.projectId == 'exmore' ? 'com.exmore.app' : d.projectId == 'altabloh' ? 'com.altabloh.app' : d.projectId == 'hatchtracker' ? 'com.hatchtracker.app' : 'com.sona3.app') && a.sha256 == d.sha256 && a.signerSha256 == d.signerSha256
+      && a.projectId == d.projectId && a.applicationId == (d.projectId == 'exmore' ? 'com.exmore.app' : d.projectId == 'altabloh' ? 'com.altabloh.app' : d.projectId == 'hatchtracker' ? 'com.hatchtracker.app' : d.projectId == 'cashtracker' ? 'com.cashtracker.app' : 'com.sona3.app') && a.sha256 == d.sha256 && a.signerSha256 == d.signerSha256
       && (d.projectId != 'hatchtracker' || d.signerSha256 == 'cb4fb170917ad565b33be0ebda9f7f97e2c21e59745739eba86253f6eff91c84')
+      && (d.projectId != 'cashtracker' || d.signerSha256 == 'ac23771d589349972ed73c37fe3793c5c22b57484d5d1dfbf3c18ab963827349')
       && a.url == d.url && a.size == d.size && a.versionCode == d.versionCode && a.versionName == d.versionName;
   }
   match /simpleApkAttestations/{id} {
@@ -521,11 +542,12 @@ service cloud.firestore {
     allow get: if owner();
     allow list: if owner() && request.query.limit <= 50;
     allow create: if owner() && request.resource.data.keys().hasOnly(['projectId','url','size','sha256','status','createdAt','releaseId','assetId'])
-      && request.resource.data.projectId in ['exmore','altabloh','sona3','hatchtracker']
+      && request.resource.data.projectId in ['exmore','altabloh','sona3','hatchtracker','cashtracker']
       && request.resource.data.sha256.matches('[a-f0-9]{64}')
       && id == request.resource.data.projectId + '_' + request.resource.data.sha256
       && request.resource.data.url is string && request.resource.data.url.size() <= 400
       && (request.resource.data.projectId != 'hatchtracker' || (!request.resource.data.keys().hasAny(['releaseId','assetId']) && request.resource.data.url.matches('https://github[.]com/drkarimelshenawy/HatchTracker/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+[.]apk')))
+      && (request.resource.data.projectId != 'cashtracker' || (!request.resource.data.keys().hasAny(['releaseId','assetId']) && request.resource.data.url.matches('https://github[.]com/drkarimelshenawy/CashTracker/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+[.]apk')))
       && request.resource.data.size is int && request.resource.data.size > 0 && request.resource.data.size <= 104857600
       && request.resource.data.status == 'queued' && request.resource.data.createdAt == request.time
       && ((!request.resource.data.keys().hasAny(['releaseId','assetId'])) || (request.resource.data.releaseId is int && request.resource.data.releaseId > 0 && request.resource.data.assetId is int && request.resource.data.assetId > 0
@@ -536,8 +558,9 @@ service cloud.firestore {
     let d = request.resource.data;
     return d.keys().hasAll(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt'])
       && d.keys().hasOnly(['schemaVersion','projectId','channel','platform','revision','state','versionCode','versionName','url','sha256','signerSha256','size','mode','minimumVersion','availableAt','mandatoryAt','stopped','notes','updatedAt','titleAr','titleEn','messageAr','messageEn','notesEn'])
-      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3','hatchtracker']
+      && d.schemaVersion == 2 && d.projectId in ['exmore','altabloh','sona3','hatchtracker','cashtracker']
       && (d.projectId != 'hatchtracker' || (d.platform == 'android' && d.channel == 'production'))
+      && (d.projectId != 'cashtracker' || (d.platform == 'android' && d.channel == 'production'))
       && d.channel in ['pilot','production'] && id == d.projectId + '_' + d.platform + '_' + d.channel
       && d.state == state && d.revision is int && d.revision > 0
       && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000
@@ -567,7 +590,7 @@ service cloud.firestore {
   }
   function simpleExmorePolicy() {
     let d = request.resource.data;
-    return !(d.projectId in ['exmore','hatchtracker']) || (d.platform == 'android' && d.mode == 'optional'
+    return !(d.projectId in ['exmore','hatchtracker','cashtracker']) || (d.platform == 'android' && d.mode == 'optional'
       && d.minimumVersion == 0 && d.availableAt == 0 && d.mandatoryAt == 0);
   }
   function existingExmoreEmergencyStop() {
@@ -576,7 +599,7 @@ service cloud.firestore {
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt']);
   }
   match /simpleReleases/{id} {
-    allow get: if owner() || (id in ['exmore_android_production','altabloh_android_production','altabloh_web_production','sona3_android_production','sona3_web_production','hatchtracker_android_production'] && (!exists(/databases/$(database)/documents/simpleReleases/$(id)) || (resource.data.state == 'published' && resource.data.channel == 'production')));
+    allow get: if owner() || (id in ['exmore_android_production','altabloh_android_production','altabloh_web_production','sona3_android_production','sona3_web_production','hatchtracker_android_production','cashtracker_android_production'] && (!exists(/databases/$(database)/documents/simpleReleases/$(id)) || (resource.data.state == 'published' && resource.data.channel == 'production')));
     allow list: if owner();
     allow create: if owner() && simpleReleaseShape(id,'published') && simpleExmorePolicy() && request.resource.data.revision == 1;
     allow update: if owner() && simpleReleaseShape(id,'published')
@@ -678,7 +701,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasOnly(['projectId','platform','audience','versionCode','title','body','status','createdAt','fuelRevision'])
         && (!('fuelRevision' in d) || validFuelNotice(d))
-        && d.projectId in ['exmore','altabloh','sona3','hatchtracker'] && d.audience in ['all','version','update']
+        && d.projectId in ['exmore','altabloh','sona3','hatchtracker','cashtracker'] && d.audience in ['all','version','update']
         && d.versionCode is int && ((d.audience == 'all' && d.versionCode == 0) || (d.audience in ['version','update'] && d.versionCode > 0 && d.versionCode <= 2100000000))
         && (d.audience != 'update' || validUpdateNotice(d))
         && d.title is string && d.title.size() > 0 && d.title.size() <= 80
@@ -800,6 +823,31 @@ service cloud.firestore {
     allow delete: if owner() || installation();
   }
   match /hatchtrackerPushSubscriptions/{uid} {
+    function self(){return request.auth != null && request.auth.uid==uid && request.auth.token.firebase.sign_in_provider=='anonymous';}
+    function valid(){let d=request.resource.data;return d.keys().hasOnly(['platform','versionCode','token','updatedAt'])
+      && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000
+      && d.token is string && d.token.size()>=20 && d.token.size()<=4096 && d.updatedAt==request.time;}
+    allow read: if owner();
+    allow create: if self() && valid();
+    allow update: if self() && valid() && (request.time >= resource.data.updatedAt + duration.value(1,'m') || request.resource.data.versionCode > resource.data.versionCode);
+    allow delete: if owner() || self();
+  }
+  // CashTracker: scoped opt-in registration; no customer or financial data.
+  match /registeredDevices/cashtracker/items/{uid} {
+    function installation() { return request.auth != null && request.auth.uid == uid && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+    function validRegistration() {
+      return request.resource.data.keys().hasAll(['platform','versionCode','lastSeen'])
+        && request.resource.data.keys().hasOnly(['platform','versionCode','lastSeen'])
+        && request.resource.data.platform == 'android'
+        && request.resource.data.versionCode is int && request.resource.data.versionCode > 0 && request.resource.data.versionCode <= 2100000000
+        && request.resource.data.lastSeen == request.time;
+    }
+    allow read: if owner();
+    allow create: if installation() && validRegistration();
+    allow update: if installation() && validRegistration() && (request.time >= resource.data.lastSeen + duration.value(1,'h') || (request.resource.data.versionCode > resource.data.versionCode));
+    allow delete: if owner() || installation();
+  }
+  match /cashtrackerPushSubscriptions/{uid} {
     function self(){return request.auth != null && request.auth.uid==uid && request.auth.token.firebase.sign_in_provider=='anonymous';}
     function valid(){let d=request.resource.data;return d.keys().hasOnly(['platform','versionCode','token','updatedAt'])
       && d.platform=='android' && d.versionCode is int && d.versionCode>0 && d.versionCode<=2100000000

@@ -87,6 +87,42 @@ jobs:
           assert norm(source[0]['content'].encode()) in (norm(previous),norm(current)), 'Live rules differ from reviewed baseline; refusing overwrite'
           PY
           firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
+      - uses: actions/setup-java@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-cashtracker-rules]')
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test CashTracker and existing app rules before additive deployment
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-cashtracker-rules]')
+        run: |
+          node --test tests/cashtracker-appcore.test.mjs tests/cashtracker-individual.test.mjs tests/final-operations.test.mjs tests/broadcast-v2.test.mjs
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          firebase emulators:exec --only firestore --project demo-appcore 'node --test tests/cashtracker-official-rules.test.cjs tests/hatchtracker-live-pilot-rules.test.cjs tests/persistent-config-rules.test.cjs tests/registry-rules.test.cjs tests/final-rules.test.cjs'
+      - name: Ensure production rules match reviewed baseline and deploy CashTracker additions only
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-cashtracker-rules]')
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,pathlib
+          def get(url):
+              return json.loads(subprocess.check_output(['curl','-fsS','--max-time','30','-H','Authorization: Bearer '+os.environ['TOKEN'],url]))
+          def norm(s): return s.replace(b'\r\n', b'\n').strip()
+          def live():
+              release=get('https://firebaserules.googleapis.com/v1/projects/appcore-2026/releases/cloud.firestore')
+              source=get('https://firebaserules.googleapis.com/v1/'+release['rulesetName'])['source']['files']
+              assert len(source)==1
+              return norm(source[0]['content'].encode())
+          prior=norm(subprocess.check_output(['git','show','3a29c393cde46ad310102dede46b8bf62db770ca:firestore.rules']))
+          current=norm(pathlib.Path('firestore.rules').read_bytes())
+          actual=live()
+          assert actual in (prior,current), 'Live rules differ from reviewed baseline; refusing overwrite'
+          if actual!=current:
+              subprocess.run(['firebase','deploy','--only','firestore:rules','--project','appcore-2026','--non-interactive'],check=True)
+              assert live()==current, 'Live rules mismatch'
+          print('CashTracker-specific access rules verified')
+          PY
       - name: Verify archive rules compatibility; deploy only explicitly approved additive rules
         if: github.ref == 'refs/heads/feat/appcore-command-center'
         env:
@@ -121,7 +157,7 @@ jobs:
         if: github.ref == 'refs/heads/feat/appcore-command-center'
         run: |
           set -euo pipefail
-          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs apk-operation-state.mjs central-release.mjs broadcast-contract.mjs broadcast-store.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png; do
+          for file in index.html app.js auth.js style.css release-manager.mjs release-distribution.mjs apk-operation-state.mjs central-release.mjs broadcast-contract.mjs broadcast-store.mjs app-logos/hatchtracker.png app-logos/hatchtracker-light.png app-logos/cashtracker.png; do
             if [ ! -f "dashboard/$file" ]; then continue; fi
             matched=false
             for attempt in $(seq 1 8); do

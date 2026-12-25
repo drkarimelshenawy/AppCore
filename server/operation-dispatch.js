@@ -15,7 +15,7 @@ export function operationRequest(input,invocation=crypto.randomUUID()){
  const notify=['notify','webnotify','broadcast'].includes(input.operation);
  if(notify&&!uuid.test(input.notificationId??''))throw Error('Invalid job ID');
  const verify=input.operation==='verifyapk';
- if(verify&&!/^(exmore|altabloh|sona3|hatchtracker)_[a-f0-9]{64}$/.test(input.notificationId??''))throw Error('Invalid verification ID');
+ if(verify&&!/^(exmore|altabloh|sona3|hatchtracker|cashtracker)_[a-f0-9]{64}$/.test(input.notificationId??''))throw Error('Invalid verification ID');
  if(!notify&&!verify&&input.notificationId)throw Error('Unexpected job ID');
  return {operation:input.operation,notificationId:notify||verify?input.notificationId:'',confirm:true,invocation};
 }
@@ -104,7 +104,7 @@ export async function ownerOperationStatus(request,env,authorize,fetchImpl=(...a
 }
 
 const receiptSha=/^[a-f0-9]{40}$/;
-const verificationId=/^(exmore|altabloh|sona3|hatchtracker)_[a-f0-9]{64}$/;
+const verificationId=/^(exmore|altabloh|sona3|hatchtracker|cashtracker)_[a-f0-9]{64}$/;
 const operationTitle=/^AppCore: approve (notify|webnotify|sonanotify|health|analytics|diagnostics|cycle|verifyapk|broadcast) operation$/;
 const safeStatus=new Set(['queued','in_progress','completed','requested','waiting','pending']);
 const safeConclusion=new Set(['success','failure','cancelled','timed_out','action_required','skipped','neutral','stale','startup_failure']);

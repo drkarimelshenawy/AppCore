@@ -31,7 +31,7 @@ window.appcoreCreateApp = async (id,name) => {
 };
 window.appcoreSaveModules = async (id, modules) => {
  if (!ready || auth.currentUser?.uid !== owner) throw new Error('Unauthorized');
- if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m)||id==='exmore'&&!exmoreSimpleModules.has(m))) throw new Error('Invalid configuration');
+ if (!/^[a-z0-9][a-z0-9-]{1,49}$/.test(id) || !Array.isArray(modules) || modules.some(m=>!allowedModules.has(m)||id==='exmore'&&!exmoreSimpleModules.has(m)||id==='cashtracker'&&!['releases','notifications'].includes(m))) throw new Error('Invalid configuration');
  const ticket = generation;
  await runTransaction(db,async tx=>{const ref=doc(db,'apps',id);if(!(await tx.get(ref)).exists())throw new Error('App missing');tx.update(ref,{modules:[...new Set(modules)],updatedAt:serverTimestamp()});});
  if(ticket===generation) await connect(auth.currentUser,ticket);
@@ -647,6 +647,34 @@ window.appcoreHatchtrackerPushStatus=async(id)=>{
  const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='hatchtracker')throw Error('Unknown HatchTracker job');return v.status;
 };
 
+window.appcoreCashtrackerPushDevices=async()=>{
+ const check=requireSimpleOwner(),snap=await getDocs(query(collection(db,'cashtrackerPushSubscriptions'),orderBy('updatedAt','desc'),limit(100)));
+ const rows=await Promise.all(snap.docs.map(async d=>{
+  const row=await getDoc(doc(db,'registeredDevices','cashtracker','items',d.id)),v=row.data(),sub=d.data();
+  return row.exists()&&v.platform==='android'&&Number.isSafeInteger(v.versionCode)&&v.versionCode>0&&sub.platform==='android'&&sub.versionCode===v.versionCode?{id:d.id,platform:'android',versionCode:v.versionCode,lastSeen:v.lastSeen}:null;
+ }));check();return rows.filter(Boolean);
+};
+window.appcoreCashtrackerInstallationPush=async(installation,notice,confirmed)=>{
+ const check=requireSimpleOwner(),title=notice?.title?.trim(),body=notice?.body?.trim();
+ if(confirmed!==true||!/^[A-Za-z0-9_-]{1,128}$/.test(installation)||!title||title.length>80||!body||body.length>400)throw Error('Invalid CashTracker notice');
+ const id=crypto.randomUUID();
+ await runTransaction(db,async tx=>{
+  const [app,reg,sub]=await Promise.all([tx.get(doc(db,'apps','cashtracker')),tx.get(doc(db,'registeredDevices','cashtracker','items',installation)),tx.get(doc(db,'cashtrackerPushSubscriptions',installation))]);
+  check();const r=reg.data(),s=sub.data();
+  if(!app.data()?.modules?.includes('notifications')||!r||!s||r.platform!=='android'||s.platform!=='android'||!Number.isSafeInteger(r.versionCode)||r.versionCode<1||s.versionCode!==r.versionCode)throw Error('Target unavailable');
+  tx.set(doc(db,'webPushJobs',id),{appId:'cashtracker',installation,title,body,status:'queued',createdAt:serverTimestamp()});
+ });return id;
+};
+window.appcoreCashtrackerPushStatus=async(id)=>{
+ const check=requireSimpleOwner();if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('Invalid request');
+ const v=(await getDoc(doc(db,'webPushJobs',id))).data();check();if(v?.appId!=='cashtracker')throw Error('Unknown CashTracker job');return v.status;
+};
+
+window.appcoreCashtrackerRead=async()=>{
+ const check=requireSimpleOwner();
+ const [app,devices]=await Promise.all([getDoc(doc(db,'apps','cashtracker')),getDocs(query(collection(db,'registeredDevices','cashtracker','items'),orderBy('lastSeen','desc'),limit(50)))]);
+ check();return {registered:app.exists(),devices:devices.docs.map(d=>({id:d.id,platform:d.data().platform,versionCode:d.data().versionCode,lastSeen:d.data().lastSeen}))};
+};
 window.appcoreSonaInstallations=async()=>{
  const user=auth.currentUser,ticket=generation;
  if(!ready||user?.uid!==owner)throw Error('Unauthorized');
@@ -727,7 +755,7 @@ window.appcoreApkVerification=async(action,app,candidate)=>{
 };
 window.appcoreApkRequests=async(app)=>{
  const check=requireSimpleOwner(),project=canonicalProjectId(app);
- if(!['exmore','altabloh','sona3','hatchtracker'].includes(project))throw Error('Unsupported application');
+ if(!['exmore','altabloh','sona3','hatchtracker','cashtracker'].includes(project))throw Error('Unsupported application');
  const result=await getDocs(query(collection(db,'simpleApkRequests'),where('projectId','==',project),limit(50)));
  check();
  return result.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));

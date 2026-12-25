@@ -2,7 +2,8 @@ export const releaseSources = Object.freeze({
   exmore: {repo:'todo-shift-android', package:'com.exmore.app'},
   altabloh: {repo:'3al-Tabloh', package:'com.altabloh.app', web:'https://al-tabloh.web.app'},
   sona3: {repo:'Sona3', package:'com.sona3.app', web:'https://sona3.pages.dev'},
-  hatchtracker: {repo:'HatchTracker', package:'com.hatchtracker.app'}
+  hatchtracker: {repo:'HatchTracker', package:'com.hatchtracker.app'},
+  cashtracker: {repo:'CashTracker', package:'com.cashtracker.app'}
 });
 
 export async function discoverReleases(project, fetcher = fetch) {

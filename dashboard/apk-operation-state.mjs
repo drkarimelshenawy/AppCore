@@ -1,5 +1,5 @@
 // UI-only receipt and status interpretation. Never treats a workflow result as an APK attestation.
-const sha=/^[a-f0-9]{40}$/,id=/^(exmore|altabloh|sona3|hatchtracker)_[a-f0-9]{64}$/;
+const sha=/^[a-f0-9]{40}$/,id=/^(exmore|altabloh|sona3|hatchtracker|cashtracker)_[a-f0-9]{64}$/;
 const prefix='appcore:apk-receipt:';
 const terminalFailure=new Set(['failure','cancelled','timed_out','startup_failure','stale','skipped','action_required']);
 function validReceipt(v){return !!v&&Number.isFinite(v.requestedAt)&&v.requestedAt>0&&(sha.test(v.commit||'')||v.uncertain===true||v.safeToRetry===true)}
