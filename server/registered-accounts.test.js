@@ -76,7 +76,8 @@ test('CashTracker forwards verified App Check to protected Firestore on every tr
  const key=await crypto.subtle.exportKey('jwk',keyPair.publicKey);key.kid='qa-e2e';
  const input=b64({alg:'RS256',typ:'JWT',kid:key.kid})+'.'+b64({iss:'https://firebaseappcheck.googleapis.com/'+number,aud:['projects/'+number],sub:appId,iat:1900,exp:2500});
  const appToken=input+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',keyPair.privateKey,new TextEncoder().encode(input))).toString('base64url');
- let enabled=true,verified=true,marker=true,commits=[],rollback=0;
+ let enabled=true,verified=true,marker=true,commits=[],conflict=false,existing=null;
+ const stamp=new Date(1800000).toISOString();
  const json=x=>Response.json(x),missing=()=>new Response(null,{status:404});
  const fetchImpl=async(url,init={})=>{
   assert.equal(init.redirect,'manual');
@@ -86,13 +87,13 @@ test('CashTracker forwards verified App Check to protected Firestore on every tr
   if(u.hostname==='identitytoolkit.googleapis.com'){assert.equal(JSON.parse(init.body).idToken,userToken);return verified?json({users:[{localId:user,email:'synthetic@example.test',emailVerified:true,displayName:'Synthetic QA',validSince:'1800',providerUserInfo:[{providerId:'google.com'}]}]}):new Response(null,{status:400});}
   if(u.hostname==='securetoken.googleapis.com')return json({id_token:gatewayToken});
   assert.equal(u.hostname,'firestore.googleapis.com');assert.equal(init.headers.Authorization,'Bearer '+gatewayToken);assert.equal(init.headers['X-Firebase-AppCheck'],appToken);
-  if(u.pathname.endsWith(':beginTransaction'))return json({transaction:'synthetic-tx'});
-  if(u.pathname.endsWith(':rollback')){rollback++;return json({});}
-  if(u.pathname.endsWith(':commit')){const body=JSON.parse(init.body);assert.equal(body.transaction,'synthetic-tx');commits.push(body.writes);return json({writeResults:[]});}
-  assert.equal(u.searchParams.get('transaction'),'synthetic-tx');
-  if(u.pathname.endsWith('/registeredAccountApprovals/cashtracker'))return json({fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(appId)}});
-  if(u.pathname.endsWith('/registeredAccountSettings/cashtracker'))return json({fields:{enabled:{booleanValue:enabled}}});
-  if(u.pathname.endsWith('/registeredAccounts/cashtracker/items/'+user))return missing();
+  if(u.pathname.endsWith(':beginTransaction'))throw Error('CashTracker must not use server transaction begin');
+  if(u.pathname.endsWith(':rollback'))throw Error('CashTracker must not need rollback');
+  if(u.pathname.endsWith(':commit')){const body=JSON.parse(init.body);assert.equal(body.transaction,undefined);if(conflict)return new Response(null,{status:412});commits.push(body.writes);return json({writeResults:[]});}
+  assert.equal(u.searchParams.get('transaction'),null);
+  if(u.pathname.endsWith('/registeredAccountApprovals/cashtracker'))return json({updateTime:stamp,fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(appId)}});
+  if(u.pathname.endsWith('/registeredAccountSettings/cashtracker'))return json({updateTime:stamp,fields:{enabled:{booleanValue:enabled}}});
+  if(u.pathname.endsWith('/registeredAccounts/cashtracker/items/'+user))return existing?json(existing):missing();
   if(u.pathname.endsWith('/registeredAccountDeletionMarkers/cashtracker/items/'+user))return marker?json({updateTime:new Date(1800000).toISOString(),fields:{deletedAt:{timestampValue:new Date(1800000).toISOString()}}}):missing();
   throw Error('Unexpected synthetic route');
  };
@@ -102,11 +103,13 @@ test('CashTracker forwards verified App Check to protected Firestore on every tr
  assert.equal((await report(true,{email:'forged@example.test'})).status,400);assert.equal(commits.length,0);
  enabled=false;assert.equal((await report(true)).status,403);assert.equal(commits.length,0);enabled=true;
  verified=false;assert.equal((await report(true)).status,401);assert.equal(commits.length,0);verified=true;
- assert.equal((await report(true)).status,200);assert.equal(commits.length,1);assert.equal(commits[0].length,2);
+ assert.equal((await report(true)).status,200);assert.equal(commits.length,1);assert.equal(commits[0].length,4);assert.deepEqual(commits[0].slice(2).map(w=>w.currentDocument),[{updateTime:stamp},{updateTime:stamp}]);
  assert.equal(commits[0][0].update.fields.email.stringValue,'synthetic@example.test');assert.equal(commits[0][0].update.fields.platform.stringValue,'android');
  assert.equal(commits[0][0].update.fields.versionCode.integerValue,'5');assert.equal(commits[0][1].delete.endsWith('/registeredAccountDeletionMarkers/cashtracker/items/'+user),true);
- assert.deepEqual(commits[0][0].updateTransforms.map(t=>t.fieldPath),['firstSeen','lastSeen']);assert.ok(rollback>=2);
- marker=false;assert.equal((await report(true)).status,200);assert.equal(commits[1].length,1);
+ assert.deepEqual(commits[0][0].updateTransforms.map(t=>t.fieldPath),['firstSeen','lastSeen']);assert.deepEqual(commits[0][0].currentDocument,{exists:false});
+ marker=false;assert.equal((await report(true)).status,200);assert.equal(commits[1].length,4);assert.ok(commits[1][3].verify.includes('registeredAccountDeletionMarkers/cashtracker/items/'));assert.deepEqual(commits[1][3].currentDocument,{exists:false});
+ conflict=true;assert.equal((await report(true)).status,409);assert.equal(commits.length,2);conflict=false;
+ existing={updateTime:stamp,fields:{lastSeen:{timestampValue:new Date(2000000).toISOString()}}};assert.equal((await report(true)).status,200);assert.equal(commits[2].length,4);assert.ok(commits[2].every(w=>w.verify&&!w.update&&!w.delete));
 });
 
 test('gateway credential proof is WIF-gated, confirms actual identity and never returns tokens',async()=>{
@@ -180,7 +183,8 @@ test('CashTracker WIF storage probe reads only fixed settings and approval and v
   assert.equal(init.headers.Authorization,'Bearer '+token);
   if(u.endsWith('/registeredAccountApprovals/cashtracker')||u.endsWith('/registeredAccountSettings/cashtracker'))return Response.json({updateTime:'2026-12-25T00:00:00Z',fields:{private:'do-not-return'}});
   if(u.endsWith(':beginTransaction'))return Response.json({error:{message:'Missing or insufficient permissions'}},{status:403});
-  if(u.endsWith(':commit')){let writes=JSON.parse(init.body).writes;assert.equal(writes.length,2);assert.ok(writes.every(w=>Object.keys(w).sort().join(',')==='currentDocument,verify'));return Response.json({writeResults:[]});}
+  if(u.endsWith('/cashtracker-storage-probe-do-not-create'))return new Response(null,{status:404});
+  if(u.endsWith(':commit')){let writes=JSON.parse(init.body).writes;assert.equal(writes.length,4);assert.deepEqual(writes.slice(2).map(x=>x.currentDocument),[{exists:false},{exists:false}]);assert.ok(writes.every(w=>Object.keys(w).sort().join(',')==='currentDocument,verify'));return Response.json({writeResults:[]});}
   throw Error('unexpected route');
  };
  const req=()=>new Request(url,{method:'POST',headers:{Authorization:'Bearer a.b.c','X-AppCore-CashTracker-Probe':'1'}});

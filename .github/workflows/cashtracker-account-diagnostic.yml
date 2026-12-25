@@ -25,3 +25,4 @@ jobs:
           echo "GATEWAY_PROOF_STATUS=$status"
           jq -c '{summary:.summary,writeTested:.writeTested}' /tmp/gateway-proof.json
           test "$http" = 200 && test "$status" = cashtracker_storage_probe
+          jq -e '.summary.approval.http==200 and .summary.settings.http==200 and .summary.account_absence.http==404 and .summary.marker_absence.http==404 and .summary.verify.http==200 and .writeTested==false' /tmp/gateway-proof.json

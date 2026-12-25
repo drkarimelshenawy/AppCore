@@ -67,8 +67,16 @@ function store(token,fetchImpl,appCheckToken){
  async function request(url,body){const r=await jsonFetch(fetchImpl,url,{method:'POST',headers,body:JSON.stringify(body)});if(!r.ok)reject([409,412].includes(r.status)?409:503,'storage_not_confirmed',r.status);return r.json()}
  return {async begin(){const v=await request(base+':beginTransaction',{options:{readWrite:{}}});if(typeof v.transaction!=='string')reject(503,'storage_not_confirmed');return v.transaction},
  async get(path,tx){const r=await jsonFetch(fetchImpl,base+'/'+path+(tx?'?transaction='+encodeURIComponent(tx):''),{headers});if(r.status===404)return null;if(!r.ok)reject(r.status===403?403:503,'storage_not_confirmed',r.status);return r.json()},
- async commit(tx,writes){return request(base+':commit',{transaction:tx,writes})},async rollback(tx){try{await request(base+':rollback',{transaction:tx})}catch{}}};
+ async commit(tx,writes){return request(base+':commit',tx?{transaction:tx,writes}:{writes})},async rollback(tx){try{await request(base+':rollback',{transaction:tx})}catch{}}};
 }
+// Match the Firebase client SDK optimistic transaction: version preconditions plus
+// verify operations for every document read but not written, in one atomic commit.
+function readPrecondition(doc){
+ if(!doc)return {exists:false};
+ if(typeof doc.updateTime!=='string'||!doc.updateTime)reject(503,'storage_not_confirmed');
+ return {updateTime:doc.updateTime};
+}
+function verifyRead(path,doc){return {verify:database+'/documents/'+path,currentDocument:readPrecondition(doc)};}
 const field=(d,k)=>d?.fields?.[k];
 export function accountRegistrationPlan({existing,marker,identity,platform,versionCode,consent,now=nowSeconds()}){
  if(!Number.isSafeInteger(identity.authTime)||identity.authTime<=0||identity.authTime>now)reject(401,'invalid_identity');
@@ -110,17 +118,24 @@ export async function registeredAccountRequest(request,env,project,{fetchImpl=(.
  let data;try{data=JSON.parse(decoder.decode(raw))}catch{reject(400,'invalid_request')}
  if(!data||Array.isArray(data)||typeof data!=='object'||Object.keys(data).some(k=>!['versionCode','consent'].includes(k))||!Number.isSafeInteger(data.versionCode)||data.versionCode<1||data.versionCode>2100000000||typeof data.consent!=='boolean')reject(400,'invalid_request');
  const time=now();stage='app-check';const appCheckToken=request.headers.get('X-Firebase-AppCheck');const appId=await verifyAccountApp(appCheckToken,fetchImpl,time);if(project==='cashtracker'&&appId!=='1:316863421809:android:606949df6ce237754f2ad0')reject(403,'wrong_application');stage='google-identity';const identity=await verifyAccountUser(bearer.slice(7),env.ACCOUNTS_FIREBASE_API_KEY,fetchImpl,time);
- stage='gateway-credential';db=store(await gatewayToken(env,fetchImpl,time),fetchImpl,project==='cashtracker'?appCheckToken:undefined);stage='transaction-begin';transaction=await db.begin();
+ stage='gateway-credential';db=store(await gatewayToken(env,fetchImpl,time),fetchImpl,project==='cashtracker'?appCheckToken:undefined);stage='transaction-begin';if(project!=='cashtracker')transaction=await db.begin();
  stage='approval';const approval=await db.get('registeredAccountApprovals/'+project,transaction),platform=platformForApproval(approval,appId,project);
  stage='settings';const settings=await db.get('registeredAccountSettings/'+project,transaction);if(field(settings,'enabled')?.booleanValue!==true)reject(403,'registration_disabled');
  const path='registeredAccounts/'+project+'/items/'+identity.uid,markerPath='registeredAccountDeletionMarkers/'+project+'/items/'+identity.uid;
  stage='account-lookup';const [existing,marker]=await Promise.all([db.get(path,transaction),db.get(markerPath,transaction)]);
  stage='registration-plan';const plan=accountRegistrationPlan({existing,marker,identity,platform,versionCode:data.versionCode,consent:data.consent,now:time});
- if(!plan){await db.rollback(transaction);transaction=null;return respond(200,'already_registered')}
- const write={update:{name:database+'/documents/'+path,fields:plan.fields},updateMask:{fieldPaths:Object.keys(plan.fields)},updateTransforms:plan.updateTransforms,currentDocument:existing?{updateTime:existing.updateTime}:{exists:false}};
+ const optimistic=project==='cashtracker';
+ const verifies=optimistic?[verifyRead('registeredAccountApprovals/'+project,approval),verifyRead('registeredAccountSettings/'+project,settings)]:[];
+ if(!plan){
+  if(optimistic){stage='transaction-commit';await db.commit(null,[...verifies,verifyRead(path,existing),verifyRead(markerPath,marker)]);}
+  else{await db.rollback(transaction);transaction=null;}
+  return respond(200,'already_registered');
+ }
+ const write={update:{name:database+'/documents/'+path,fields:plan.fields},updateMask:{fieldPaths:Object.keys(plan.fields)},updateTransforms:plan.updateTransforms,currentDocument:optimistic?readPrecondition(existing):existing?{updateTime:existing.updateTime}:{exists:false}};
  const writes=[write];
  // Remove the minimal deletion marker only when a fresh, newly consented registration succeeds.
  if(!existing&&marker){if(typeof marker.updateTime!=='string')reject(503,'storage_not_confirmed');writes.push({delete:database+'/documents/'+markerPath,currentDocument:{updateTime:marker.updateTime}});}
+ if(optimistic){writes.push(...verifies);if(existing||!marker)writes.push(verifyRead(markerPath,marker));}
  stage='transaction-commit';await db.commit(transaction,writes);transaction=null;return respond(200,'registered');
  }catch(e){return respond(e instanceof Rejected?e.status:503,e instanceof Rejected?e.code:'request_not_confirmed',e instanceof Rejected?e.upstreamStatus:undefined)}finally{if(transaction&&db)await db.rollback(transaction)}
 }
@@ -155,7 +170,12 @@ export async function accountGatewayProof(request,env,{acquire,fetchImpl=(...arg
    if(tx.ok&&typeof tx.data?.transaction==='string')await check('rollback',base+':rollback',{method:'POST',body:JSON.stringify({transaction:tx.data.transaction})});
    if(approval.ok&&settings.ok&&typeof approval.data?.updateTime==='string'&&typeof settings.data?.updateTime==='string'){
     // Verify-only commit does not modify any record. Tests the mobile SDK optimistic transaction primitive.
-    await check('verify',base+':commit',{method:'POST',body:JSON.stringify({writes:[{verify:database+'/documents/registeredAccountApprovals/cashtracker',currentDocument:{updateTime:approval.data.updateTime}},{verify:database+'/documents/registeredAccountSettings/cashtracker',currentDocument:{updateTime:settings.data.updateTime}}]})});
+    const accountPath='registeredAccounts/cashtracker/items/cashtracker-storage-probe-do-not-create',markerPath='registeredAccountDeletionMarkers/cashtracker/items/cashtracker-storage-probe-do-not-create';
+    await check('account_absence',base+'/'+accountPath);
+    await check('marker_absence',base+'/'+markerPath);
+    const writes=[verifyRead('registeredAccountApprovals/cashtracker',approval.data),verifyRead('registeredAccountSettings/cashtracker',settings.data)];
+    if(summary.account_absence.http===404&&summary.marker_absence.http===404)writes.push(verifyRead(accountPath,null),verifyRead(markerPath,null));
+    await check('verify',base+':commit',{method:'POST',body:JSON.stringify({writes})});
    }
    return Response.json({status:'cashtracker_storage_probe',summary,writeTested:false},{headers:{'Cache-Control':'no-store'}});
   }
