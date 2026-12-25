@@ -2,7 +2,7 @@
 const projectId='appcore-2026',projectNumber='316863421809';
 const database='projects/'+projectId+'/databases/(default)';
 const base='https://firestore.googleapis.com/v1/'+database+'/documents';
-const known=new Set(['hatchtracker','exmore','altabloh']);
+const known=new Set(['hatchtracker','exmore','altabloh','cashtracker']);
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const appIdPattern=/^1:316863421809:(android|web):[a-f0-9]+$/i;
 const encoder=new TextEncoder(),decoder=new TextDecoder();
@@ -82,6 +82,7 @@ export function accountRegistrationPlan({existing,marker,identity,platform,versi
 export function platformForApproval(approval,appId,project){
  if(!known.has(project)||field(approval,'approved')?.booleanValue!==true||field(approval,'mode')?.stringValue!=='attested-gateway')reject(403,'integration_not_approved');
  if(typeof appId!=='string'||!appIdPattern.test(appId))reject(403,'wrong_application');
+ if(project==='cashtracker'&&appId!=='1:316863421809:android:606949df6ce237754f2ad0')reject(403,'wrong_application');
  if(field(approval,'androidAppId')?.stringValue===appId&&appId.includes(':android:'))return 'android';
  if(project==='altabloh'&&field(approval,'webAppId')?.stringValue===appId&&appId.includes(':web:'))return 'web';reject(403,'wrong_application');
 }

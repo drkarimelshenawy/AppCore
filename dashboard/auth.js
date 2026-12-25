@@ -285,10 +285,10 @@ window.appcoreBulletin = async (id, action, input={}) => {
   const ticket=generation;
 
   if(!ready || user?.uid!==owner ||
-     !['exmore','3al-tabloh','sona3'].includes(id))
+     !['exmore','3al-tabloh','sona3','cashtracker'].includes(id))
     throw Error('Unauthorized');
 
-  const scope=input.scope??'production';if(!['pilot','production'].includes(scope))throw Error('Invalid scope');
+  const scope=input.scope??'production';if(!['pilot','production'].includes(scope)||(id==='cashtracker'&&scope!=='production'))throw Error('Invalid scope');
   const ref=doc(db,scope==='pilot'?'pilotBulletins':'publicBulletins',id);
 
   return runTransaction(db,async tx=>{
@@ -313,8 +313,7 @@ window.appcoreBulletin = async (id, action, input={}) => {
     const modules=application.data().modules;
 
     if(action==='publish' &&
-       Array.isArray(modules) &&
-       !modules.includes('notifications'))
+       ((id==='cashtracker'&&!Array.isArray(modules))||Array.isArray(modules)&&!modules.includes('notifications')))
       throw Error('Notifications disabled');
 
     if(action==='revoke' && !previous)
@@ -793,7 +792,7 @@ window.appcoreUniversalAlias=async(app,platform,uid,name)=>{
 
 /** Owner-only account directory. No tokens, device joins or data exports. */
 // Current deployed registry scope. Extend only with the approved secure account cutover.
-const accountProjects=new Set(['hatchtracker','exmore','altabloh']);
+const accountProjects=new Set(['hatchtracker','exmore','altabloh','cashtracker']);
 function requireAccountOwner(project){if(!ready||auth.currentUser?.uid!==owner||!accountProjects.has(project))throw Error('Unauthorized');}
 window.appcoreAccountRegistryAvailable=project=>ready&&auth.currentUser?.uid===owner&&accountProjects.has(project);
 window.appcoreAccountSetting=async(project)=>{

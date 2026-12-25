@@ -161,6 +161,7 @@ service cloud.firestore {
         'appId','action','createdAt'
       ])
       && ((request.resource.data.appId == 'sona3' && request.resource.data.action in ['pilot.config.publish','pilot.bulletin.publish','pilot.bulletin.revoke','release.publish','bulletin.publish','bulletin.revoke']) || (request.resource.data.appId == 'sona3' && request.resource.data.action == 'config.publish' && (sona3RemoteAccepted('sona3_android') || sona3RemoteAccepted('sona3_web')))
+      || (request.resource.data.appId == 'cashtracker' && request.resource.data.action in ['bulletin.publish','bulletin.revoke'])
       || (request.resource.data.appId in ['exmore','3al-tabloh']
       && request.resource.data.action in [
         'release.publish',
@@ -177,11 +178,11 @@ service cloud.firestore {
   }
 
   match /publicBulletins/{appId} {
-    allow get: if appId in ['exmore','3al-tabloh','sona3'];
+    allow get: if appId in ['exmore','3al-tabloh','sona3','cashtracker'];
     allow list: if owner();
 
     allow create, update: if owner()
-      && appId in ['exmore','3al-tabloh','sona3']
+      && appId in ['exmore','3al-tabloh','sona3','cashtracker']
       && request.resource.data.keys().hasAll([
         'appId','title','body','active','revision','updatedAt'
       ])
@@ -200,6 +201,12 @@ service cloud.firestore {
       && request.resource.data.revision > 0
       && (resource == null ||
           request.resource.data.revision > resource.data.revision)
+      && (appId != 'cashtracker' ||
+        ((resource == null && request.resource.data.revision == 1 ||
+          resource != null && request.resource.data.revision == resource.data.revision + 1)
+          && exists(/databases/$(database)/documents/apps/cashtracker)
+          && (!request.resource.data.active ||
+              get(/databases/$(database)/documents/apps/cashtracker).data.modules.hasAny(['notifications']))))
       && request.resource.data.updatedAt == request.time;
 
     allow delete: if false;
@@ -752,14 +759,14 @@ service cloud.firestore {
   }
   // Google identities are separate from anonymous installation records.
   // Explicit allowlist per app: extend only after its consent and identity integration are approved.
-  function accountProject(appId){return appId in ['hatchtracker','exmore','altabloh','sona3'];}
+  function accountProject(appId){return appId in ['hatchtracker','exmore','altabloh','sona3','cashtracker'];}
   function accountGatewayIdentity(d){
     return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom'
       && request.auth.token.get('registeredAccountsGateway',false) == true
       && d.gatewayUid == request.auth.uid && d.approved == true && d.mode == 'attested-gateway';
   }
   function accountGateway(appId){
-    return appId in ['hatchtracker','exmore','altabloh']
+    return appId in ['hatchtracker','exmore','altabloh','cashtracker']
       && accountGatewayIdentity(get(/databases/$(database)/documents/registeredAccountApprovals/$(appId)).data);
   }
   match /registeredAccountSettings/{appId} {

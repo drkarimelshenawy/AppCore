@@ -35,7 +35,7 @@ export default {
  async fetch(request,env){
   const path=new URL(request.url).pathname;
   if(path==='/api/v1/apps/altabloh/management')return readAlTablohManagement(request);
-  const accountRoute=/^\/api\/v1\/apps\/(hatchtracker|exmore|altabloh)\/registered-account$/.exec(path);
+  const accountRoute=/^\/api\/v1\/apps\/(hatchtracker|exmore|altabloh|cashtracker)\/registered-account$/.exec(path);
   if(accountRoute)return registeredAccountRequest(request,env,accountRoute[1]);
   if(path==='/internal/registered-accounts-proof')return accountGatewayProof(request,env,{acquire:createGithubWif()});
   if(path==='/api/admin/keepalive/sona3'||path==='/api/admin/keepalive/sona3/health')return keepAliveAdmin(request,env,readApp);

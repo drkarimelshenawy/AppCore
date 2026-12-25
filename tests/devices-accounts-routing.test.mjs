@@ -8,7 +8,7 @@ test('one global entry, same workspace and legacy account routes',()=>{
  assert.match(ui,/accountRequested=appTab==='accounts';if\(accountRequested\)appTab='devices'/);
 });
 test('account scope stays independent of device scope and current authorization',()=>{
- assert.match(ui,/function hasAccountScope\(a\)\{return \['exmore','3al-tabloh','hatchtracker'\]/);
+ assert.match(ui,/function hasAccountScope\(a\)\{return \['exmore','3al-tabloh','hatchtracker','cashtracker'\]/);
  assert.match(ui,/a.id==='3al-tabloh'\?'altabloh':a.id/);
  assert.match(ui,/window.appcoreAccountRegistryAvailable\?\.\(accountProject\(a\)\)===true/);
  assert.match(auth,/window.appcoreAccountRegistryAvailable=project=>ready&&auth.currentUser\?\.uid===owner&&accountProjects.has\(project\)/);

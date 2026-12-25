@@ -143,7 +143,7 @@ function overview(){main.append(quickActions());sectionHeading('تطبيقاتي
 function applications(){heading('إدارة التطبيقات','عرض التطبيقات وهويتها وإعدادات خدماتها.','Applications');const search=el('input');search.type='search';search.placeholder='بحث بالاسم أو المعرف...';search.setAttribute('aria-label','بحث التطبيقات');const toolbar=el('div',undefined,'app-filter'),list=el('div',undefined,'app-list');toolbar.append(search);main.append(toolbar,list);function draw(){const q=search.value.toLocaleLowerCase().trim();const matches=apps.filter(a=>[a.name,a.id,a.projectId,a.applicationId].some(v=>String(v||'').toLocaleLowerCase().includes(q)));list.replaceChildren(...matches.map(applicationRow));if(!matches.length)list.append(empty('لا توجد تطبيقات مطابقة.'))}search.oninput=draw;draw();if(connected)main.append(fold('إضافة تطبيق جديد',createAppPanel()))}
 const tabs=[['summary','نظرة عامة'],['releases','التحديثات'],['remote','التحكم'],['management','الإدارة'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['analytics','التحليلات'],['operations','العمليات'],['audit','السجل']];
 function accountProject(a){return a.id==='3al-tabloh'?'altabloh':a.id}
-function hasAccountScope(a){return ['exmore','3al-tabloh','hatchtracker'].includes(a.id)}
+function hasAccountScope(a){return ['exmore','3al-tabloh','hatchtracker','cashtracker'].includes(a.id)}
 function accountRegistryReady(a){return hasAccountScope(a)&&window.appcoreAccountRegistryAvailable?.(accountProject(a))===true}
 function appTabs(a){return tabs.map(([key,label])=>[key,key==='devices'&&!hasAccountScope(a)?'الأجهزة':label]).filter(([k])=>k==='summary'||k==='audit'||(k==='devices'&&['exmore','3al-tabloh','sona3','hatchtracker','cashtracker'].includes(a.id))||(a.id==='3al-tabloh'&&['operations','management'].includes(k))||(a.id==='3al-tabloh'&&k==='analytics'&&(permitted(a,'analytics')||permitted(a,'crashes')))||(['releases','remote','notifications'].includes(k)&&permitted(a,k)))}
 function appSection(a,k){
@@ -302,7 +302,7 @@ function notificationWorkspace(a){
   else if(a.id==='cashtracker')add('individual','إشعار لجهاز محدد','اختر تثبيتًا مسجلًا',()=>exmoreIndividualPanel('cashtracker'));
   else if(a.id==='3al-tabloh')add('individual','إشعار لجهاز Web','اشتراك Web واحد',()=>webPushPanel());
   if(a.id==='hatchtracker')add('bulletin','إعلان داخل التطبيق','إعلان داخلي وليس Push',()=>hatchtrackerSection('bulletin'));
-  else if(a.id==='sona3'||supported(a))add('bulletin','إعلان داخل التطبيق','إعلان داخلي وليس Push',()=>bulletinPanel(a));
+  else if(['sona3','cashtracker'].includes(a.id)||supported(a))add('bulletin','إعلان داخل التطبيق','إعلان داخلي وليس Push',()=>bulletinPanel(a));
  }
  if(!options.length){root.append(empty('لا توجد وظائف إشعارات معتمدة لهذا التطبيق.'));return root}
  const cache=new Map();
@@ -595,7 +595,7 @@ function deviceRegistryPanel(a) {
 
 function bulletinPanel(a){
  const p=card('إعلان داخل التطبيق','رسالة تظهر داخل التطبيق، وليست إشعارًا في شريط الهاتف.'),scope=el('select'),title=el('input'),body=el('textarea'),status=el('p'),preview=el('div',undefined,'bulletin-preview');
- for(const [v,t] of [['production','المستخدمون'],['pilot','اختبار منفصل']]){const o=el('option',t);o.value=v;scope.append(o)}
+ for(const [v,t] of (a.id==='cashtracker'?[['production','المستخدمون']]:[['production','المستخدمون'],['pilot','اختبار منفصل']])){const o=el('option',t);o.value=v;scope.append(o)}
  scope.setAttribute('aria-label','مستلمو الإعلان');title.placeholder='عنوان الإعلان';title.maxLength=100;body.placeholder='محتوى الإعلان';body.maxLength=1000;status.setAttribute('role','status');preview.hidden=true;
  let revision=null,busy=false,active=false,reviewed=false;
  const reload=action('تحديث الإعلان',()=>load()),review=action('معاينة',()=>{preview.replaceChildren(el('strong',title.value.trim()),el('p',body.value.trim()));reviewed=true;preview.hidden=false;lock()}),publish=action('نشر الإعلان',()=>write('publish'),true),revoke=action('إيقاف الإعلان',()=>write('revoke'));revoke.classList.add('danger');

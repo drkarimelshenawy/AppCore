@@ -93,3 +93,17 @@ test('gateway refresh never follows upstream redirects',async()=>{
  const r=await accountGatewayProof(request,{ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'private-qa',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'private-qa-redirect'},{acquire:async()=>{},fetchImpl:async(u,init)=>{calls++;assert.equal(init.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://example.test/redirect'}})}});
  assert.equal(calls,1);assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'gateway_refresh_transport_error'});
 });
+
+test('CashTracker registry accepts only its exact approved Android app identity',async()=>{
+ const cash='1:316863421809:android:606949df6ce237754f2ad0';
+ const hatch='1:316863421809:android:aa';
+ const approval=id=>({fields:{approved:{booleanValue:true},mode:field('attested-gateway'),androidAppId:field(id)}});
+ assert.equal(platformForApproval(approval(cash),cash,'cashtracker'),'android');
+ assert.throws(()=>platformForApproval(approval(hatch),hatch,'cashtracker'),/wrong_application/);
+ assert.throws(()=>platformForApproval(approval(cash),hatch,'cashtracker'),/wrong_application/);
+ const route='https://example.test/api/v1/apps/cashtracker/registered-account';
+ const env={ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'qa',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'qa'};
+ const fetchImpl=()=>{throw Error('No network for rejected requests')};
+ assert.equal((await registeredAccountRequest(new Request(route,{method:'POST'}),env,'cashtracker',{fetchImpl})).status,401);
+ assert.equal((await registeredAccountRequest(new Request(route,{method:'POST',headers:{Origin:'https://al-tabloh.web.app'}}),env,'cashtracker',{fetchImpl})).status,403);
+});

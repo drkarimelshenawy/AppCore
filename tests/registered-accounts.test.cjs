@@ -53,3 +53,23 @@ test('legacy HatchTracker record survives gateway-only cutover',async()=>{
  const migrated=(await assertSucceeds(getDoc(ref(o,id)))).data();
  if(migrated.email!==previous.email||migrated.versionCode!==3||!migrated.firstSeen.isEqual(previous.firstSeen))throw Error('Gateway update did not preserve account identity and firstSeen');
 });
+
+test('CashTracker settings and records require approved gateway; client identities cannot write or read',async()=>{
+ const app='cashtracker',uid='cash-qa',gUid='cash-gateway';
+ const o=env.authenticatedContext(owner).firestore(),a=env.authenticatedContext(uid,identity).firestore(),g=env.authenticatedContext(gUid,gateway).firestore(),fake=env.authenticatedContext('other-gateway',gateway).firestore();
+ await assertFails(setDoc(ref(a,uid,app),data()));
+ await assertFails(setDoc(ref(g,uid,app),data()));
+ await assertSucceeds(setDoc(setting(o,app),{enabled:true,updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(approval(o,app),{approved:true,mode:'attested-gateway',gatewayUid:gUid}));
+ await env.withSecurityRulesDisabled(async ctx=>setDoc(approval(ctx.firestore(),app),{approved:true,mode:'attested-gateway',gatewayUid:gUid,androidAppId:'1:316863421809:android:606949df6ce237754f2ad0'}));
+ await assertFails(setDoc(ref(fake,uid,app),data()));
+ await assertFails(setDoc(ref(g,uid,app),{...data(),platform:'web'}));
+ await assertFails(setDoc(ref(g,uid,app),{...data(),invoice:'private'}));
+ await assertSucceeds(setDoc(ref(g,uid,app),data()));
+ await assertFails(getDoc(ref(a,uid,app)));
+ await assertFails(getDocs(query(collection(g,'registeredAccounts',app,'items'),limit(50))));
+ await assertSucceeds(getDocs(query(collection(o,'registeredAccounts',app,'items'),limit(50))));
+ await assertFails(setDoc(ref(g,uid,'exmore'),data()));
+ await assertSucceeds(setDoc(setting(o,app),{enabled:false,updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(ref(g,uid,app),{versionCode:2,lastSeen:serverTimestamp()}));
+});
