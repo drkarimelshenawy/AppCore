@@ -107,3 +107,22 @@ test('CashTracker registry accepts only its exact approved Android app identity'
  assert.equal((await registeredAccountRequest(new Request(route,{method:'POST'}),env,'cashtracker',{fetchImpl})).status,401);
  assert.equal((await registeredAccountRequest(new Request(route,{method:'POST',headers:{Origin:'https://al-tabloh.web.app'}}),env,'cashtracker',{fetchImpl})).status,403);
 });
+
+test('CashTracker 503 emits only sanitized stage/status diagnostics; other apps unchanged',async()=>{
+ const logs=[],original=console.warn;console.warn=value=>logs.push(JSON.parse(value));
+ try{
+  const rq=(app,headers={},body={versionCode:8,consent:true})=>new Request('https://example.test/api/v1/apps/'+app+'/registered-account',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+  assert.equal((await registeredAccountRequest(rq('cashtracker'),{},'cashtracker')).status,503);
+  assert.deepEqual(logs,[{event:'cashtracker-account-failure',stage:'configuration',status:503,code:'integration_disabled'}]);
+  const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+  const fakeToken=b64({alg:'RS256',typ:'JWT',kid:'fake-secret-key'})+'.'+b64({iss:'https://firebaseappcheck.googleapis.com/316863421809',aud:['projects/316863421809'],sub:'1:316863421809:android:606949df6ce237754f2ad0',iat:1900,exp:2500})+'.AA';
+  const env={ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'personal-test-secret',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'refresh-test-secret'};
+  const res=await registeredAccountRequest(rq('cashtracker',{Authorization:'Bearer sensitive-user-token','X-Firebase-AppCheck':fakeToken}),env,'cashtracker',{now:()=>2000,fetchImpl:async()=>new Response(null,{status:503})});
+  assert.equal(res.status,503);
+  assert.deepEqual(await res.json(),{status:'attestation_unavailable'});
+  assert.deepEqual(logs.at(-1),{event:'cashtracker-account-failure',stage:'app-check',status:503,code:'attestation_unavailable',upstreamStatus:503});
+  assert.equal(logs.length,2);
+  assert.equal((await registeredAccountRequest(rq('hatchtracker'),{},'hatchtracker')).status,503);
+  assert.equal(logs.length,2);
+ }finally{console.warn=original}
+});
