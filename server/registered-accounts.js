@@ -60,8 +60,10 @@ async function gatewayToken(env,fetchImpl,now,diagnostic=false){
  if(!uidPattern.test(c.sub??'')||!live(c,now))unavailable('gateway_token_identity_or_time_invalid');
  credentialCache={secret:env.ACCOUNTS_GATEWAY_REFRESH_TOKEN,fetchImpl,until:c.exp,token:d.id_token};return d.id_token;
 }
-function store(token,fetchImpl){
+function store(token,fetchImpl,appCheckToken){
  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+ // Preserve the verified CashTracker attestation on requests to the protected Firestore API.
+ if(appCheckToken)headers['X-Firebase-AppCheck']=appCheckToken;
  async function request(url,body){const r=await jsonFetch(fetchImpl,url,{method:'POST',headers,body:JSON.stringify(body)});if(!r.ok)reject([409,412].includes(r.status)?409:503,'storage_not_confirmed',r.status);return r.json()}
  return {async begin(){const v=await request(base+':beginTransaction',{options:{readWrite:{}}});if(typeof v.transaction!=='string')reject(503,'storage_not_confirmed');return v.transaction},
  async get(path,tx){const r=await jsonFetch(fetchImpl,base+'/'+path+(tx?'?transaction='+encodeURIComponent(tx):''),{headers});if(r.status===404)return null;if(!r.ok)reject(r.status===403?403:503,'storage_not_confirmed',r.status);return r.json()},
@@ -107,8 +109,8 @@ export async function registeredAccountRequest(request,env,project,{fetchImpl=(.
  const reader=request.body?.getReader();if(!reader)reject(400,'invalid_request');let size=0,chunks=[];for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();reject(413,'request_too_large')}chunks.push(value)}const raw=new Uint8Array(size);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length}
  let data;try{data=JSON.parse(decoder.decode(raw))}catch{reject(400,'invalid_request')}
  if(!data||Array.isArray(data)||typeof data!=='object'||Object.keys(data).some(k=>!['versionCode','consent'].includes(k))||!Number.isSafeInteger(data.versionCode)||data.versionCode<1||data.versionCode>2100000000||typeof data.consent!=='boolean')reject(400,'invalid_request');
- const time=now();stage='app-check';const appId=await verifyAccountApp(request.headers.get('X-Firebase-AppCheck'),fetchImpl,time);stage='google-identity';const identity=await verifyAccountUser(bearer.slice(7),env.ACCOUNTS_FIREBASE_API_KEY,fetchImpl,time);
- stage='gateway-credential';db=store(await gatewayToken(env,fetchImpl,time),fetchImpl);stage='transaction-begin';transaction=await db.begin();
+ const time=now();stage='app-check';const appCheckToken=request.headers.get('X-Firebase-AppCheck');const appId=await verifyAccountApp(appCheckToken,fetchImpl,time);if(project==='cashtracker'&&appId!=='1:316863421809:android:606949df6ce237754f2ad0')reject(403,'wrong_application');stage='google-identity';const identity=await verifyAccountUser(bearer.slice(7),env.ACCOUNTS_FIREBASE_API_KEY,fetchImpl,time);
+ stage='gateway-credential';db=store(await gatewayToken(env,fetchImpl,time),fetchImpl,project==='cashtracker'?appCheckToken:undefined);stage='transaction-begin';transaction=await db.begin();
  stage='approval';const approval=await db.get('registeredAccountApprovals/'+project,transaction),platform=platformForApproval(approval,appId,project);
  stage='settings';const settings=await db.get('registeredAccountSettings/'+project,transaction);if(field(settings,'enabled')?.booleanValue!==true)reject(403,'registration_disabled');
  const path='registeredAccounts/'+project+'/items/'+identity.uid,markerPath='registeredAccountDeletionMarkers/'+project+'/items/'+identity.uid;
