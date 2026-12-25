@@ -12,15 +12,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check the existing registered-account gateway identity without modifying records
+      - name: Check CashTracker storage access without modifying records
         shell: bash
         run: |
           set -euo pipefail
           audience='https://iam.googleapis.com/projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github'
           token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$audience" | jq -er .value)
           echo "::add-mask::$token"
-          http=$(curl -sS --max-time 40 -o /tmp/gateway-proof.json -w '%{http_code}' -X POST -H "Authorization: Bearer $token" https://appcore-poc.dr-karimelshenawy.workers.dev/internal/registered-accounts-proof)
+          http=$(curl -sS --max-time 40 -o /tmp/gateway-proof.json -w '%{http_code}' -X POST -H "Authorization: Bearer $token" -H "X-AppCore-CashTracker-Probe: 1" https://appcore-poc.dr-karimelshenawy.workers.dev/internal/registered-accounts-proof)
           status=$(jq -r '.status | if type == "string" and test("^[a-z_]{1,64}$") then . else "unknown" end' /tmp/gateway-proof.json 2>/dev/null || echo non_json)
           echo "GATEWAY_PROOF_HTTP=$http"
           echo "GATEWAY_PROOF_STATUS=$status"
-          test "$http" = 200 && test "$status" = gateway_verified
+          jq -c '{summary:.summary,writeTested:.writeTested}' /tmp/gateway-proof.json
+          test "$http" = 200 && test "$status" = cashtracker_storage_probe

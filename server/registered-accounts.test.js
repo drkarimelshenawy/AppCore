@@ -169,3 +169,22 @@ test('CashTracker 503 emits only sanitized stage/status diagnostics; other apps 
   assert.equal(logs.length,2);
  }finally{console.warn=original}
 });
+
+test('CashTracker WIF storage probe reads only fixed settings and approval and verifies without mutations',async()=>{
+ const url='https://example.test/internal/registered-accounts-proof',now=2000,uid='appcore-accounts-gateway-47f0d1bd3a';
+ const env={ACCOUNTS_GATEWAY_ENABLED:'true',ACCOUNTS_FIREBASE_API_KEY:'qa-key',ACCOUNTS_GATEWAY_REFRESH_TOKEN:'qa-proof-storage'};
+ const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const token=b64({alg:'RS256'})+'.'+b64({sub:uid,aud:'appcore-2026',iss:'https://securetoken.google.com/appcore-2026',iat:1900,exp:2500,firebase:{sign_in_provider:'custom'},registeredAccountsGateway:true})+'.AA';
+ let calls=0;
+ const fetchImpl=async(u,init)=>{calls++;if(u.startsWith('https://securetoken.googleapis.com/'))return Response.json({id_token:token});if(u.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({users:[{localId:uid}]});
+  assert.equal(init.headers.Authorization,'Bearer '+token);
+  if(u.endsWith('/registeredAccountApprovals/cashtracker')||u.endsWith('/registeredAccountSettings/cashtracker'))return Response.json({updateTime:'2026-12-25T00:00:00Z',fields:{private:'do-not-return'}});
+  if(u.endsWith(':beginTransaction'))return Response.json({error:{message:'Missing or insufficient permissions'}},{status:403});
+  if(u.endsWith(':commit')){let writes=JSON.parse(init.body).writes;assert.equal(writes.length,2);assert.ok(writes.every(w=>Object.keys(w).sort().join(',')==='currentDocument,verify'));return Response.json({writeResults:[]});}
+  throw Error('unexpected route');
+ };
+ const req=()=>new Request(url,{method:'POST',headers:{Authorization:'Bearer a.b.c','X-AppCore-CashTracker-Probe':'1'}});
+ assert.equal((await accountGatewayProof(req(),env,{fetchImpl,acquire:async()=>{throw Error('denied')}})).status,403);assert.equal(calls,0);
+ const response=await accountGatewayProof(req(),env,{fetchImpl,now:()=>now,acquire:async()=>{}});
+ assert.equal(response.status,200);const result=await response.json();assert.equal(result.summary.begin.http,403);assert.equal(result.summary.verify.http,200);assert.equal(result.writeTested,false);assert.ok(!JSON.stringify(result).includes('do-not-return'));
+});

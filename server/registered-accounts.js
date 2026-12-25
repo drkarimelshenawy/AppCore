@@ -138,6 +138,27 @@ export async function accountGatewayProof(request,env,{acquire,fetchImpl=(...arg
   if(!status.ok)reject(503,'gateway_identity_not_confirmed');
   const u=(await status.json()).users?.[0];
   if(u?.localId!=='appcore-accounts-gateway-47f0d1bd3a'||u.disabled===true)reject(503,'gateway_identity_not_confirmed');
+  if(request.headers.get('X-AppCore-CashTracker-Probe')==='1'){
+   const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+   const summary={};
+   async function check(label,url,options={}){
+    const r=await jsonFetch(fetchImpl,url,{headers,...options});const d=await r.json().catch(()=>null);
+    const e=d?.error??{};const message=typeof e.message==='string'?e.message:'';
+    const reason=e.details?.find(x=>x?.['@type']==='type.googleapis.com/google.rpc.ErrorInfo')?.reason;
+    const allowedReasons=['SERVICE_DISABLED','IAM_PERMISSION_DENIED','ACCESS_TOKEN_SCOPE_INSUFFICIENT','API_KEY_SERVICE_BLOCKED','CONSUMER_INVALID','BILLING_DISABLED','API_KEY_INVALID'];
+    summary[label]={http:r.status,reason:allowedReasons.includes(reason)?reason:/app.?check/i.test(message)?'APP_CHECK':/missing or insufficient permissions/i.test(message)?'RULES_OR_ACCESS':/permission .* denied/i.test(message)?'PERMISSION_DENIED':'OTHER'};
+    return {ok:r.ok,data:d};
+   }
+   const approval=await check('approval',base+'/registeredAccountApprovals/cashtracker');
+   const settings=await check('settings',base+'/registeredAccountSettings/cashtracker');
+   const tx=await check('begin',base+':beginTransaction',{method:'POST',body:JSON.stringify({options:{readWrite:{}}})});
+   if(tx.ok&&typeof tx.data?.transaction==='string')await check('rollback',base+':rollback',{method:'POST',body:JSON.stringify({transaction:tx.data.transaction})});
+   if(approval.ok&&settings.ok&&typeof approval.data?.updateTime==='string'&&typeof settings.data?.updateTime==='string'){
+    // Verify-only commit does not modify any record. Tests the mobile SDK optimistic transaction primitive.
+    await check('verify',base+':commit',{method:'POST',body:JSON.stringify({writes:[{verify:database+'/documents/registeredAccountApprovals/cashtracker',currentDocument:{updateTime:approval.data.updateTime}},{verify:database+'/documents/registeredAccountSettings/cashtracker',currentDocument:{updateTime:settings.data.updateTime}}]})});
+   }
+   return Response.json({status:'cashtracker_storage_probe',summary,writeTested:false},{headers:{'Cache-Control':'no-store'}});
+  }
   return Response.json({status:'gateway_verified',writeTested:false},{headers:{'Cache-Control':'no-store'}});
  }catch(e){return Response.json({status:e instanceof Rejected?e.code:'gateway_unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});}
 }
