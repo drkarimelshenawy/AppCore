@@ -46,7 +46,8 @@ try{
   const strip=page.locator('.app-section-strip');
   assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
   assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
-  assert.equal(await strip.getByRole('tab').count(),8);
+  assert.equal(await strip.getByRole('tab').count(),9); // includes the existing AlTabloh management tab
+  assert.equal(await strip.getByRole('tab',{name:'الإدارة',exact:true}).count(),1);
   assert.equal(await strip.getByRole('tab',{name:'المحتوى',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'إدارة التطبيق',exact:true}).count(),0);
   assert.equal(await strip.evaluate(e=>getComputedStyle(e).flexWrap),'nowrap');
   if(width<=390)assert.ok(await strip.evaluate(e=>e.scrollWidth>e.clientWidth),'strip must scroll at '+width);

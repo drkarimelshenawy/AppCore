@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feat/appcore-command-center]
-    paths: ['dashboard/**', 'firebase.json', '.github/workflows/hosting.yml']
+    paths: ['dashboard/**', 'firebase.json', '.github/workflows/hosting.yml', 'tests/minimal-v3-browser.mjs']
 permissions:
   contents: read
   id-token: write
