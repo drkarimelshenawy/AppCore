@@ -17,11 +17,13 @@ export function fuelPricesMessage(id,revision){
 }
 export function readBroadcast(fields,now){
  const project=text(fields,'projectId'),platform=text(fields,'platform'),audience=text(fields,'audience'),versionCode=Number(fields?.versionCode?.integerValue),title=text(fields,'title'),body=text(fields,'body'),created=Date.parse(fields?.createdAt?.timestampValue);
- const scope=broadcastTarget(project,platform,audience,versionCode);
+ const presentation=Object.hasOwn(fields||{},'presentation')?text(fields,'presentation'):undefined;
+ if(Object.hasOwn(fields||{},'presentation')&&typeof presentation!=='string')throw Error('Invalid notification presentation');
+ const scope=broadcastTarget(project,platform,audience,versionCode,presentation);
  if(text(fields,'status')!=='queued'||!title?.trim()||title.length>80||!body?.trim()||body.length>400||!Number.isFinite(created)||created>now||now-created>86400000)throw Error('Invalid or expired broadcast');
  const fuelRevision=Object.hasOwn(fields,'fuelRevision')?Number(fields.fuelRevision?.integerValue):null;
  if(fuelRevision!==null&&(!Number.isSafeInteger(fuelRevision)||fuelRevision<1||fuelRevision>2147483647||project!=='altabloh'||platform!=='android'||audience!=='all'||versionCode!==0||title!==fuelNoticeTitle||body!==fuelNoticeBody))throw Error('Invalid fuel broadcast');
- return {project,platform,audience,versionCode,title,body,scope,...(fuelRevision!==null?{fuelRevision}:{})};
+ return {project,platform,audience,versionCode,title,body,scope,...(presentation===undefined?{}:{presentation}),...(fuelRevision!==null?{fuelRevision}:{})};
 }
 export function eligibleWeb(fields,v,now){
  const code=Number(fields?.versionCode?.integerValue),seen=Date.parse(fields?.lastSeen?.timestampValue);
@@ -74,11 +76,11 @@ export function createBroadcastRunner({token,fetchImpl=fetch,clock=()=>Date.now(
    // Sona3 handles explicit consent, exact-build targeting, deduplication and observed
    // notification metrics in the client. Do not let FCM auto-display before those checks.
    // Other applications retain their existing transport contract.
-   const message=v.fuelRevision?fuelPricesMessage(id,v.fuelRevision):v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):['hatchtracker','cashtracker'].includes(v.project)?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:v.project,audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body},android:{priority:'HIGH',ttl:'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
+   const message=v.fuelRevision?fuelPricesMessage(id,v.fuelRevision):v.audience==='update'?updateNoticeMessage(target,id,v):v.project==='sona3'?sona3BroadcastMessage(target,id,v):['hatchtracker','cashtracker'].includes(v.project)?{...target,data:{type:'appcore_broadcast_v2',appcoreNotificationId:id,projectId:v.project,audience:v.audience,versionCode:String(v.versionCode),title:v.title,body:v.body,...(v.presentation===undefined?{}:{presentation:v.presentation})},android:{priority:'HIGH',ttl:v.project==='cashtracker'&&v.presentation==='internal'?'86400s':'300s'}}:v.project==='exmore'?{...target,data:{appcoreNotificationId:id,projectId:'exmore',title:v.title,body:v.body,...(v.audience==='version'?{targetVersion:String(v.versionCode)}:{})},android:{ttl:'300s',priority:'HIGH'}}:{...target,notification:{title:v.title,body:v.body},data:{appcoreNotificationId:id,projectId:v.project}};
    const receipt=await request('https://fcm.googleapis.com/v1/projects/appcore-2026/messages:send','POST',{message});
    if(typeof receipt.name!=='string'||!receipt.name.startsWith('projects/appcore-2026/messages/'))throw Error('Missing FCM receipt');return receipt.name;
   };
-  if(wantsAndroid){try{androidReceipt=await send(v.fuelRevision?{}:providerTarget(v.project,'android',v.audience,v.versionCode));androidAccepted=true}catch{uncertain++}}
+  if(wantsAndroid){try{androidReceipt=await send(v.fuelRevision?{}:providerTarget(v.project,'android',v.audience,v.versionCode,v.presentation));androidAccepted=true}catch{uncertain++}}
   async function sendWeb(uid){
    try{
     const latest=await request(fsBase+'/'+registry+uid,'GET',undefined,true);

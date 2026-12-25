@@ -4,18 +4,25 @@ export function broadcastPlatforms(project,platform){
  const all=supported[project];if(!Object.hasOwn(supported,project)||!all||platform!=='all'&&!all.includes(platform))throw Error('Unsupported broadcast scope');
  return platform==='all'?[...all]:[platform];
 }
-export function broadcastTarget(project,platform,audience,versionCode=0){
+export const CASH_NOTICE_CAPABILITY_TOPIC='appcore_v2_cashtracker_android_notice_channels';
+function validPresentation(project,platform,audience,presentation){
+ if(presentation===undefined)return;
+ if(project!=='cashtracker'||!['android','all'].includes(platform)||!['all','version'].includes(audience)||!['internal','external','both'].includes(presentation))throw Error('Invalid notification presentation');
+}
+export function broadcastTarget(project,platform,audience,versionCode=0,presentation){
  const platforms=broadcastPlatforms(project,platform);
  if(!['all','version','update'].includes(audience)||audience==='update'&&platform!=='android'||!Number.isSafeInteger(versionCode)||versionCode<0||versionCode>2100000000||['version','update'].includes(audience)&&versionCode<1||audience==='all'&&versionCode!==0)throw Error('Invalid broadcast audience');
- return {collection:'simpleBroadcastJobs',capabilities:platforms.map(k=>project+'_'+k),job:{projectId:project,platform,audience,versionCode},target:audience==='all'?'all-users':audience==='update'?'update-'+versionCode:'version-'+versionCode};
+ validPresentation(project,platform,audience,presentation);
+ return {collection:'simpleBroadcastJobs',capabilities:platforms.map(k=>project+'_'+k),job:{projectId:project,platform,audience,versionCode,...(presentation===undefined?{}:{presentation})},target:audience==='all'?'all-users':audience==='update'?'update-'+versionCode:'version-'+versionCode};
 }
 export function supportsBroadcast(record,audience){
  return record?.state==='verified'&&record.broadcastV2===true&&(audience!=='version'||record.versionTargetingV2===true);
 }
-export function providerTarget(project,platform,audience,versionCode){
- const b=broadcastTarget(project,platform,audience,versionCode);
+export function providerTarget(project,platform,audience,versionCode,presentation){
+ const b=broadcastTarget(project,platform,audience,versionCode,presentation);
  if(platform!=='android')throw Error('Web broadcasts use consented installation tokens, not topics');
  const topics=b.capabilities.map(key=>'appcore_v2_'+key+(audience==='update'?'_updates':audience==='version'?'_v'+versionCode:'_all'));
+ if(presentation==='internal'||presentation==='external')return {condition:"'"+topics[0]+"' in topics && '"+CASH_NOTICE_CAPABILITY_TOPIC+"' in topics"};
  return topics.length===1?{topic:topics[0]}:{condition:topics.map(t=>"'"+t+"' in topics").join(' || ')};
 }
 

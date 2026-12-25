@@ -22,3 +22,25 @@ test('official CashTracker: owner-only delivery, approved signer and immutable b
  await assertSucceeds(getDoc(release(guest)));await assertFails(setDoc(release(anon),policy));await assertFails(setDoc(release(admin),{...policy,mode:'required'}));await assertFails(setDoc(release(admin),{...policy,signerSha256:'a'.repeat(64)}));await assertSucceeds(setDoc(release(admin),policy));await assertSucceeds(getDoc(release(guest)));
  await assertFails(setDoc(release(admin),{...policy,revision:2,sha256:'e'.repeat(64)}));await assertSucceeds(setDoc(release(admin),{...policy,revision:2,stopped:true,updatedAt:serverTimestamp()}));
 });
+
+test('CashTracker presentation is owner-only, scoped to ordinary Android jobs and immutable',async()=>{
+ const admin=env.authenticatedContext(owner).firestore(),anon=env.authenticatedContext('ct-presentation-fixture',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();for(const app of ['cashtracker','exmore','hatchtracker','sona3','3al-tabloh'])await setDoc(doc(db,'apps',app),{modules:['notifications','releases']});});
+ let counter=100;
+ const payload={projectId:'cashtracker',platform:'android',audience:'all',versionCode:0,title:'Synthetic',body:'Not sent',status:'queued',createdAt:serverTimestamp()};
+ const next=db=>doc(db,'simpleBroadcastJobs','cf000000-0000-4000-8000-'+String(counter++).padStart(12,'0'));
+ for(const presentation of ['both','internal','external']){
+  await assertSucceeds(setDoc(next(admin),{...payload,presentation}));
+  await assertSucceeds(setDoc(next(admin),{...payload,platform:'all',audience:'version',versionCode:7,presentation}));
+  await assertFails(setDoc(next(anon),{...payload,presentation}));
+  await assertFails(setDoc(next(admin),{...payload,platform:'web',presentation}));
+  await assertFails(setDoc(next(admin),{...payload,audience:'update',versionCode:7,presentation}));
+  for(const projectId of ['exmore','hatchtracker','sona3','altabloh'])await assertFails(setDoc(next(admin),{...payload,projectId,presentation}));
+ }
+ await assertSucceeds(setDoc(next(admin),payload));
+ for(const presentation of ['',null,'toast',7,['both'],{value:'internal'}])await assertFails(setDoc(next(admin),{...payload,presentation}));
+ const job=next(admin);
+ await assertSucceeds(setDoc(job,{...payload,presentation:'internal'}));
+ await assertFails(setDoc(job,{...payload,presentation:'both',status:'cancelled'},{merge:true}));
+ await assertSucceeds(setDoc(job,{status:'cancelled'},{merge:true}));
+});

@@ -111,3 +111,27 @@ test('published Android recovery reads notice, explicitly enables missing module
   await button(root,'إعادة إرسال إشعار التحديث').onclick();assert.deepEqual(calls,['read','read','enable','send']);assert.equal(states()[6],'active');
  }finally{globalThis.confirm=oldConfirm}
 });
+
+test('CashTracker preview and history expose scoped presentation, changing mode invalidates confirmation',async()=>{
+ const calls=[],inputs=[],confirmations=[];
+ const context={el,card,action,fold,step,badge,empty,confirm:()=>true,confirmScoped:(a,prompt,scope)=>{confirmations.push(scope);return true},window:{appcoreBroadcastV2:async(op,input)=>{
+  calls.push(op);inputs.push(input);
+  if(op==='capabilities')return {android:{all:false,version:false}};
+  if(op==='list')return [{id:'fixture',projectId:'cashtracker',platform:'android',audience:'all',versionCode:0,presentation:'external',title:'Notice history',body:'Fixture',status:'queued'}];
+  if(op==='queue')return {id:'job'};if(op==='send')return {status:'requested'};throw Error('Unexpected operation');
+ }}};
+ const root=extract('function broadcastV2Panel(','function notificationWorkspace(',context,"broadcastV2Panel({id:'cashtracker',name:'CashTracker'})");
+ await flush();assert.deepEqual(calls,['capabilities','list']);
+ const mode=find(root,n=>n.tag==='select'&&n.options.some(o=>o.value==='internal'));
+ assert.deepEqual(mode.options.map(o=>o.textContent),['داخل وخارج البرنامج','داخل البرنامج','إشعار خارجي']);
+ assert.equal(mode.value,'both');assert.ok(walk(root).some(n=>n.textContent.includes('النسخ المشتركة الداعمة لاختيار مكان الإشعار فقط')));
+ find(root,n=>n.placeholder==='عنوان الإشعار').value='Test';find(root,n=>n.placeholder==='اكتب رسالة عامة بدون بيانات شخصية').value='Fixture';
+ mode.value='internal';mode.events.input();button(root,'معاينة الإشعار').onclick();
+ assert.deepEqual(calls,['capabilities','list']);assert.ok(walk(root).some(n=>n.textContent.includes('داخل البرنامج · النسخ المشتركة الداعمة')));
+ mode.value='external';mode.events.input();assert.equal(button(root,'إرسال الإشعار').hidden,true);
+ mode.value='internal';mode.events.input();button(root,'معاينة الإشعار').onclick();await button(root,'إرسال الإشعار').onclick();
+ assert.equal(inputs[calls.indexOf('queue')].presentation,'internal');assert.match(confirmations[0],/داخل البرنامج/);
+ assert.deepEqual(calls,['capabilities','list','queue','send','list']);
+ const other=extract('function broadcastV2Panel(','function notificationWorkspace(',context,"broadcastV2Panel({id:'exmore',name:'ExMore'})");
+ await flush();assert.equal(find(other,n=>n.tag==='select'&&n.options.some(o=>o.value==='internal')),undefined);
+});

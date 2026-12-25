@@ -1,4 +1,4 @@
-import {broadcastTarget,supportsBroadcast,broadcastPlatforms,updateNotice,matchesPublishedUpdate,updateNoticeId,validUpdateNoticeJobId} from './broadcast-contract.mjs?v=update-notice-auto-2';
+import {broadcastTarget,supportsBroadcast,broadcastPlatforms,updateNotice,matchesPublishedUpdate,updateNoticeId,validUpdateNoticeJobId} from './broadcast-contract.mjs?v=cashtracker-notice-presentation-1';
 export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,getDoc,runTransaction,serverTimestamp,assertOwner,dispatch,publicOrigin,uuid=()=>crypto.randomUUID()}){
  return async (action,input)=>{
   const check=assertOwner(),project=input.projectId;
@@ -35,6 +35,7 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    });
   }
   if(action==='queueUpdate'){
+   if(input.presentation!==undefined)throw Error('Update notices have a separate presentation contract');
    const notice=updateNotice(project,input.versionCode),id=await updateNoticeId(project,input.versionCode),ref=doc(db,'simpleBroadcastJobs',id);
    if(input.resend!==undefined&&typeof input.resend!=='boolean')throw Error('Invalid resend approval');
    const resend=input.resend===true,manualId=resend?uuid():id;
@@ -56,7 +57,7 @@ export function broadcastStore({db,doc,collection,query,orderBy,limit,getDocs,ge
    });
   }
   if(action==='queue'){
-   const target=broadcastTarget(project,input.platform,input.audience,input.versionCode);
+   const target=broadcastTarget(project,input.platform,input.audience,input.versionCode,input.presentation);
    if(input.audience==='update')throw Error('Use dedicated update approval');
    const title=input.title?.trim(),body=input.body?.trim();
    if(!title||title.length>80||!body||body.length>400)throw Error('Invalid notification');

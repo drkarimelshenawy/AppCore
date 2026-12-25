@@ -160,6 +160,44 @@ jobs:
               assert live()==current
           print('CashTracker registry and internal bulletin rules verified; approval remains separate.')
           PY
+      - uses: actions/setup-java@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-cashtracker-notice-presentation-rules]')
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test CashTracker presentation, mock FCM and isolated rules without sending
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-cashtracker-notice-presentation-rules]')
+        run: |
+          node --test tests/cashtracker-notice-presentation.test.mjs tests/dashboard-verification-flow.test.mjs tests/cashtracker-appcore.test.mjs tests/broadcast-v2.test.mjs tests/update-notice.test.mjs
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          firebase emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/cashtracker-official-rules.test.cjs tests/update-notice-rules.test.cjs tests/hatchtracker-live-pilot-rules.test.cjs tests/cashtracker-bulletin-rules.test.cjs tests/registered-accounts.test.cjs tests/registry-rules.test.cjs tests/final-rules.test.cjs'
+      - name: Verify exact deployed baseline and apply CashTracker presentation rules only
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[approved-cashtracker-notice-presentation-rules]')
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,pathlib,hashlib
+          def get(url):
+              return json.loads(subprocess.check_output(['curl','-fsS','--max-time','30','-H','Authorization: Bearer '+os.environ['TOKEN'],url]))
+          def norm(data): return data.replace(b'\r\n',b'\n').strip()
+          def live():
+              rel=get('https://firebaserules.googleapis.com/v1/projects/appcore-2026/releases/cloud.firestore')
+              files=get('https://firebaserules.googleapis.com/v1/'+rel['rulesetName'])['source']['files']
+              assert len(files)==1
+              return norm(files[0]['content'].encode())
+          prior=norm(subprocess.check_output(['git','show','29e49b72fae6bc1d5a6a7900eb5701b75c11bdb2:firestore.rules']))
+          current=norm(pathlib.Path('firestore.rules').read_bytes())
+          assert hashlib.sha256(prior).hexdigest()=='e3f08959922e211479804ea16b842e315c29293d9dc368d7b5ff7e6aac93af42', 'Reviewed baseline mismatch'
+          assert hashlib.sha256(current).hexdigest()=='cd4eb2b3cd2f7606764eb08bb7279832eb2759fd345ecb9cba338129055d45d4', 'Candidate differs from the reviewed CashTracker-only rules delta'
+          actual=live()
+          assert actual in (prior,current), 'Live rules differ from exact reviewed baseline; refusing overwrite'
+          if actual!=current:
+              subprocess.run(['firebase','deploy','--only','firestore:rules','--project','appcore-2026','--non-interactive'],check=True)
+              assert live()==current, 'Exact rules verification failed'
+          print('CashTracker presentation rules match reviewed source; no notification sent')
+          PY
       - name: Verify archive rules compatibility; deploy only explicitly approved additive rules
         if: github.ref == 'refs/heads/feat/appcore-command-center'
         env:
