@@ -134,7 +134,7 @@ test('owner-only readiness works while disabled and does not issue a lease or mo
  const store=memory(),env={LICENSING_ENABLED:'false',LICENSING_OWNER_UID:'owner'};
  const w=createWorker({store,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'user',email:'owner@example.com'})});
  async function call(op,owner=true){const r=await w.fetch(new Request('https://x/v1/admin/apps/cashtracker/'+op,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:'{}'}),env);return [r.status,await r.json()]}
- assert.deepEqual(await call('readiness'),[200,{enabled:false,statusEnabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,attestationRuntime:false,attestationConfigured:false,attestationEnabled:false,rateLimitBinding:false}]);
+ assert.deepEqual(await call('readiness'),[200,{enabled:false,ownerTestEnabled:false,statusEnabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,attestationRuntime:false,attestationConfigured:false,attestationEnabled:false,rateLimitBinding:false}]);
  env.ATTESTATION_VERIFIER={fetch:async(url,opts)=>{assert.equal(url,'https://attestation.internal/readiness');assert.equal(opts.method,'POST');return Response.json({runtime:true,configured:true,enabled:false});}};
  const [status,ready]=await call('readiness');assert.equal(status,200);assert.equal(ready.attestationRuntime,true);assert.equal(ready.attestationConfigured,true);assert.equal(ready.attestationEnabled,false);
  assert.equal((await call('readiness',false))[0],403);assert.equal((await call('issue'))[0],503);assert.equal(store.data.size,0);
@@ -154,4 +154,19 @@ test('dedicated gateway token checks exact UID, project, custom claim and provid
  }
  await assert.rejects(()=>gatewayToken({...env,LICENSING_GATEWAY_UID:'owner'},fetcher,()=>now),/gateway_unconfigured/);
  await assert.rejects(()=>gatewayToken(env,async()=>Response.json({project_id:'316863421809',user_id:'another',id_token:jwt(claims)}),()=>now),/gateway_unavailable/);
+});
+
+
+test('owner-only acceptance never permits other clients and still requires real verifier',async()=>{
+ const store=memory(),env={LICENSING_ENABLED:'false',LICENSING_OWNER_TEST_ENABLED:'true',LICENSING_STATUS_ENABLED:'true',LICENSING_OWNER_UID:'owner'};
+ let attested=0;
+ const w=createWorker({store,verifyUser:async t=>({uid:t.split('.')[0],email:t.split('.')[0]+'@example.invalid'}),verifyApp:async()=>{attested++;return '1:316863421809:android:606949df6ce237754f2ad0'},limiter:{limit:async()=>({success:true})}});
+ async function call(path,d,uid){const r=await w.fetch(new Request('https://x/v1/'+path,{method:'POST',headers:{Authorization:'Bearer '+uid+'.a.b','Content-Type':'application/json'},body:JSON.stringify(d)}),env);return [r.status,await r.json()]}
+ assert.equal((await call('admin/apps/cashtracker/policy',{minimumVersion:10},'owner'))[0],200);
+ assert.equal((await call('apps/cashtracker/challenge',{version:10},'customer'))[0],503);
+ assert.equal(attested,0);
+ const [ok,c]=await call('apps/cashtracker/challenge',{version:10},'owner');assert.equal(ok,200);assert.equal(attested,1);
+ assert.equal((await call('apps/cashtracker/activate',{challengeId:c.id,code:'a'.repeat(32)},'owner'))[0],503);
+ env.LICENSING_OWNER_TEST_ENABLED='false';
+ assert.equal((await call('apps/cashtracker/challenge',{version:10},'owner'))[0],503);
 });

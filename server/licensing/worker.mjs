@@ -1,7 +1,6 @@
 // Standalone Worker. No production route changes. All access is fail-closed.
 import {verifyAccountApp,verifyAccountUser} from '../registered-accounts.js';
 import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail} from './model.mjs';
-import {firestoreStore,gatewayToken} from './firestore.mjs';
 import {digest,random,signLease,verifyProof,unb64} from './crypto.mjs';
 import {verifyStatusProof,licenseStatus} from './status.mjs';
 const APPS={cashtracker:'1:316863421809:android:606949df6ce237754f2ad0'};
@@ -112,13 +111,18 @@ export function createWorker(deps={}){
     if(origin&&(!isAdmin||!ORIGINS.has(origin)))fail('origin_denied',403);
     if(req.method==='OPTIONS'&&isAdmin&&ORIGINS.has(origin))return new Response(null,{status:204,headers});
     if(req.method!=='POST')fail('method_not_allowed',405);
-    if(env.LICENSING_ENABLED!=='true'&&!(isAdmin&&action==='readiness'))fail('licensing_disabled',503);
+    // Optional strictly owner-only acceptance window; no test verdict, no
+    // client-side bypass. Non-owner clients cannot exercise any operation while
+    // the general service is disabled. Default flags remain false.
+    const ownerTest=env.LICENSING_ENABLED!=='true'&&env.LICENSING_OWNER_TEST_ENABLED==='true'&&typeof env.LICENSING_OWNER_UID==='string'&&env.LICENSING_OWNER_UID.length>0;
+    if(env.LICENSING_ENABLED!=='true'&&!ownerTest&&!(isAdmin&&action==='readiness'))fail('licensing_disabled',503);
     if(!isAdmin&&action==='status'&&env.LICENSING_STATUS_ENABLED!=='true')fail('status_disabled',503);
     const d=await body(req),now=clock();
     identity=await (deps.verifyUser??verifyAccountUser)(bearer(req),env.LICENSING_FIREBASE_API_KEY,fetchImpl,Math.floor(now/1000));
     let appCheck;
     if(isAdmin){if(!env.LICENSING_OWNER_UID||identity.uid!==env.LICENSING_OWNER_UID)fail('owner_required',403);}
     else{
+      if(ownerTest&&identity.uid!==env.LICENSING_OWNER_UID)fail('licensing_disabled',503);
       appCheck=req.headers.get('X-Firebase-AppCheck');
       if(await (deps.verifyApp??verifyAccountApp)(appCheck,fetchImpl,Math.floor(now/1000))!==APPS[app])fail('wrong_application',403);
     }
@@ -127,7 +131,8 @@ export function createWorker(deps={}){
       if(!limiter?.limit)fail('rate_limiter_unconfigured',503);
       if((await limiter.limit({key:app+':'+identity.uid})).success!==true)fail('rate_limited',429);
     }
-    store=deps.store??firestoreStore({token:await gatewayToken(env,fetchImpl),appCheck,fetchImpl});
+    store=deps.store;
+    if(!store?.transaction)fail('storage_unavailable',503);
     if(isAdmin&&action==='readiness'){
       const policy=await store.transaction(tx=>tx.get(policies(app)));
       let signing=false;try{await signLease({diagnostic:true},env);signing=true;}catch{}
@@ -137,12 +142,14 @@ export function createWorker(deps={}){
         const r=await env.ATTESTATION_VERIFIER.fetch('https://attestation.internal/readiness',{method:'POST',signal:AbortSignal.timeout(5000)});
         if(r.ok){const a=await r.json();attestationRuntime=a?.runtime===true;attestationConfigured=a?.configured===true;attestationEnabled=a?.enabled===true;}
       }catch{}}
-      return reply({enabled:env.LICENSING_ENABLED==='true',statusEnabled:env.LICENSING_STATUS_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
+      return reply({enabled:env.LICENSING_ENABLED==='true',ownerTestEnabled:ownerTest,statusEnabled:env.LICENSING_STATUS_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
     }
     if(isAdmin)return reply(await admin({store,app,action,d,identity,now}));
     if(action==='status'){
       const claims=await verifyStatusProof(d,app,identity,env,now);
-      const result=await store.transaction(async tx=>licenseStatus(await tx.get(licenses(claims.licenseId)),await tx.get(policies(app)),claims,identity,clock(),d.nonce));
+      const result=typeof store.snapshot==="function"
+        ?await store.snapshot([licenses(claims.licenseId),policies(app)]).then(([license,policy])=>licenseStatus(license,policy,claims,identity,clock(),d.nonce))
+        :await store.transaction(async tx=>licenseStatus(await tx.get(licenses(claims.licenseId)),await tx.get(policies(app)),claims,identity,clock(),d.nonce));
       return reply(result);
     }
     if(action==='challenge'){

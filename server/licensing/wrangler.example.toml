@@ -1,15 +1,22 @@
 # Example only. Never deploy until acceptance gates in docs/licensing-phase1.md pass.
 name = "appcore-licensing"
-main = "worker.mjs"
+main = "runtime-worker.mjs"
 compatibility_date = "2026-12-01"
 workers_dev = false
 preview_urls = false
 [vars]
 LICENSING_ENABLED = "false"
+LICENSING_OWNER_TEST_ENABLED = "false"
 LICENSING_STATUS_ENABLED = "false"
+[[durable_objects.bindings]]
+name = "LICENSING_DATABASE"
+class_name = "CashTrackerLicenses"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CashTrackerLicenses"]
 # Bind ATTESTATION_VERIFIER to the reviewed internal service before enabling.
-# Provide signing key, key ID, dedicated Firebase refresh token/API key and
-# exact LICENSING_GATEWAY_UID and owner UID through protected configuration, NOT this repository.
+# Provide the Firebase project API key, exact verified owner UID, and signing
+# key pair through protected configuration; no Firebase service refresh token.
 # [[services]]
 # binding = "ATTESTATION_VERIFIER"
 # service = "REPLACE_WITH_EXISTING_TRUSTED_WORKER_NAME"

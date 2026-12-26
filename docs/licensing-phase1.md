@@ -1,3 +1,5 @@
+> Updated storage decision: see licensing-sqlite.md and licensing-deployment.md. Legacy Firestore/Cloud Run planning below is not the selected deployment path.
+
 # AppCore Licensing — Phase 1 (development only)
 
 Base: feat/appcore-command-center / 0b7096a3b15c17269aca060186e0fd0f7c0c0e8e.
