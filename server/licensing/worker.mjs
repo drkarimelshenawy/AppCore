@@ -4,7 +4,7 @@ import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail} 
 import {digest,random,signLease,verifyProof,unb64} from './crypto.mjs';
 import {verifyStatusProof,licenseStatus} from './status.mjs';
 const APPS={cashtracker:'1:316863421809:android:606949df6ce237754f2ad0'};
-const ORIGINS=new Set(['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com']);
+const ORIGINS=new Set(['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com','https://appcore-licensing.dr-karimelshenawy.workers.dev']);
 const idPattern=/^[A-Za-z0-9_-]{32}$/;
 const collection=(kind,id)=>'licensing'+kind+'/'+id;
 const licenses=id=>collection('Licenses',id);

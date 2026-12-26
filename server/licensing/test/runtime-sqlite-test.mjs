@@ -87,6 +87,8 @@ export default {async fetch(req,env){
  if(p!=="/local-test")return new Response(null,{status:404});
  const disabled=await production.fetch(new Request("https://local.test/v1/apps/cashtracker/challenge",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}),{LICENSING_DATABASE:env.PRODUCTION});
  const wrong=await production.fetch(new Request("https://local.test/records",{method:"POST"}),{LICENSING_DATABASE:env.PRODUCTION});
+ const asset=await production.fetch(new Request("https://local.test/admin/"),{ADMIN_ASSETS:{fetch:()=>new Response("admin",{headers:{"Content-Type":"text/html"}})}});
+ const assetProtected=asset.status===200&&asset.headers.get("Cache-Control")==="no-store"&&asset.headers.get("X-Frame-Options")==="DENY"&&asset.headers.get("Content-Security-Policy").includes("frame-ancestors 'none'");
  const r=await env.FIXTURE.get(env.FIXTURE.idFromName("local")).fetch(req);
- return Response.json({productionDisabled:disabled.status,privatePathDenied:wrong.status,...await r.json()});
+ return Response.json({productionDisabled:disabled.status,privatePathDenied:wrong.status,assetProtected,...await r.json()});
 }};

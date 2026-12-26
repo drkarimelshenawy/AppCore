@@ -14,3 +14,6 @@ Run:
     WORKERD=/path/to/workerd ESBUILD=/path/to/esbuild bash server/licensing/test/run-sqlite-local.sh
 
 Never deploy test fixture entry points to the real licensing Worker.
+
+### Owner testing dashboard
+The same reviewed licensing panel can be built into an independent owner-only administration page by running `node scripts/build-licensing-admin.mjs`. It uses the existing public Firebase project configuration and Google sign-in; the server separately verifies the exact owner UID for every administrative request. It does not replace the existing AppCore Hosting site or expose database records to other accounts. Its exact Worker host must be an authorized Firebase Auth domain, with no wildcard or broader change. The generated assets are not checked in; build before deployment. Do not enable general customer licensing for this test.
