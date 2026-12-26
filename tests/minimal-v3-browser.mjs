@@ -48,18 +48,23 @@ try{
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
   await page.locator('.app-overview').waitFor();assert.equal(await page.locator('.overview-tiles .overview-tile').count(),3);await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
   const strip=page.locator('.app-section-strip');
-  assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),width<=850?'static':'sticky');
+  assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
   assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
-  assert.equal(await strip.getByRole('tab').count(),9); // includes the existing AlTabloh management tab
-  assert.equal(await strip.getByRole('tab',{name:'الإدارة',exact:true}).count(),1);
+  assert.equal(await strip.locator('[role=tab]').count(),9);
+  if(width<=850){
+   assert.equal(await strip.getByRole('tab').count(),4);
+   await strip.getByRole('button',{name:'المزيد',exact:true}).click();
+   assert.equal(await page.locator('.app-section-more-panel').getByRole('button',{name:'الإدارة',exact:true}).isVisible(),true);
+   await strip.getByRole('button',{name:'المزيد',exact:true}).click();
+  }else assert.equal(await strip.getByRole('tab',{name:'الإدارة',exact:true}).count(),1);
   assert.equal(await strip.getByRole('tab',{name:'المحتوى',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'إدارة التطبيق',exact:true}).count(),0);
-  if(width<=850){assert.equal(await strip.evaluate(e=>getComputedStyle(e).display),'grid');assert.ok(await strip.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'mobile app sections must fit '+width);assert.equal(await page.locator('.mobile-dock').isVisible(),true);}else assert.equal(await strip.evaluate(e=>getComputedStyle(e).flexWrap),'nowrap');
+  if(width<=850){assert.equal(await strip.evaluate(e=>getComputedStyle(e).display),'flex');assert.ok(await strip.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'mobile app sections must fit '+width);assert.equal(await page.locator('.mobile-dock').isVisible(),true);}else assert.equal(await strip.evaluate(e=>getComputedStyle(e).flexWrap),'nowrap');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'page overflow after app navigation '+width);
   await strip.getByRole('tab',{name:'التحديثات',exact:true}).click();
   await page.locator('.release-simple').waitFor();
   assert.equal(await page.locator('.release-simple select[aria-label="التطبيق"]').count(),0);
   assert.equal(await page.locator('.release-step:visible').count(),1);
-  if(width<=850)assert.equal(await page.locator('.app-section-picker').isVisible(),true);
+  if(width<=850){assert.equal(await strip.getByRole('tab').count(),4);assert.equal(await strip.getByRole('tab',{name:'التحديثات',exact:true}).getAttribute('aria-selected'),'true');}
   await page.locator('.release-wizard-actions').getByRole('button',{name:'التالي',exact:true}).click();
   assert.equal(await page.locator('.release-step:visible').count(),1);
   assert.equal(await page.getByText('اختيار مصدر الإصدار',{exact:true}).isVisible(),true);

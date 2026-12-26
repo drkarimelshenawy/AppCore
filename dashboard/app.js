@@ -213,14 +213,14 @@ function broadcastV2Panel(a,audienceType='all'){
    // Screen reader summary and compact visible explanation for unavailable platforms.
    if(readiness==='ready'&&!ok)readinessText.append(el('small',platformName(k)+' — الاستقبال غير مؤكد؛ الاختبار اختياري.'));
   }
-  gate.textContent='الإرسال متاح للمالك بعد المعاينة والتأكيد. حالة اختبار الاستقبال للمعلومات فقط؛ قبول FCM لا يثبت الوصول.';
+  gate.textContent='قبول مزود الإشعارات لا يؤكد وصول الرسالة إلى الهاتف. الفحص اختياري؛ الإرسال يحتاج المعاينة والتأكيد.';
   gate.dataset.ready=String(enabled());
   load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';
  }
  function reset(){reviewed=false;preview.replaceChildren();latestJob=null;status.textContent='';delete status.dataset.state;refresh()}
  const send=action('معاينة الإشعار',()=>{
   if(busy)return;const code=audience.value==='version'?Number(version.value):0;
-  if(!title.value.trim()||!body.value.trim()||audience.value==='version'&&(!Number.isSafeInteger(code)||code<1||code>2100000000)){status.textContent='أكمل العنوان والرسالة ورقم البناء عند استهداف إصدار.';return}
+  if(!title.value.trim()||!body.value.trim()){status.textContent='أكمل عنوان الإشعار والرسالة.';return}if(audience.value==='version'&&(!Number.isSafeInteger(code)||code<1||code>2100000000)){status.textContent='حدد رقم بناء الإصدار المستهدف.';return}
   preview.replaceChildren(el('small',a.name+' • '+scopeText()),el('strong',title.value.trim()),el('p',body.value.trim()));reviewed=true;
   status.textContent='راجع الرسالة قبل الإرسال.';refresh();
  });
@@ -286,12 +286,12 @@ function broadcastV2Panel(a,audienceType='all'){
  const scope=el('div',undefined,'notification-scope');scope.append(label('المنصة',platform),label('المستلمون',audience));if(presentation)scope.append(label('مكان ظهور الإشعار',presentation),el('small','اختيار مكان واحد يستهدف فقط النسخ التي تدعم هذا الاختيار. عدد المستلمين غير مؤكد.'));
  const readinessBox=el('div',undefined,'notification-readiness-box');readinessBox.append(readinessText,gate,load);
  const buttons=el('div',undefined,'daily-actions notification-actions');buttons.append(send);const edit=action('تعديل الرسالة',()=>{reset()});edit.classList.add('notification-edit');const confirmActions=el('div',undefined,'daily-actions notification-actions');confirmActions.append(approve,edit);
- const limits=fold('معلومات وإعدادات إضافية',readinessBox,el('small','حد Web: 200 موافقة لكل دفعة. قبول المزود لا يثبت الوصول.'));
+ const readinessView=el('section',undefined,'notification-readiness-view');readinessView.hidden=true;readinessView.append(el('h3','فحص جاهزية الإشعارات'),el('p','فحص تقني اختياري، لا يرسل رسالة ولا يثبت وصولها.'),readinessBox);if(platforms.includes('web'))readinessView.append(el('small','حد Web: 200 موافقة لكل دفعة.'));
  status.classList.add('notification-result');
- const compose=el('div',undefined,'notification-compose-view');compose.append(step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status),limits);
- const viewSwitch=el('div',undefined,'operation-view-switch'),composeTab=action('إرسال جديد',()=>setNotificationView(false)),historyTab=action('سجل الإرسال',()=>setNotificationView(true));
- function setNotificationView(showHistory){compose.hidden=showHistory;historyView.hidden=!showHistory;composeTab.setAttribute('aria-pressed',String(!showHistory));historyTab.setAttribute('aria-pressed',String(showHistory));}
- viewSwitch.append(composeTab,historyTab);p.append(viewSwitch,compose,historyView);setNotificationView(false);
+ const compose=el('div',undefined,'notification-compose-view');compose.append(step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status));
+ const viewSwitch=el('div',undefined,'operation-view-switch notification-view-switch'),composeTab=action('إرسال جديد',()=>setNotificationView('compose')),historyTab=action('سجل الإرسال',()=>setNotificationView('history')),readinessTab=action('فحص الجاهزية',()=>setNotificationView('readiness'));
+ function setNotificationView(view){compose.hidden=view!=='compose';historyView.hidden=view!=='history';readinessView.hidden=view!=='readiness';composeTab.setAttribute('aria-pressed',String(view==='compose'));historyTab.setAttribute('aria-pressed',String(view==='history'));readinessTab.setAttribute('aria-pressed',String(view==='readiness'));}
+ viewSwitch.append(composeTab,historyTab,readinessTab);p.append(viewSwitch,compose,historyView,readinessView);setNotificationView('compose');
  for(const n of fields)n.addEventListener('input',reset);
  // Allow first read even though readiness is initially loading.
  readiness='idle';refresh();void load.onclick();void loadHistory();return p;
@@ -376,10 +376,13 @@ function appWorkspace(a){
  const glyphFor={summary:'home',notifications:'bell',releases:'download',remote:'settings',management:'layers',devices:'device',analytics:'chart',operations:'workflow',audit:'terminal'};
  const navBox=el('div',undefined,'app-section-navigation'),t=el('div',undefined,'tabs app-section-strip');navBox.dataset.view=appTab;t.setAttribute('role','tablist');t.setAttribute('aria-label','أقسام التطبيق');
  let selectedTab;
- for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const label=entry[1],ico=glyphFor[key]||'layers';const b=action(label==='التحكم عن بُعد'?'التحكم':label,()=>navigate(a.id,key));b.prepend(icon(ico));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));if(key===appTab)selectedTab=b;t.append(b)}
- const sectionPicker=el('select',undefined,'app-section-picker');sectionPicker.setAttribute('aria-label','القسم الحالي');
- for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const o=el('option',entry[1]);o.value=key;sectionPicker.append(o)}sectionPicker.value=appTab;sectionPicker.onchange=()=>navigate(a.id,sectionPicker.value);
- navBox.append(t,sectionPicker);main.append(navBox);
+ const primaryKeys=new Set(['summary','notifications','releases','devices']);
+ const morePanel=el('div',undefined,'app-section-more-panel');morePanel.hidden=true;morePanel.setAttribute('aria-label','أقسام أخرى');
+ for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const label=entry[1],ico=glyphFor[key]||'layers';const b=action(label==='التحكم عن بُعد'?'التحكم':label,()=>navigate(a.id,key));b.prepend(icon(ico));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));b.dataset.primary=String(primaryKeys.has(key));if(key===appTab)selectedTab=b;t.append(b);
+  if(!primaryKeys.has(key)){const alt=action(label,()=>navigate(a.id,key));alt.prepend(icon(ico));alt.setAttribute('aria-current',key===appTab?'page':'false');morePanel.append(alt)}
+ }
+ const moreToggle=action('المزيد',()=>{morePanel.hidden=!morePanel.hidden;moreToggle.setAttribute('aria-expanded',String(!morePanel.hidden));});moreToggle.className='app-section-more-toggle';moreToggle.prepend(icon('layers'));moreToggle.setAttribute('aria-expanded','false');moreToggle.setAttribute('aria-current',primaryKeys.has(appTab)?'false':'page');moreToggle.hidden=!morePanel.children.length;t.append(moreToggle);
+ navBox.append(t,morePanel);main.append(navBox);
  queueMicrotask(()=>{if(!t.isConnected||!selectedTab)return;const outer=t.getBoundingClientRect(),inner=selectedTab.getBoundingClientRect();if(inner.left<outer.left)t.scrollBy({left:inner.left-outer.left-8,behavior:'instant'});else if(inner.right>outer.right)t.scrollBy({left:inner.right-outer.right+8,behavior:'instant'});});
  if(appTab==='notifications'){main.append(notificationWorkspace(a));return}
  if(appTab==='devices'){main.append(devicesAccountsWorkspace(a,accountRequested?'accounts':'devices',view=>navigate(a.id,view)));return}
@@ -410,12 +413,12 @@ function show(key){active=key;updateMobileDock(key);main.replaceChildren();for(c
  if(key==='notifications'){main.append(notificationWorkspace(target));return}if(key==='logs')main.append(recentOperationsPanel());const cards=integrationSection(target,key==='logs'?'audit':key);main.append(stack(cards))}
 for(const [key,label] of dailyNav){const [, ,en,ico]=pages.find(p=>p[0]===key);const b=action(label,()=>navigate(key));b.className='nav-item';b.prepend(icon(ico));b.dataset.key=key;b.title=en;nav.append(b)}
 const mobileDock=el('nav',undefined,'mobile-dock');mobileDock.setAttribute('aria-label','التنقل السريع');
-for(const [key,label,ico] of [['overview','الرئيسية','home'],['apps','التطبيقات','layers'],['updates','التحديثات','download'],['notifications','الإشعارات','bell']]){const b=action('',()=>navigate(key));b.className='mobile-dock-item';b.dataset.key=key;b.append(icon(ico),el('span',label));mobileDock.append(b)}
+for(const [key,label,ico] of [['overview','الرئيسية','home'],['apps','التطبيقات','layers'],['updates','التحديثات','download'],['notifications','الإشعارات','bell']]){const b=action('',()=>{const scoped=apps.find(a=>a.id===active);if(scoped&&(key==='updates'||key==='notifications')){const tab=key==='updates'?'releases':'notifications';if(appTabs(scoped).some(([k])=>k===tab)){if(appTab!==tab)navigate(scoped.id,tab);return;}}navigate(key)});b.className='mobile-dock-item';b.dataset.key=key;b.append(icon(ico),el('span',label));mobileDock.append(b)}
 document.body.append(mobileDock);
 function updateMobileDock(key){const scoped=apps.some(a=>a.id===key);const activeDock=scoped?(appTab==='releases'?'updates':appTab==='notifications'?'notifications':'apps'):key;for(const b of mobileDock.children)b.setAttribute('aria-current',b.dataset.key===activeDock?'page':'false');}
 
 function syncThemeColor(){const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=document.body.classList.contains('light')?'#eff5fa':'#0b1322';}
-function toggleTheme(){const light=document.body.classList.toggle('light');syncThemeColor();refreshThemeIcons();try{localStorage.setItem('appcore:theme',light?'light':'dark')}catch{}document.querySelector('#theme').setAttribute('aria-pressed',String(light))}
+function toggleTheme(){const light=document.body.classList.toggle('light');refreshThemeIcons();syncThemeColor();try{localStorage.setItem('appcore:theme',light?'light':'dark')}catch{}document.querySelector('#theme').setAttribute('aria-pressed',String(light))}
 try{if(localStorage.getItem('appcore:theme')==='light')document.body.classList.add('light')}catch{}
 syncThemeColor();
 document.querySelector('#theme').setAttribute('aria-pressed',String(document.body.classList.contains('light')));document.querySelector('#theme').onclick=toggleTheme;

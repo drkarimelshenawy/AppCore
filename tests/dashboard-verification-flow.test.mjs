@@ -163,4 +163,6 @@ test('notification log is separate, displays five records, and searches older en
  button(root,'سجل الإرسال').onclick();button(root,'عرض الأرشيف المتاح').onclick();assert.equal(records().filter(n=>!n.hidden).length,8);
  const search=find(root,n=>n.placeholder==='بحث في سجل الإرسال');search.value='Notice 7';search.events.input();assert.equal(records().filter(n=>!n.hidden).length,1);
  button(root,'إرسال جديد').onclick();assert.deepEqual(calls,['capabilities','list']);
+ assert.equal(walk(root).some(n=>n.textContent.includes('حد Web')),false);
+ button(root,'فحص الجاهزية').onclick();assert.equal(button(root,'إعادة فحص الجاهزية').parent.hidden,false);assert.deepEqual(calls,['capabilities','list']);
 });

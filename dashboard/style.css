@@ -211,3 +211,21 @@ body:not(.light){--bg:#0b1322;--panel:#0e192b;--card:#142237;--card-deep:#1b2b41
   .notification-history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
   .notification-history-filters label:last-child{grid-column:1/-1}
 }
+
+/* Stable app navigation on every route; optional routes stay in one More panel. */
+.app-section-strip>.app-section-more-toggle,.app-section-more-panel{display:none}
+.notification-view-switch{grid-template-columns:repeat(3,minmax(0,1fr))}
+.notification-readiness-view h3{margin:8px 0;font-size:15px}.notification-readiness-view>p{font-size:12px;margin:7px 0}
+@media(max-width:850px){
+  .app-section-navigation{position:sticky;top:56px;z-index:8;background:var(--bg);padding-block:4px}
+  .app-section-navigation[data-view] .tabs.app-section-strip{display:flex;flex-wrap:nowrap;overflow:visible;gap:5px;padding:0}
+  .app-section-navigation[data-view] .app-section-strip>button{min-width:0;min-height:47px;flex:1 1 0;flex-direction:column;gap:3px;white-space:normal;padding:4px 2px;font-size:10px;line-height:1.35;border-radius:9px}
+  .app-section-navigation[data-view] .app-section-strip>button .ui-icon{width:17px;height:17px}
+  .app-section-navigation[data-view] .app-section-strip>button[data-primary=false]{display:none}
+  .app-section-navigation[data-view] .app-section-more-toggle:not([hidden]){display:flex}
+  .app-section-more-toggle[aria-current=page],.app-section-more-toggle[aria-expanded=true]{background:var(--ds-primary);border-color:var(--ds-primary);color:var(--ds-primary-text)}
+  .app-section-more-panel:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:7px;margin-block:5px;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:var(--shadow)}
+  .app-section-more-panel button{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:42px;font-size:12px;padding:5px;white-space:normal}
+  .app-section-more-panel button[aria-current=page]{color:var(--ds-primary-text);background:var(--ds-primary);border-color:var(--ds-primary)}
+  .notification-view-switch>button{font-size:11px}
+}
