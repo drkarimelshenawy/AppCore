@@ -27,6 +27,8 @@ try{
   assert.equal(await page.locator('.app-list-row').count(),4);
   const hatchIcon=page.locator('img[data-hatchtracker-icon]').first();assert.match(await hatchIcon.getAttribute('src'),/hatchtracker\.png$/);await hatchIcon.evaluate(n=>n.decode());
   assert.equal(await page.locator('.quick-section button').count(),4);
+  assert.equal(await page.locator('.overview-lead h1').evaluate(e=>getComputedStyle(e).color),'rgb(242, 248, 255)');
+  assert.equal(await page.locator('meta[name=theme-color]').getAttribute('content'),'#0b1322');
   assert.equal(await page.locator('.minimal-header').evaluate(e=>Math.round(e.getBoundingClientRect().height)),56);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'overflow '+width);
   assert.equal(await page.locator('.minimal-header').evaluate(e=>[...e.children].filter(n=>getComputedStyle(n).display!=='none').every(n=>{const r=n.getBoundingClientRect(),h=e.getBoundingClientRect();return r.left>=h.left-1&&r.right<=h.right+1&&r.top>=h.top-1&&r.bottom<=h.bottom+1})),true,'header row '+width);
@@ -40,6 +42,8 @@ try{
   await page.locator('#connection-menu summary').click();assert.equal(await page.locator('#notice').isVisible(),true);
   await page.keyboard.press('Escape');assert.equal(await page.locator('#connection-menu').evaluate(n=>n.open),false);
   await page.locator('#theme').click();assert.equal(await page.locator('body').evaluate(n=>n.classList.contains('light')),true);
+  assert.equal(await page.locator('.overview-lead h1').evaluate(e=>getComputedStyle(e).color),'rgb(242, 248, 255)');
+  assert.equal(await page.locator('meta[name=theme-color]').getAttribute('content'),'#eff5fa');
   assert.match(await hatchIcon.getAttribute('src'),/hatchtracker-light\.png$/);await hatchIcon.evaluate(n=>n.decode());
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
   await page.locator('.app-overview').waitFor();assert.equal(await page.locator('.overview-tiles .overview-tile').count(),3);await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
