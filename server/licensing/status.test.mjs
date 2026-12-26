@@ -21,7 +21,7 @@ test("isolated lifecycle with real lease signing and device proof; status read-o
  let now=1760000000000,verifications=0;
  const store=memory(),key=await createKey(),device=await createKey(),other=await createKey();
  const publicKey=await exportKey("spki",device.publicKey),deviceId=await digest(new Uint8Array(await crypto.subtle.exportKey("spki",device.publicKey)));
- const env={LICENSING_ENABLED:"true",LICENSING_STATUS_ENABLED:"true",LICENSING_OWNER_UID:"owner",LICENSING_SIGNING_KID:"test-kid",LICENSING_SIGNING_PKCS8:await exportKey("pkcs8",key.privateKey),LICENSING_SIGNING_SPKI:await exportKey("spki",key.publicKey),
+ const env={LICENSING_ENABLED:"true",LICENSING_STATUS_ENABLED:"true",LICENSING_OWNER_UID:"owner",LICENSING_CODE_VAULT_KEY:b64(new Uint8Array(32).fill(7)),LICENSING_SIGNING_KID:"test-kid",LICENSING_SIGNING_PKCS8:await exportKey("pkcs8",key.privateKey),LICENSING_SIGNING_SPKI:await exportKey("spki",key.publicKey),
   // Test-only service response; never imported by production code. The public
   // worker still checks exact contract and the device signature itself.
   ATTESTATION_VERIFIER:{fetch:async(url,opt)=>{
