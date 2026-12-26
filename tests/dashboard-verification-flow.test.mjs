@@ -167,7 +167,7 @@ test('notification log is separate, displays five records, and searches older en
  button(root,'فحص الجاهزية').onclick();assert.equal(button(root,'إعادة فحص الجاهزية').parent.hidden,false);assert.deepEqual(calls,['capabilities','list']);
 });
 
-test('CashTracker post-update notice and developer intro are optional and included only on verified publication',async()=>{
+test('CashTracker post-update notice automatically includes developer intro only on verified publication',async()=>{
  const oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;globalThis.confirm=()=>true;
  const sha='d'.repeat(64),name='CashTracker-1.0.9.apk',url='https://github.com/drkarimelshenawy/CashTracker/releases/download/v1.0.9/'+name;
  globalThis.fetch=async()=>Response.json([{draft:false,prerelease:false,tag_name:'v1.0.9',assets:[{state:'uploaded',name,browser_download_url:url,digest:'sha256:'+sha,size:42}]}]);
@@ -184,7 +184,7 @@ test('CashTracker post-update notice and developer intro are optional and includ
   const body=find(root,n=>n.placeholder==='اكتب الجديد الذي سيظهر بعد تثبيت الإصدار');
   enabled.checked=true;enabled.events.input();assert.equal(body.hidden,false);
   button(root,'معاينة التحديث').onclick();assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
-  body.value='تحديث تجريبي';body.events.input();const intro=find(root,n=>n.tag==='label'&&n.textContent==='عرض مقدمة شعار المطور').children[0];intro.checked=true;intro.events.input();
+  body.value='تحديث تجريبي';body.events.input();assert.ok(!walk(root).some(n=>n.tag==='label'&&n.textContent==='عرض مقدمة شعار المطور'));
   button(root,'معاينة التحديث').onclick();assert.equal(published,null);assert.ok(walk(root).some(n=>n.textContent==='تحديث تجريبي'));
   await button(root,'اعتماد ونشر الإصدار').onclick();
   assert.deepEqual(published.postUpdateNotice,{enabled:true,body:'تحديث تجريبي',developerIntro:true});

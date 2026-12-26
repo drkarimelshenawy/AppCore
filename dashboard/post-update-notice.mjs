@@ -11,7 +11,7 @@ export function normalizePostUpdateNotice(value,project,platform,channel){
   const body=value.enabled?value.body.trim():'';
   if(value.enabled&&(!body||body.length>POST_UPDATE_MAX))throw Error('Post-update notice requires 1–2000 characters');
   if(value.developerIntro!==undefined && typeof value.developerIntro!=='boolean')throw Error('Invalid developer intro option');
-  return {enabled:value.enabled,body,developerIntro:!!(value.enabled&&value.developerIntro)};
+  return {enabled:value.enabled,body,developerIntro:value.enabled};
 }
 export function postUpdateRecord(release,notice,updatedAt){
   if(!postUpdateSupported(release.projectId,release.platform,release.channel)||release.state!=='published'||!Number.isSafeInteger(release.versionCode)||release.versionCode<=0||release.versionCode>2100000000||!notice)throw Error('Invalid post-update release');

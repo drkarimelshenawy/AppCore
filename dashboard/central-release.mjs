@@ -1,4 +1,4 @@
-import {normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from './post-update-notice.mjs';
+import {normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from './post-update-notice.mjs?v=2';
 import {normalizePresentation} from './release-presentation.mjs';
 import {canonicalProjectId} from './identity.mjs';
 import {validatePolicy} from './update-policy-v2.mjs';

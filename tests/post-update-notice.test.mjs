@@ -7,10 +7,11 @@ import {cashtrackerSigner} from '../dashboard/apk-trust.mjs';
 const project='cashtracker',sha='a'.repeat(64),url='https://github.com/drkarimelshenawy/CashTracker/releases/download/v1.0.9/CashTracker-1.0.9.apk';
 const verified={projectId:project,applicationId:'com.cashtracker.app',signerSha256:cashtrackerSigner,versionCode:10,versionName:'1.0.9',sha256:sha,size:100,url,verification:'verified'};
 const req={app:project,platform:'android',channel:'production',confirm:true,expectedRevision:0,versionCode:10,url,sha256:sha,policy:{mode:'optional',minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false}};
-test('post-update notice is scoped and opt-in; independent intro must be enabled with notice',()=>{
+test('post-update notice is scoped and opt-in; intro always accompanies enabled notice',()=>{
  assert.equal(postUpdateSupported(project,'android','production'),true);
  assert.equal(normalizePostUpdateNotice(undefined,project,'android','production'),null);
  assert.deepEqual(normalizePostUpdateNotice({enabled:false,body:'old',developerIntro:true},project,'android','production'),{enabled:false,body:'',developerIntro:false});
+ assert.deepEqual(normalizePostUpdateNotice({enabled:true,body:'x',developerIntro:false},project,'android','production'),{enabled:true,body:'x',developerIntro:true});
  assert.throws(()=>normalizePostUpdateNotice({enabled:true,body:' '},project,'android','production'));
  assert.throws(()=>normalizePostUpdateNotice({enabled:true,body:'a'.repeat(2001)},project,'android','production'));
  assert.throws(()=>normalizePostUpdateNotice({enabled:true,body:'x'},'hatchtracker','android','production'));

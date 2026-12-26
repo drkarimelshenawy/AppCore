@@ -3,7 +3,7 @@ import {broadcastStore} from './broadcast-store.mjs?v=cashtracker-notice-present
 import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=operation-timeline-4';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
-import {centralReleaseStore} from './central-release.mjs?v=post-update-notice-1';
+import {centralReleaseStore} from './central-release.mjs?v=post-update-notice-2';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
