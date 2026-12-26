@@ -33,3 +33,6 @@ with backoff. When offline lease expires, block protected functions as
 already agreed. Suggested status cadence: when returning to foreground and
 every 5–10 minutes while online; back off on failure, jitter per device.
 No CashTracker changes made in this phase.
+
+
+The signing pair must match: signing refuses to issue any lease unless the configured ES256 public SPKI verifies the new signature. Readiness checks this same invariant. Only the matching public kid/SPKI is pinned into the Android client.

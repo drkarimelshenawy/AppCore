@@ -52,13 +52,31 @@ export function firestoreStore({token,appCheck,fetchImpl=fetch}){
     fail('concurrent_update',409);
   }};
 }
-export async function gatewayToken(env,fetchImpl=fetch) {
-  if(!env.LICENSING_FIREBASE_API_KEY||!env.LICENSING_GATEWAY_REFRESH_TOKEN)fail('gateway_unconfigured',503);
-  const r=await fetchImpl('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(env.LICENSING_FIREBASE_API_KEY),
-    {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:env.LICENSING_GATEWAY_REFRESH_TOKEN}),redirect:'error',signal:AbortSignal.timeout(10000)});
+// Exact dedicated custom Firebase principal, never the owner or account-registry
+// gateway. A short-lived ID token may be cached only for this exact identity and
+// credential configuration. Firebase independently verifies its signature/rules.
+let gatewayCache;
+export async function gatewayToken(env,fetchImpl=fetch,clock=Date.now) {
+  const api=env.LICENSING_FIREBASE_API_KEY,refresh=env.LICENSING_GATEWAY_REFRESH_TOKEN,uid=env.LICENSING_GATEWAY_UID;
+  if(typeof api!=='string'||!api||typeof refresh!=='string'||!refresh||
+     !/^[A-Za-z0-9_-]{1,128}$/.test(uid??'')||uid===env.LICENSING_OWNER_UID)fail('gateway_unconfigured',503);
+  const now=Math.floor(clock()/1000);
+  if(gatewayCache?.api===api&&gatewayCache?.refresh===refresh&&gatewayCache?.uid===uid&&gatewayCache?.fetchImpl===fetchImpl&&now>=gatewayCache.issued&&now<gatewayCache.expires-60)return gatewayCache.token;
+  gatewayCache=null;
+  const r=await fetchImpl('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(api),
+    {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:refresh}),redirect:'error',signal:AbortSignal.timeout(10000)});
   if(!r.ok)fail('gateway_unavailable',503);
-  const j=await r.json();
-  if(typeof j.id_token!=='string'||j.project_id!=='316863421809')fail('gateway_unavailable',503);
-  // Firebase checks token signature and the dedicated custom claim in Firestore rules.
+  let j,claims;try{
+    j=await r.json();
+    if(typeof j.id_token!=='string'||j.id_token.length>8192||j.project_id!=='316863421809'||j.user_id!==uid)throw Error('invalid_gateway');
+    const parts=j.id_token.split('.');
+    if(parts.length!==3||parts.some(x=>!/^[A-Za-z0-9_-]+$/.test(x)))throw Error('invalid_gateway');
+    const decode=x=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0))));
+    if(decode(parts[0]).alg!=='RS256')throw Error('invalid_gateway');
+    claims=decode(parts[1]);
+    if(claims.sub!==uid||claims.aud!=='appcore-2026'||claims.iss!=='https://securetoken.google.com/appcore-2026'||claims.firebase?.sign_in_provider!=='custom'||claims.licensingGateway!==true||claims.registeredAccountsGateway===true||
+       !Number.isSafeInteger(claims.exp)||claims.exp<=now||!Number.isSafeInteger(claims.iat)||claims.iat>now+5)throw Error('invalid_gateway');
+  }catch{fail('gateway_unavailable',503);}
+  gatewayCache={api,refresh,uid,fetchImpl,issued:now,expires:Math.min(claims.exp,now+300),token:j.id_token};
   return j.id_token;
 }

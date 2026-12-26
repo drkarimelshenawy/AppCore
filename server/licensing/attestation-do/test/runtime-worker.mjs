@@ -5,9 +5,9 @@ import {Buffer} from "node:buffer";
 import oldPem from "./fixtures/google-chain-0.pem";
 import newPem from "./fixtures/google-chain-1.pem";
 import {verifyCertificateChain} from "../certificate-policy.mjs";
-import {AttestationVerifier} from "../worker.mjs";
+import gateway,{IsolatedAttestation} from "../worker.mjs";
 import {verifyFreshProof} from "../verify-attestation.mjs";
-export {AttestationVerifier};
+export {IsolatedAttestation};
 export class LocalFixtureVerifier extends DurableObject {
  async fetch(){
   let passed=0;const checks=[];
@@ -35,13 +35,17 @@ export class LocalFixtureVerifier extends DurableObject {
 }
 const runtime={async fetch(req,env){
  if(new URL(req.url).pathname!=="/local-test"||env.LOCAL_TEST_ONLY!=="yes")return new Response("Not Found",{status:404});
- const disabled=await env.PRODUCTION.get(env.PRODUCTION.idFromName("local")).fetch(new Request("https://attestation.internal/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}));
+ const deployedEnv={VERIFIER:env.PRODUCTION,ATTESTATION_ENABLED:"false"};
+ const disabled=await gateway.fetch(new Request("https://attestation.internal/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}),deployedEnv);
+ const wrong=await gateway.fetch(new Request("https://public.example/verify",{method:"POST"}),deployedEnv);
+ const ready=await gateway.fetch(new Request("https://attestation.internal/readiness",{method:"POST"}),deployedEnv);
+ const readiness=await ready.json();
  const r=await env.FIXTURES.get(env.FIXTURES.idFromName("local")).fetch(new Request("https://fixture.internal/run"));
- return Response.json({productionDisabled:disabled.status,...await r.json()});
+ return Response.json({productionDisabled:disabled.status,wrongRoute:wrong.status,readiness,...await r.json()});
 }};
 
 export default {fetch:runtime.fetch,async test(_ctrl,env){
  const result=await runtime.fetch(new Request("https://local.test/local-test"),env);
  const data=await result.json();console.log(JSON.stringify(data));
- if(data.productionDisabled!==503||data.passed!==data.total||data.total!==12)throw Error("runtime_test_failed");
+ if(data.productionDisabled!==503||data.wrongRoute!==403||data.readiness.runtime!==true||data.readiness.configured!==false||data.readiness.enabled!==false||data.passed!==data.total||data.total!==12)throw Error("runtime_test_failed");
 }};

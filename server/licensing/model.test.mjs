@@ -57,13 +57,17 @@ test('both mutable rejected; gmail target required; duration constraints',()=>{
 test('signed lease and device proof verify cryptographically',async()=>{
  const key=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const pkcs8=b64(await crypto.subtle.exportKey('pkcs8',key.privateKey)),spki=b64(await crypto.subtle.exportKey('spki',key.publicKey));
- const token=await signLease(g(l()).claims,{LICENSING_SIGNING_KID:'test',LICENSING_SIGNING_PKCS8:pkcs8});
+ const token=await signLease(g(l()).claims,{LICENSING_SIGNING_KID:'test',LICENSING_SIGNING_PKCS8:pkcs8,LICENSING_SIGNING_SPKI:spki});
  const [h,p,s]=token.split('.');assert.equal(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key.publicKey,unb64(s),new TextEncoder().encode(h+'.'+p)),true);
  const challenge='challenge',signature=b64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key.privateKey,new TextEncoder().encode(challenge)));
  await verifyProof({publicKey:spki,signature,challenge},await digest(unb64(spki)));
  const fingerprint=await digest(unb64(spki));
  await assert.rejects(()=>verifyProof({publicKey:spki,signature,challenge:'tampered'},fingerprint),/invalid_device_proof/);
  await assert.rejects(()=>signLease({},{}),/signing_unconfigured/);
+ const other=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const wrongSpki=b64(await crypto.subtle.exportKey('spki',other.publicKey));
+ await assert.rejects(()=>signLease({},{LICENSING_SIGNING_KID:'test',LICENSING_SIGNING_PKCS8:pkcs8,LICENSING_SIGNING_SPKI:wrongSpki}),/signing_key_mismatch/);
+ await assert.rejects(()=>signLease({},{LICENSING_SIGNING_KID:'test',LICENSING_SIGNING_PKCS8:pkcs8}),/signing_unavailable/);
 });
 function memory(){
  let data=new Map(),tail=Promise.resolve();
@@ -130,6 +134,24 @@ test('owner-only readiness works while disabled and does not issue a lease or mo
  const store=memory(),env={LICENSING_ENABLED:'false',LICENSING_OWNER_UID:'owner'};
  const w=createWorker({store,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'user',email:'owner@example.com'})});
  async function call(op,owner=true){const r=await w.fetch(new Request('https://x/v1/admin/apps/cashtracker/'+op,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:'{}'}),env);return [r.status,await r.json()]}
- assert.deepEqual(await call('readiness'),[200,{enabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,rateLimitBinding:false}]);
+ assert.deepEqual(await call('readiness'),[200,{enabled:false,statusEnabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,attestationRuntime:false,attestationConfigured:false,attestationEnabled:false,rateLimitBinding:false}]);
+ env.ATTESTATION_VERIFIER={fetch:async(url,opts)=>{assert.equal(url,'https://attestation.internal/readiness');assert.equal(opts.method,'POST');return Response.json({runtime:true,configured:true,enabled:false});}};
+ const [status,ready]=await call('readiness');assert.equal(status,200);assert.equal(ready.attestationRuntime,true);assert.equal(ready.attestationConfigured,true);assert.equal(ready.attestationEnabled,false);
  assert.equal((await call('readiness',false))[0],403);assert.equal((await call('issue'))[0],503);assert.equal(store.data.size,0);
+});
+
+
+test('dedicated gateway token checks exact UID, project, custom claim and provider; cached narrowly',async()=>{
+ const {gatewayToken}=await import('./firestore.mjs');
+ let now=1760000000000,calls=0;
+ const env={LICENSING_FIREBASE_API_KEY:'test-api',LICENSING_GATEWAY_REFRESH_TOKEN:'test-only-refresh',LICENSING_GATEWAY_UID:'gateway',LICENSING_OWNER_UID:'owner'};
+ const claims={sub:'gateway',aud:'appcore-2026',iss:'https://securetoken.google.com/appcore-2026',firebase:{sign_in_provider:'custom'},licensingGateway:true,iat:now/1000,exp:now/1000+3600};
+ const jwt=c=>b64(new TextEncoder().encode(JSON.stringify({alg:'RS256'})))+'.'+b64(new TextEncoder().encode(JSON.stringify(c)))+'.test';
+ const fetcher=async(url,opts)=>{calls++;assert.equal(url,'https://securetoken.googleapis.com/v1/token?key=test-api');assert.equal(opts.redirect,'error');assert.equal(opts.body.get('refresh_token'),'test-only-refresh');return Response.json({project_id:'316863421809',user_id:'gateway',id_token:jwt(claims)});};
+ assert.equal(await gatewayToken(env,fetcher,()=>now),jwt(claims));assert.equal(await gatewayToken(env,fetcher,()=>now),jwt(claims));assert.equal(calls,1);
+ for(const patch of [{sub:'owner'},{aud:'other'},{licensingGateway:false},{registeredAccountsGateway:true},{firebase:{sign_in_provider:'google.com'}},{exp:now/1000-1}]){
+   await assert.rejects(()=>gatewayToken(env,async()=>Response.json({project_id:'316863421809',user_id:'gateway',id_token:jwt({...claims,...patch})}),()=>now),/gateway_unavailable/);
+ }
+ await assert.rejects(()=>gatewayToken({...env,LICENSING_GATEWAY_UID:'owner'},fetcher,()=>now),/gateway_unconfigured/);
+ await assert.rejects(()=>gatewayToken(env,async()=>Response.json({project_id:'316863421809',user_id:'another',id_token:jwt(claims)}),()=>now),/gateway_unavailable/);
 });

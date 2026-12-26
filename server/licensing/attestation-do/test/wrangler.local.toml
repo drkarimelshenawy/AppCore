@@ -17,7 +17,7 @@ name = "FIXTURES"
 class_name = "LocalFixtureVerifier"
 [[durable_objects.bindings]]
 name = "PRODUCTION"
-class_name = "AttestationVerifier"
+class_name = "IsolatedAttestation"
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["LocalFixtureVerifier","AttestationVerifier"]
+new_sqlite_classes = ["LocalFixtureVerifier","IsolatedAttestation"]

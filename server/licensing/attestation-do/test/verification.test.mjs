@@ -38,7 +38,8 @@ test("Google verdict negative policy",()=>{
 test("production verifier remains disabled and rejects malformed input before upstream",async()=>{
  const req=(body,url="https://attestation.internal/verify")=>new Request(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
  assert.equal((await makeAttestationHandler({})(req({}))).status,503);
- const h=makeAttestationHandler({ATTESTATION_ENABLED:"true",PLAY_INTEGRITY_SERVICE_ACCOUNT_EMAIL:"unit-test@appcore-2026.iam.gserviceaccount.com",PLAY_INTEGRITY_PRIVATE_KEY_PKCS8_B64:"test-not-a-real-key"});
+ assert.equal((await makeAttestationHandler({ATTESTATION_ENABLED:"true",PLAY_INTEGRITY_SERVICE_ACCOUNT_EMAIL:"legacy",PLAY_INTEGRITY_PRIVATE_KEY_PKCS8_B64:"test"})(req({}))).status,503);
+ const h=makeAttestationHandler({ATTESTATION_ENABLED:"true",PLAY_INTEGRITY_GCP:{fetch:()=>{throw Error("unexpected upstream")}}});
  assert.equal((await h(req({app:"cashtracker",appId:APP_ID}))).status,403);
  assert.equal((await h(req({},"https://public.example/verify"))).status,403);
 });

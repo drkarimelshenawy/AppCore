@@ -53,23 +53,35 @@ android/keyattestation v0.4 testdata/caiman/sdk36/SB_EC_RKP.pem,
 tegu/sdk36/SB_EC_2026_ROOT.pem, akita/sdk34/TEE_EC_NONE.pem,
 walleye/sdk27/TEE_EC_NONE.pem. License in test/fixtures/LICENSE.txt.
 
-## Remaining live gates
+## Keyless deployment path and remaining live gates
 
-Google Cloud service accounts page returned HTTP 403; Firebase confirms
-current principal is Owner and plan Spark. Firebase's embedded official
-Cloud Shell also shows Site Unavailable. Do not use Firebase Admin SDK keys
-or broad project roles as a substitute. Owner must enable/verify Play
-Integrity API on appcore-2026 (316863421809), provision a dedicated service
-account in the linked project with the minimum permissions for decode
-only, and authorize secure credential configuration. Workload identity
-federation preferred if available; the current JWT transport supports a
-dedicated key stored only as Worker Secrets with explicit owner approval.
-No billing, no credential material in Git or logs. Verify real authenticated
-Google decode, live revocation status, dedicated Firebase gateway identity,
-signing key and owner UID on an isolated service. Use a real current,
-signed CashTracker APK/device to prove attestation. Do not edit CashTracker
-in this backend phase. Then issue/activate/renew/revoke and verify rejection
-with real device evidence; only after acceptance enable a user-facing service.
+The owner configured a dedicated Play Integrity service account and Workload
+Identity Federation using the managed Cloudflare GCP binding; no downloaded
+service-account key, Cloud Run service or billing is required for this path.
+The existing private staging Worker deployed successfully with this binding.
+Trust the exact existing Worker ID subject and `/federated` issuer, not its
+name or any account-wide principal. Preserve the already-deployed SQLite
+class `IsolatedAttestation` and migration v1. Configure `PLAY_INTEGRITY_GCP`
+with explicit playintegrity OAuth scope and dedicated service account. Never
+delete/recreate the trusted Worker; no public routes or preview URLs.
+
+A gated live probe verified revocation retrieval and Google credential
+exchange (before IAM grant the binding returned impersonation denied, after
+the exact service-account grant it reached Google). The intentionally
+synthetic integrity token received 403 PERMISSION_DENIED; this is not proof
+that a real device token can be decoded or that the credential has all
+application-level permissions. The public test controller was removed and
+the private verifier remains disabled. Do not widen IAM or weaken policy
+based on a synthetic response.
+
+The keyless source uses only the managed binding for Google decode, strictly
+bounds responses, refuses old static credentials and preserves all original
+certificate/verdict checks. Readiness is private and only reports booleans
+for SQLite runtime, binding and enablement; it does not request a Google
+verdict. No test acceptance path or secret in the bundle. A real signed
+CashTracker APK/device, fresh genuine token and actual Firebase gateway,
+matching signing pair, license lifecycle and offline behavior remain release
+gates. Do not enable production until all pass.
 
 Run from repository root:
     node --test server/licensing/*.test.mjs server/licensing/attestation-do/google-apis.test.mjs server/licensing/attestation-do/test/verification.test.mjs

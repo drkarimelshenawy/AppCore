@@ -19,10 +19,10 @@ const config :Workerd.Config = (
   compatibilityDate = "2026-12-23", compatibilityFlags = ["nodejs_compat"],
   modules = [(name="bundle.mjs", esModule=embed "bundle.mjs")],
   bindings = [(name="FIXTURES", durableObjectNamespace="LocalFixtureVerifier"),
-   (name="PRODUCTION", durableObjectNamespace="AttestationVerifier"),
+   (name="PRODUCTION", durableObjectNamespace="IsolatedAttestation"),
    (name="LOCAL_TEST_ONLY", text="yes"), (name="ATTESTATION_ENABLED", text="false")],
   durableObjectNamespaces = [(className="LocalFixtureVerifier", uniqueKey="local-appcore-fixtures", enableSql=true),
-   (className="AttestationVerifier", uniqueKey="local-appcore-production", enableSql=true)],
+   (className="IsolatedAttestation", uniqueKey="local-appcore-production", enableSql=true)],
   durableObjectStorage = (localDisk="storage")
  )), (name="storage", disk=(path="$TMP/sql", writable=true))]
 );
@@ -35,4 +35,4 @@ for i in $(seq 1 50); do
 done
 if [[ ! -s "$TMP/result.json" ]]; then cat "$TMP/log"; exit 1; fi
 cat "$TMP/result.json"
-node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(x.productionDisabled!==503||x.total!==12||x.passed!==12)process.exit(1)' "$TMP/result.json"
+node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(x.productionDisabled!==503||x.wrongRoute!==403||x.readiness.runtime!==true||x.readiness.configured!==false||x.readiness.enabled!==false||x.total!==12||x.passed!==12)process.exit(1)' "$TMP/result.json"

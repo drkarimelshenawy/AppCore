@@ -131,7 +131,13 @@ export function createWorker(deps={}){
     if(isAdmin&&action==='readiness'){
       const policy=await store.transaction(tx=>tx.get(policies(app)));
       let signing=false;try{await signLease({diagnostic:true},env);signing=true;}catch{}
-      return reply({enabled:env.LICENSING_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding:typeof env.ATTESTATION_VERIFIER?.fetch==='function',rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
+      const attestationBinding=typeof env.ATTESTATION_VERIFIER?.fetch==='function';
+      let attestationRuntime=false,attestationConfigured=false,attestationEnabled=false;
+      if(attestationBinding){try{
+        const r=await env.ATTESTATION_VERIFIER.fetch('https://attestation.internal/readiness',{method:'POST',signal:AbortSignal.timeout(5000)});
+        if(r.ok){const a=await r.json();attestationRuntime=a?.runtime===true;attestationConfigured=a?.configured===true;attestationEnabled=a?.enabled===true;}
+      }catch{}}
+      return reply({enabled:env.LICENSING_ENABLED==='true',statusEnabled:env.LICENSING_STATUS_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
     }
     if(isAdmin)return reply(await admin({store,app,action,d,identity,now}));
     if(action==='status'){

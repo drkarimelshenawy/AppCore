@@ -1,5 +1,5 @@
 # Example only. Release gate: parity + live isolated acceptance.
-name = "appcore-attestation-do-isolated"
+name = "REPLACE_WITH_EXISTING_TRUSTED_WORKER_NAME"
 main = "worker.mjs"
 compatibility_date = "2026-12-23"
 compatibility_flags = ["nodejs_compat"]
@@ -9,9 +9,15 @@ preview_urls = false
 ATTESTATION_ENABLED = "false"
 [[durable_objects.bindings]]
 name = "VERIFIER"
-class_name = "AttestationVerifier"
+class_name = "IsolatedAttestation"
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["AttestationVerifier"]
-# PLAY_INTEGRITY_SERVICE_ACCOUNT_EMAIL and PLAY_INTEGRITY_PRIVATE_KEY_PKCS8_B64
-# must be configured only in private Worker Secrets after owner approval.
+new_sqlite_classes = ["IsolatedAttestation"]
+# The existing private Worker ID must match the exact OIDC provider condition.
+# Never recreate it. No long-lived Google credentials.
+[[federated_credentials]]
+binding = "PLAY_INTEGRITY_GCP"
+provider = "gcp"
+workload_identity_provider = "projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID"
+service_account = "DEDICATED_ACCOUNT@PROJECT_ID.iam.gserviceaccount.com"
+scopes = ["https://www.googleapis.com/auth/playintegrity"]

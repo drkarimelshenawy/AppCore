@@ -45,7 +45,7 @@ export function makeAttestationHandler(env){
  const reply=(data,status)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
  return async function verifyRequest(req){
   if(req.method!=="POST"||req.url!=="https://attestation.internal/verify")return reply({error:"device_untrusted"},403);
-  if(env.ATTESTATION_ENABLED!=="true"||!/^[-a-z0-9]+@appcore-2026\.iam\.gserviceaccount\.com$/.test(env.PLAY_INTEGRITY_SERVICE_ACCOUNT_EMAIL??"")||!env.PLAY_INTEGRITY_PRIVATE_KEY_PKCS8_B64)return reply({error:"verification_unavailable"},503);
+  if(env.ATTESTATION_ENABLED!=="true"||typeof env.PLAY_INTEGRITY_GCP?.fetch!=="function")return reply({error:"verification_unavailable"},503);
   let d;
   try{
    if(!(req.headers.get("Content-Type")||"").startsWith("application/json"))throw Error("invalid_content_type");
