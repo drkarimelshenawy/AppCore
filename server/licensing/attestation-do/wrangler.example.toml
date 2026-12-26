@@ -1,0 +1,17 @@
+# Example only. Release gate: parity + live isolated acceptance.
+name = "appcore-attestation-do-isolated"
+main = "worker.mjs"
+compatibility_date = "2026-12-23"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+[vars]
+ATTESTATION_ENABLED = "false"
+[[durable_objects.bindings]]
+name = "VERIFIER"
+class_name = "AttestationVerifier"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AttestationVerifier"]
+# PLAY_INTEGRITY_SERVICE_ACCOUNT_EMAIL and PLAY_INTEGRITY_PRIVATE_KEY_PKCS8_B64
+# must be configured only in private Worker Secrets after owner approval.

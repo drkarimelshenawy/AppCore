@@ -1,0 +1,23 @@
+# LOCAL ONLY: wrangler dev --local --config test/wrangler.local.toml
+name = "appcore-do-local-fixture-test"
+main = "runtime-worker.mjs"
+compatibility_date = "2026-12-23"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+[vars]
+LOCAL_TEST_ONLY = "yes"
+ATTESTATION_ENABLED = "false"
+[[rules]]
+type = "Text"
+globs = ["**/*.pem"]
+fallthrough = true
+[[durable_objects.bindings]]
+name = "FIXTURES"
+class_name = "LocalFixtureVerifier"
+[[durable_objects.bindings]]
+name = "PRODUCTION"
+class_name = "AttestationVerifier"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LocalFixtureVerifier","AttestationVerifier"]

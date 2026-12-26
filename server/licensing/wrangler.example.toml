@@ -4,12 +4,14 @@ main = "worker.mjs"
 compatibility_date = "2026-12-01"
 [vars]
 LICENSING_ENABLED = "false"
+LICENSING_STATUS_ENABLED = "false"
 # Bind ATTESTATION_VERIFIER to the reviewed internal service before enabling.
 # Provide signing key, key ID, dedicated Firebase refresh token/API key and
 # owner UID through Worker secrets, NOT this repository.
 # [[services]]
 # binding = "ATTESTATION_VERIFIER"
-# service = "appcore-attestation-bridge"
+# service = "appcore-attestation-do-isolated"
+# Status verification requires matching LICENSING_SIGNING_SPKI (public key).
 # Choose an unused namespace ID in the account before deployment.
 # [[ratelimits]]
 # name = "LICENSING_RATE_LIMITER"

@@ -3,6 +3,7 @@ import {verifyAccountApp,verifyAccountUser} from '../registered-accounts.js';
 import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail} from './model.mjs';
 import {firestoreStore,gatewayToken} from './firestore.mjs';
 import {digest,random,signLease,verifyProof,unb64} from './crypto.mjs';
+import {verifyStatusProof,licenseStatus} from './status.mjs';
 const APPS={cashtracker:'1:316863421809:android:606949df6ce237754f2ad0'};
 const ORIGINS=new Set(['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com']);
 const idPattern=/^[A-Za-z0-9_-]{32}$/;
@@ -106,12 +107,13 @@ export function createWorker(deps={}){
     const m=/^\/v1\/(admin\/)?apps\/([a-z0-9-]+)\/([a-z-]+)$/.exec(new URL(req.url).pathname);
     if(!m||!Object.hasOwn(APPS,m[2]))return reply({error:'not_found'},404);
     app=m[2];action=m[3];isAdmin=!!m[1];
-    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security']:['challenge','activate','renew'];
+    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security']:['challenge','activate','renew','status'];
     if(!allowed.includes(action))return reply({error:'not_found'},404);
     if(origin&&(!isAdmin||!ORIGINS.has(origin)))fail('origin_denied',403);
     if(req.method==='OPTIONS'&&isAdmin&&ORIGINS.has(origin))return new Response(null,{status:204,headers});
     if(req.method!=='POST')fail('method_not_allowed',405);
     if(env.LICENSING_ENABLED!=='true'&&!(isAdmin&&action==='readiness'))fail('licensing_disabled',503);
+    if(!isAdmin&&action==='status'&&env.LICENSING_STATUS_ENABLED!=='true')fail('status_disabled',503);
     const d=await body(req),now=clock();
     identity=await (deps.verifyUser??verifyAccountUser)(bearer(req),env.LICENSING_FIREBASE_API_KEY,fetchImpl,Math.floor(now/1000));
     let appCheck;
@@ -132,6 +134,11 @@ export function createWorker(deps={}){
       return reply({enabled:env.LICENSING_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding:typeof env.ATTESTATION_VERIFIER?.fetch==='function',rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
     }
     if(isAdmin)return reply(await admin({store,app,action,d,identity,now}));
+    if(action==='status'){
+      const claims=await verifyStatusProof(d,app,identity,env,now);
+      const result=await store.transaction(async tx=>licenseStatus(await tx.get(licenses(claims.licenseId)),await tx.get(policies(app)),claims,identity,clock(),d.nonce));
+      return reply(result);
+    }
     if(action==='challenge'){
       if(!Number.isSafeInteger(d.version)||d.version<1||d.version>2100000000)fail('invalid_version',400);
       const id=random(),challenge='appcore-licensing-v1:'+app+':'+identity.uid+':'+d.version+':'+id;
@@ -177,7 +184,7 @@ export function createWorker(deps={}){
     console.warn(JSON.stringify({event:'licensing_rejected',app,action,code,status}));
     // Durable events only after verified identity + scoped gateway setup. Skip
     // throttled requests to avoid amplification; logs still capture those.
-    if(store&&identity&&!isAdmin&&status===403){
+    if(store&&identity&&!isAdmin&&action!=='status'&&status===403){
       try{const at=clock();await store.transaction(tx=>tx.put(collection('Security',String(at).padStart(13,'0')+'_'+random()),{app,action,code,status,at,uid:identity.uid}));}catch{console.warn(JSON.stringify({event:'licensing_security_log_unavailable',app,code}));}
     }
     return reply({error:code},status);

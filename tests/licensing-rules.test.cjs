@@ -39,7 +39,7 @@ test('real REST adapter against emulator: issue, list, suspend, resume, grant, r
  const {createMockUserToken}=require('@firebase/util');
  const {firestoreStore}=await import(process.env.APPCORE_FIRESTORE_MODULE||'../server/licensing/firestore.mjs');
  const {createWorker}=await import(process.env.APPCORE_WORKER_MODULE||'../server/licensing/worker.mjs');
- const {b64}=await import(process.env.APPCORE_CRYPTO_MODULE||'../server/licensing/crypto.mjs');
+ const {b64,digest}=await import(process.env.APPCORE_CRYPTO_MODULE||'../server/licensing/crypto.mjs');
  const emulator=process.env.FIRESTORE_EMULATOR_HOST;
  if(!/^127\.0\.0\.1:\d+$/.test(emulator))throw Error('nonlocal emulator forbidden');
  const token=createMockUserToken({sub:'license-gateway',licensingGateway:true,iat:Math.floor(Date.now()/1000),firebase:{sign_in_provider:'custom'}},'demo-appcore-licensing');
@@ -47,8 +47,10 @@ test('real REST adapter against emulator: issue, list, suspend, resume, grant, r
  const store=firestoreStore({token,fetchImpl});
  const signing=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
  const now=Date.now(),day=86400000;
- const worker=createWorker({store,now:()=>now,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'client',email:t.startsWith('owner')?'owner@example.com':'client@example.com'}),verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=> 'a'.repeat(64),limiter:{limit:async()=>({success:true})}});
- const configuration={LICENSING_ENABLED:'true',LICENSING_OWNER_UID:'owner',LICENSING_SIGNING_KID:'emulator-test',LICENSING_SIGNING_PKCS8:b64(await crypto.subtle.exportKey('pkcs8',signing.privateKey))};
+ const device=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ const raw=await crypto.subtle.exportKey('spki',device.publicKey),publicKey=b64(raw),deviceId=await digest(new Uint8Array(raw));
+ const worker=createWorker({store,now:()=>now,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'client',email:t.startsWith('owner')?'owner@example.com':'client@example.com'}),verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=> deviceId,limiter:{limit:async()=>({success:true})}});
+ const configuration={LICENSING_ENABLED:'true',LICENSING_STATUS_ENABLED:'true',LICENSING_OWNER_UID:'owner',LICENSING_SIGNING_KID:'emulator-test',LICENSING_SIGNING_PKCS8:b64(await crypto.subtle.exportKey('pkcs8',signing.privateKey)),LICENSING_SIGNING_SPKI:b64(await crypto.subtle.exportKey('spki',signing.publicKey))};
  async function call(op,d={},admin=true){
   const res=await worker.fetch(new Request('https://example.test/v1/'+(admin?'admin/':'')+'apps/cashtracker/'+op,{method:'POST',headers:{Authorization:'Bearer '+(admin?'owner':'client')+'.t.t','Content-Type':'application/json'},body:JSON.stringify(d)}),configuration);
   const json=await res.json();assert.equal(res.status,200,op+': '+JSON.stringify(json));return json;
@@ -64,7 +66,10 @@ test('real REST adapter against emulator: issue, list, suspend, resume, grant, r
  const lease=await call('activate',{challengeId:c.id,code},false);
  assert.equal(lease.licenseId,license.id);assert.equal(lease.lease.split('.').length,3);
  const c2=await call('challenge',{version:10},false);
- await call('renew',{challengeId:c2.id,...id},false);
+ const renewed=await call('renew',{challengeId:c2.id,...id},false);
+ const nonce='n'.repeat(32);const statusProof={lease:renewed.lease,publicKey,nonce,timestamp:now,signature:b64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},device.privateKey,new TextEncoder().encode(['appcore-licensing-status-v1','cashtracker','client',id.licenseId,await digest(renewed.lease),nonce,now].join(':'))))};
+ assert.deepEqual(await call('status',statusProof,false),{confirmed:true,status:'active',nonce,serverTime:now,leaseExpiresAt:renewed.expiresAt});
  assert.equal((await call('revoke',id)).license.status,'revoked');
+ assert.equal((await call('status',statusProof,false)).status,'revoked');
  assert.ok((await call('history')).rows.some(l=>l.licenseId===license.id&&l.action==='revoke'));
 });
