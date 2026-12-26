@@ -1,3 +1,3 @@
-// Set only in a reviewed deployment once the isolated Worker is provisioned.
-// No production endpoint is enabled by this source change.
-export const LICENSE_API = null;
+// Verified live owner-only acceptance endpoint. General licensing remains disabled
+// on the server; this branch has not replaced existing AppCore Hosting.
+export const LICENSE_API = 'https://appcore-licensing.dr-karimelshenawy.workers.dev';
