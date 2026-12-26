@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {postUpdateSupported,normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from '../dashboard/post-update-notice.mjs';
+import {centralReleaseStore} from '../dashboard/central-release.mjs';
+import {cashtrackerSigner} from '../dashboard/apk-trust.mjs';
+
+const project='cashtracker',sha='a'.repeat(64),url='https://github.com/drkarimelshenawy/CashTracker/releases/download/v1.0.9/CashTracker-1.0.9.apk';
+const verified={projectId:project,applicationId:'com.cashtracker.app',signerSha256:cashtrackerSigner,versionCode:10,versionName:'1.0.9',sha256:sha,size:100,url,verification:'verified'};
+const req={app:project,platform:'android',channel:'production',confirm:true,expectedRevision:0,versionCode:10,url,sha256:sha,policy:{mode:'optional',minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false}};
+test('post-update notice is scoped and opt-in; independent intro must be enabled with notice',()=>{
+ assert.equal(postUpdateSupported(project,'android','production'),true);
+ assert.equal(normalizePostUpdateNotice(undefined,project,'android','production'),null);
+ assert.deepEqual(normalizePostUpdateNotice({enabled:false,body:'old',developerIntro:true},project,'android','production'),{enabled:false,body:'',developerIntro:false});
+ assert.throws(()=>normalizePostUpdateNotice({enabled:true,body:' '},project,'android','production'));
+ assert.throws(()=>normalizePostUpdateNotice({enabled:true,body:'a'.repeat(2001)},project,'android','production'));
+ assert.throws(()=>normalizePostUpdateNotice({enabled:true,body:'x'},'hatchtracker','android','production'));
+ assert.equal(postUpdateRecord({...verified,platform:'android',channel:'production',state:'published',revision:1},{enabled:true,body:'x',developerIntro:true},0).versionCode,10);
+});
+test('publication atomically stores exact-build note; preview/prepare and disabled scope do not send',async()=>{
+ const writes=[];
+ const api=centralReleaseStore({db:{},doc:(_, ...p)=>p.join('/'),getDoc:async()=>({exists:()=>true,data:()=>verified}),runTransaction:async(_,fn)=>fn({get:async()=>({exists:()=>false}),set:(...x)=>writes.push(x)}),serverTimestamp:()=>0,assertOwner:()=>()=>{},publicOrigin:()=>true});
+ const postUpdateNotice={enabled:true,body:'ميزة جديدة',developerIntro:true};
+ await api('prepare',{...req,postUpdateNotice});assert.equal(writes.length,1);assert.match(writes[0][0],/simpleReleaseDrafts/);
+ writes.length=0;
+ await api('publish',{...req,postUpdateNotice});assert.equal(writes.length,2);
+ assert.equal(writes[0][0],'simpleReleases/cashtracker_android_production');
+ assert.equal(writes[1][0],POST_UPDATE_COLLECTION+'/10');
+ assert.equal(writes[1][1].body,postUpdateNotice.body);
+ assert.equal(writes[1][1].releaseRevision,writes[0][1].revision);
+ assert.equal(writes[1][1].developerIntro,true);
+ assert.ok(writes.every(x=>!x[0].includes('Jobs')));
+});

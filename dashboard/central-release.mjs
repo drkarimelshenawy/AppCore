@@ -1,3 +1,4 @@
+import {normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from './post-update-notice.mjs';
 import {normalizePresentation} from './release-presentation.mjs';
 import {canonicalProjectId} from './identity.mjs';
 import {validatePolicy} from './update-policy-v2.mjs';
@@ -44,6 +45,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
     const presentation=normalizePresentation(input.presentation);
     if (input.confirm !== true || !['prepare','publish'].includes(action) || channel === 'production' && !publicOrigin()) throw Error('Publication not permitted here');
     const projectId = canonicalProjectId(app);
+    const postUpdate=normalizePostUpdateNotice(input.postUpdateNotice,projectId,platform,channel);
     if (['exmore','hatchtracker','cashtracker'].includes(projectId) && (policy.mode!=='optional'||policy.minimumVersion||policy.availableAt||policy.mandatoryAt)) throw Error('SIMPLE accepts immediate optional policies only');
     if(['hatchtracker','cashtracker'].includes(projectId)&&input.legacy===true)throw Error('Legacy distribution is not supported for HatchTracker');
     if (policy.minimumVersion > input.versionCode) throw Error('Minimum version exceeds release');
@@ -91,6 +93,8 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       };
       // Drafts cannot hide or replace an already distributed release.
       tx.set(target,record);
+      // Save metadata atomically with the exact verified APK. A draft or emergency action never sends a post-update notice.
+      if(action==='publish'&&postUpdate)tx.set(doc(db,POST_UPDATE_COLLECTION,String(record.versionCode)),postUpdateRecord(record,postUpdate,serverTimestamp()));
       if(archive){if(priorArchive&&!priorArchived.exists())tx.set(priorArchive,previous);tx.set(doc(db,'simpleReleaseArchive',key,'revisions',String(record.revision)),record);}
       if (writesLegacy) tx.set(legacyRef,{
         appId:legacyKey, code:record.versionCode, version:record.versionName, url:record.url,

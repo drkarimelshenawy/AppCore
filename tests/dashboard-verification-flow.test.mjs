@@ -166,3 +166,28 @@ test('notification log is separate, displays five records, and searches older en
  assert.equal(walk(root).some(n=>n.textContent.includes('حد Web')),false);
  button(root,'فحص الجاهزية').onclick();assert.equal(button(root,'إعادة فحص الجاهزية').parent.hidden,false);assert.deepEqual(calls,['capabilities','list']);
 });
+
+test('CashTracker post-update notice and developer intro are optional and included only on verified publication',async()=>{
+ const oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;globalThis.confirm=()=>true;
+ const sha='d'.repeat(64),name='CashTracker-1.0.9.apk',url='https://github.com/drkarimelshenawy/CashTracker/releases/download/v1.0.9/'+name;
+ globalThis.fetch=async()=>Response.json([{draft:false,prerelease:false,tag_name:'v1.0.9',assets:[{state:'uploaded',name,browser_download_url:url,digest:'sha256:'+sha,size:42}]}]);
+ const verified={projectId:'cashtracker',url,sha256:sha,size:42,versionCode:10,versionName:'1.0.9',applicationId:'com.cashtracker.app',signerSha256:'a'.repeat(64)};
+ let published=null;const calls=[];
+ try{
+  const root=releaseManager({el,card,action,select,apps:[{id:'cashtracker',name:'CashTracker',platforms:['android']}],scopeApp:'cashtracker',production:true,
+   api:async(op,input)=>{calls.push(op);if(op==='publish'){published=input;return {...verified,state:'published',mode:'optional',revision:1,stopped:false}}return null},
+   verification:async()=>({record:verified,status:'verified'})});
+  await flush();await button(root,'جلب إصدارات GitHub').onclick();
+  const list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
+  const label=find(root,n=>n.tag==='label'&&n.textContent==='إرفاق إشعار ما بعد التحديث');
+  const enabled=label.children[0]; assert.equal(enabled.disabled,false);assert.equal(!!enabled.checked,false);
+  const body=find(root,n=>n.placeholder==='اكتب الجديد الذي سيظهر بعد تثبيت الإصدار');
+  enabled.checked=true;enabled.events.input();assert.equal(body.hidden,false);
+  button(root,'معاينة التحديث').onclick();assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
+  body.value='تحديث تجريبي';body.events.input();const intro=find(root,n=>n.tag==='label'&&n.textContent==='عرض مقدمة شعار المطور').children[0];intro.checked=true;intro.events.input();
+  button(root,'معاينة التحديث').onclick();assert.equal(published,null);assert.ok(walk(root).some(n=>n.textContent==='تحديث تجريبي'));
+  await button(root,'اعتماد ونشر الإصدار').onclick();
+  assert.deepEqual(published.postUpdateNotice,{enabled:true,body:'تحديث تجريبي',developerIntro:true});
+  assert.deepEqual(calls,['read','publish']);
+ }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
+});

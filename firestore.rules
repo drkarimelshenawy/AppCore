@@ -615,6 +615,32 @@ service cloud.firestore {
       && request.resource.data.versionCode >= resource.data.versionCode
       && (request.resource.data.platform != 'android' || request.resource.data.versionCode > resource.data.versionCode || request.resource.data.sha256 == resource.data.sha256);
   }
+  // Exact installed-build note. No public list, no FCM or device targeting.
+  match /cashtrackerPostUpdateNotices/{build} {
+    function noticeShape(d) {
+      return d.keys().hasOnly(['schemaVersion','projectId','platform','channel','versionCode','versionName','releaseRevision','enabled','body','developerIntro','updatedAt'])
+        && d.keys().hasAll(['schemaVersion','projectId','platform','channel','versionCode','versionName','releaseRevision','enabled','body','developerIntro','updatedAt'])
+        && d.schemaVersion == 1 && d.projectId == 'cashtracker' && d.platform == 'android' && d.channel == 'production'
+        && d.versionCode is int && d.versionCode > 0 && d.versionCode <= 2100000000 && build == string(d.versionCode)
+        && d.versionName is string && d.versionName.size() > 0 && d.versionName.size() <= 50
+        && d.releaseRevision is int && d.releaseRevision > 0 && d.enabled is bool && d.developerIntro is bool && (!d.developerIntro || d.enabled)
+        && d.body is string && d.body.size() <= 2000 && ((d.enabled && d.body.size() > 0) || (!d.enabled && d.body == ''))
+        && d.updatedAt is timestamp;
+    }
+    function matchesPublication(d) {
+      let path = /databases/$(database)/documents/simpleReleases/cashtracker_android_production;
+      let release = getAfter(path).data;
+      return release.state == 'published' && release.projectId == 'cashtracker' && release.platform == 'android'
+        && release.channel == 'production' && release.versionCode == d.versionCode && release.versionName == d.versionName
+        && release.revision == d.releaseRevision && release.updatedAt == request.time
+        && (!exists(path) || get(path).data.revision < release.revision);
+    }
+    allow get: if owner() || (build.matches('^[0-9]{1,10}$') &&
+      (!exists(/databases/$(database)/documents/cashtrackerPostUpdateNotices/$(build)) || noticeShape(resource.data)));
+    allow list: if false;
+    allow create, update: if owner() && noticeShape(request.resource.data) && request.resource.data.updatedAt == request.time && matchesPublication(request.resource.data);
+    allow delete: if false;
+  }
   // Owner-only immutable archive: exact snapshots of the verified release before/after a publication.
   // Existing emergency-stop and public release read paths are unchanged.
   match /simpleReleaseArchive/{id}/revisions/{rev} {

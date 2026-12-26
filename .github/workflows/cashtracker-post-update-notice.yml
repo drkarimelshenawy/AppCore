@@ -1,0 +1,83 @@
+name: CashTracker post-update notice rollout
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths:
+      - 'dashboard/post-update-notice.mjs'
+      - 'dashboard/central-release.mjs'
+      - 'dashboard/release-manager.mjs'
+      - 'firestore.rules'
+      - 'tests/post-update-notice*'
+      - '.github/workflows/cashtracker-post-update-notice.yml'
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-hosting
+  cancel-in-progress: false
+jobs:
+  verify-and-deploy:
+    if: github.repository == 'drkarimelshenawy/AppCore' && contains(github.event.head_commit.message, '[approved-post-update-notice]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test release form and atomic exact-version publication
+        run: |
+          node --check dashboard/app.js
+          node --input-type=module --check < dashboard/auth.js
+          node --check dashboard/central-release.mjs
+          node --check dashboard/release-manager.mjs
+          node --test tests/post-update-notice.test.mjs tests/dashboard-verification-flow.test.mjs tests/simple-apk-trust.test.mjs tests/release-distribution-ui.test.mjs tests/final-operations.test.mjs tests/update-notice.test.mjs
+      - name: Install emulator tooling
+        run: |
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          npm install -g firebase-tools@15.22.1
+      - name: Verify additive Firestore rules against emulator
+        run: |
+          firebase emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/post-update-notice-rules.test.cjs'
+          firebase emulators:exec --only firestore --project demo-appcore 'node --test --test-concurrency=1 tests/cashtracker-official-rules.test.cjs tests/release-archive.test.mjs tests/update-notice-rules.test.cjs'
+      - uses: google-github-actions/auth@v3
+        id: google
+        with:
+          project_id: appcore-2026
+          token_format: access_token
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+      - name: Protect existing production rules and deploy only the additive rules
+        env:
+          TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess,pathlib
+          def get(url):
+              return json.loads(subprocess.check_output(['curl','-fsS','--max-time','30','-H','Authorization: Bearer '+os.environ['TOKEN'],url]))
+          release=get('https://firebaserules.googleapis.com/v1/projects/appcore-2026/releases/cloud.firestore')
+          source=get('https://firebaserules.googleapis.com/v1/'+release['rulesetName'])['source']['files']
+          assert len(source)==1
+          def norm(s):return s.replace(b'\r\n',b'\n').strip()
+          previous=subprocess.check_output(['git','show','7384e456e3bf30d3a53a9b6d3da9888d1371165d:firestore.rules'])
+          current=pathlib.Path('firestore.rules').read_bytes()
+          assert norm(source[0]['content'].encode()) in (norm(previous),norm(current)), 'Live Firestore rules differ from reviewed baseline; no deployment'
+          assert norm(current).startswith(b'rules_version'), 'Invalid rules'
+          PY
+          firebase deploy --only firestore:rules --project appcore-2026 --non-interactive
+      - name: Deploy AppCore dashboard only, no app releases or messages
+        run: firebase deploy --only hosting --project appcore-2026 --non-interactive
+      - name: Verify public dashboard module and exact absent-build read
+        run: |
+          set -e
+          curl -fsS --max-time 30 https://appcore-2026.web.app/release-manager.mjs | grep -F 'إرفاق إشعار ما بعد التحديث'
+          curl -fsS --max-time 30 https://appcore-2026.web.app/post-update-notice.mjs | grep -F 'cashtrackerPostUpdateNotices'
+          code=$(curl -sS --max-time 30 -o /tmp/ct-notice.json -w '%{http_code}' https://firestore.googleapis.com/v1/projects/appcore-2026/databases/\(default\)/documents/cashtrackerPostUpdateNotices/2100000000)
+          test "$code" = 404
