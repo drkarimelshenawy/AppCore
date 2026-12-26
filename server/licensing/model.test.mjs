@@ -74,7 +74,7 @@ function memory(){
  return {data,transaction(fn){const job=tail.then(async()=>{const next=structuredClone(data);const result=await fn({get:async p=>next.get(p)??null,put:async(p,v)=>next.set(p,structuredClone(v))});data.clear();for(const [k,v] of next)data.set(k,v);return result});tail=job.catch(()=>{});return job;}};
 }
 test('worker issues, activates, rejects replay and parallel extra device, refuses missing attestation',async()=>{
- const store=memory(),env={LICENSING_ENABLED:'true',LICENSING_OWNER_UID:'owner'};
+ const store=memory(),env={LICENSING_ENABLED:'true',LICENSING_OWNER_UID:'owner',LICENSING_CODE_VAULT_KEY:b64(new Uint8Array(32).fill(7))};
  const verifyUser=async token=>token==='owner.t.t'?{uid:'owner',email:'owner@example.com'}:{uid:a.uid,email:a.email};
  const deps={store,limiter:{limit:async()=>({success:true})},now:()=>now,verifyUser,verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=>a.deviceId,sign:async claims=>{assert.match(claims.challengeId,/^[A-Za-z0-9_-]{32}$/);return 'signed'}};
  const worker=createWorker(deps);
@@ -134,7 +134,7 @@ test('owner-only readiness works while disabled and does not issue a lease or mo
  const store=memory(),env={LICENSING_ENABLED:'false',LICENSING_OWNER_UID:'owner'};
  const w=createWorker({store,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'user',email:'owner@example.com'})});
  async function call(op,owner=true){const r=await w.fetch(new Request('https://x/v1/admin/apps/cashtracker/'+op,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:'{}'}),env);return [r.status,await r.json()]}
- assert.deepEqual(await call('readiness'),[200,{enabled:false,ownerTestEnabled:false,statusEnabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,attestationRuntime:false,attestationConfigured:false,attestationEnabled:false,rateLimitBinding:false}]);
+ assert.deepEqual(await call('readiness'),[200,{enabled:false,ownerTestEnabled:false,statusEnabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,attestationRuntime:false,attestationConfigured:false,attestationEnabled:false,rateLimitBinding:false,codeVaultConfigured:false}]);
  env.ATTESTATION_VERIFIER={fetch:async(url,opts)=>{assert.equal(url,'https://attestation.internal/readiness');assert.equal(opts.method,'POST');return Response.json({runtime:true,configured:true,enabled:false});}};
  const [status,ready]=await call('readiness');assert.equal(status,200);assert.equal(ready.attestationRuntime,true);assert.equal(ready.attestationConfigured,true);assert.equal(ready.attestationEnabled,false);
  assert.equal((await call('readiness',false))[0],403);assert.equal((await call('issue'))[0],503);assert.equal(store.data.size,0);
