@@ -23,7 +23,7 @@ export class SqliteFixture extends DurableObject{
   const pub=await exported(device.publicKey,"spki");
   const deviceId=await digest(new Uint8Array(await crypto.subtle.exportKey("spki",device.publicKey)));
   let now=1760000000000,attestations=0;
-  const env={LICENSING_ENABLED:"true",LICENSING_STATUS_ENABLED:"true",LICENSING_OWNER_UID:"owner",LICENSING_SIGNING_KID:"local-fixture",LICENSING_SIGNING_PKCS8:await exported(signer.privateKey,"pkcs8"),LICENSING_SIGNING_SPKI:await exported(signer.publicKey,"spki"),
+  const env={LICENSING_ENABLED:"true",LICENSING_STATUS_ENABLED:"true",LICENSING_OWNER_UID:"owner",LICENSING_CODE_VAULT_KEY:b64(new Uint8Array(32).fill(7)),LICENSING_SIGNING_KID:"local-fixture",LICENSING_SIGNING_PKCS8:await exported(signer.privateKey,"pkcs8"),LICENSING_SIGNING_SPKI:await exported(signer.publicKey,"spki"),
    ATTESTATION_VERIFIER:{fetch:async(url,options)=>{
     attestations++;assert(url==="https://attestation.internal/verify","exact_attestation_route");
     const d=JSON.parse(options.body);
@@ -41,8 +41,10 @@ export class SqliteFixture extends DurableObject{
   ok("app check wrong app rejected", (await user("challenge",{version:10},"customer","wrong"))[0]===403);
   ok("set policy", (await admin("policy",{minimumVersion:10}))[0]===200);
   const [issued,record]=await admin("issue",{method:"code",policy:"fixed",maxDevices:1,durationMs:7*DAY,offlineMs:DAY,activationMs:DAY});
-  ok("issue code and store only hash",issued===200&&record.code?.length===32&&![...this.ctx.storage.sql.exec("SELECT value FROM licensing_records")].some(r=>r.value.includes(record.code)));
+  ok("issue code without plaintext storage",issued===200&&record.code?.length===32&&![...this.ctx.storage.sql.exec("SELECT value FROM licensing_records")].some(r=>r.value.includes(record.code)));
   const id=record.license.id;
+  ok("encrypted escrow owner reveal", (await admin("code-reveal",{licenseId:id}))[1].code===record.code);
+  ok("encrypted escrow denied to nonowner",(await call("code-reveal",{licenseId:id},"customer"))[0]===403);
   ok("list stored license",(await admin("licenses"))[1].rows.some(l=>l.id===id));
   let [,c]=await user("challenge",{version:10});
   const evidence=async(c,deny=false)=>({challengeId:c.id,code:record.code,publicKey:pub,signature:await sign(device.privateKey,c.challenge),attestation:{deny}});
