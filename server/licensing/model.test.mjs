@@ -22,13 +22,13 @@ test('rejects expired activation, expired license, identity and version',()=>{
  assert.throws(()=>g(x,a,x.expiresAt),/expired/);
 });
 test('fixed devices cannot be replaced before prior lease drains; retired device cannot return',()=>{
- const x=administer(g(l()).license,'reset-device',{deviceId:a.deviceId},now+10);
+ const x=administer(g(l()).license,'reset-device',{deviceId:a.deviceId,overrideFixed:true,reason:'Approved device replacement'},now+10);
  assert.throws(()=>g(x,b,now+day),/device_limit/);
  const next=g(x,b,now+3*day).license;
  assert.throws(()=>g(next,a,now+3*day),/device_retired/);
 });
 test('gmail reset drains every issued lease and keeps fixed devices',()=>{
- const x=administer(g(l()).license,'reset-gmail',{email:'new@example.com'},now+10);
+ const x=administer(g(l()).license,'reset-gmail',{email:'new@example.com',overrideFixed:true,reason:'Approved account change'},now+10);
  const next={...a,uid:'u2',email:'new@example.com'};
  assert.throws(()=>g(x,next,now+day),/account_drain_pending/);
  assert.throws(()=>g(x,a,now+3*day),/account_mismatch/);
@@ -41,6 +41,13 @@ test('revocation terminal; suspension, resume, extension and upgrade',()=>{
  assert.equal(g(administer(suspended,'resume',{},now)).license.status,'active');
  const revoked=administer(x,'revoke',{},now);assert.throws(()=>administer(revoked,'resume',{},now),/revoked/);
  assert.equal(administer(x,'upgrade',{durationMs:day},now).tier,'full');
+});
+test('fixed policy requires explicit override and audit reason',()=>{
+ const x=g(l()).license;
+ assert.throws(()=>administer(x,'reset-device',{deviceId:a.deviceId},now),/fixed_binding_override_required/);
+ assert.throws(()=>administer(x,'reset-gmail',{email:'new@example.com'},now),/fixed_binding_override_required/);
+ const mutable=issueLicense('test','cashtracker',{...cfg,policy:'replace-device'},now);
+ assert.doesNotThrow(()=>administer(g(mutable).license,'reset-device',{deviceId:a.deviceId},now));
 });
 test('both mutable rejected; gmail target required; duration constraints',()=>{
  assert.throws(()=>issueLicense('x','cashtracker',{...cfg,policy:'both'},now),/invalid_options/);
@@ -65,12 +72,13 @@ function memory(){
 test('worker issues, activates, rejects replay and parallel extra device, refuses missing attestation',async()=>{
  const store=memory(),env={LICENSING_ENABLED:'true',LICENSING_OWNER_UID:'owner'};
  const verifyUser=async token=>token==='owner.t.t'?{uid:'owner',email:'owner@example.com'}:{uid:a.uid,email:a.email};
- const deps={store,now:()=>now,verifyUser,verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=>a.deviceId,sign:async()=> 'signed'};
+ const deps={store,limiter:{limit:async()=>({success:true})},now:()=>now,verifyUser,verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=>a.deviceId,sign:async()=> 'signed'};
  const worker=createWorker(deps);
  async function call(path,d,owner=false,w=worker){const r=await w.fetch(new Request('https://x/v1/'+path,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:JSON.stringify(d)}),env);return [r.status,await r.json()];}
  assert.equal((await call('admin/apps/cashtracker/policy',{minimumVersion:10}))[0],403);
  assert.equal((await call('admin/apps/cashtracker/policy',{minimumVersion:10},true))[0],200);
  const [issued,{license,code}]=await call('admin/apps/cashtracker/issue',cfg,true);assert.equal(issued,200);assert.ok(code);assert.ok(!JSON.stringify([...store.data]).includes(code));
+ assert.equal((await call('apps/cashtracker/challenge',{version:10},false,createWorker({...deps,limiter:undefined})))[0],503);
  const [,c]=await call('apps/cashtracker/challenge',{version:10});
  const noVerifier=createWorker({...deps,verifyDevice:undefined});
  assert.equal((await call('apps/cashtracker/activate',{challengeId:c.id,code},false,noVerifier))[0],503);
@@ -80,4 +88,27 @@ test('worker issues, activates, rejects replay and parallel extra device, refuse
  const [,c2]=await call('apps/cashtracker/challenge',{version:10});
  const other=createWorker({...deps,verifyDevice:async()=>b.deviceId});
  assert.equal((await call('apps/cashtracker/renew',{challengeId:c2.id,licenseId:license.id},false,other))[0],403);
+});
+
+test('Firestore adapter uses read versions, retries conflicts, and scopes history query',async()=>{
+ const {firestoreStore}=await import('./firestore.mjs');let reads=0,commits=0;
+ const fake=async(url,opt)=>{
+   if(url.endsWith(':commit')){
+     commits++;const w=JSON.parse(opt.body).writes;
+     assert.equal(w[0].currentDocument.updateTime,'version-'+reads);
+     assert.equal(w[0].update.fields.scope.stringValue,'cashtracker');
+     return commits===1?Response.json({error:{status:'ABORTED'}},{status:409}):Response.json({});
+   }
+   if(url.endsWith(':runQuery')){
+     const q=JSON.parse(opt.body).structuredQuery;
+     assert.equal(q.from[0].collectionId,'licensingAudit');assert.equal(q.where.fieldFilter.value.stringValue,'cashtracker');assert.equal(q.limit,51);
+     return Response.json([{document:{name:'projects/appcore-2026/databases/(default)/documents/licensingAudit/123_A',fields:{data:{stringValue:'{"app":"cashtracker","action":"issue"}'}}}}]);
+   }
+   reads++;return Response.json({updateTime:'version-'+reads,fields:{data:{stringValue:'{"app":"cashtracker","n":1}'}}});
+ };
+ const store=firestoreStore({token:'dummy',fetchImpl:fake});
+ const value=await store.transaction(async tx=>{const x=await tx.get('licensingLicenses/test');x.n++;await tx.put('licensingLicenses/test',x);return x.n;});
+ assert.equal(value,2);assert.equal(commits,2);assert.equal(reads,2);
+ assert.equal((await store.list('Audit','cashtracker')).rows[0].action,'issue');
+ await assert.rejects(()=>store.transaction(tx=>tx.get('apps/private')),/invalid_storage_path/);
 });

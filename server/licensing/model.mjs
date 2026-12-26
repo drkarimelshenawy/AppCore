@@ -66,11 +66,13 @@ export function administer(original,action,args,now) {
       if(action==='upgrade')l.tier='full';break;
     }
     case 'reset-device':{
+      if(l.policy!=='replace-device'&&(args.overrideFixed!==true||typeof args.reason!=='string'||!args.reason.trim()||args.reason.length>200))fail('fixed_binding_override_required',403);
       const d=l.devices.find(d=>d.id===args.deviceId);if(!d)fail('unknown_device',404);
       if(!l.retiredDevices.includes(d.id)){if(l.retiredDevices.length>=256)fail('reset_limit');l.retiredDevices.push(d.id);}
       d.releaseAt=Math.max(now,d.leaseUntil);break;
     }
     case 'reset-gmail':{
+      if(l.policy!=='replace-account'&&(args.overrideFixed!==true||typeof args.reason!=='string'||!args.reason.trim()||args.reason.length>200))fail('fixed_binding_override_required',403);
       const next=emailKey(args.email);
       if(!validEmail(next))fail('invalid_email',400);
       // Keep devices fixed; new identity cannot get a lease until all old leases expire.

@@ -943,19 +943,22 @@ service cloud.firestore {
       && request.auth.token.licensingGateway == true;
   }
   function validLicensingRecord() {
-    return request.resource.data.keys().hasOnly(['data'])
+    return request.resource.data.keys().hasOnly(['data','scope'])
+      && (!('scope' in request.resource.data) || request.resource.data.scope is string)
       && request.resource.data.data is string && request.resource.data.data.size() <= 750000;
   }
   match /{collection}/{id} {
     allow get: if licensingGateway() && collection in [
       'licensingLicenses','licensingCodes','licensingEmails','licensingChallenges',
-      'licensingPolicies','licensingAudit','licensingTemplates'];
+      'licensingPolicies','licensingAudit','licensingTemplates','licensingSecurity'];
     allow create: if licensingGateway() && validLicensingRecord() && collection in [
       'licensingLicenses','licensingCodes','licensingEmails','licensingChallenges',
-      'licensingPolicies','licensingAudit','licensingTemplates'];
+      'licensingPolicies','licensingAudit','licensingTemplates','licensingSecurity'];
     allow update: if licensingGateway() && validLicensingRecord() && collection in [
       'licensingLicenses','licensingEmails','licensingChallenges','licensingPolicies','licensingTemplates'];
-    allow list, delete: if false;
+    allow list: if licensingGateway() && collection in ['licensingAudit','licensingSecurity','licensingTemplates']
+      && request.query.limit <= 51;
+    allow delete: if false;
   }
   match /{document=**} { allow read, write: if false; }
  }

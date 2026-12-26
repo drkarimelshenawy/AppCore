@@ -3,14 +3,25 @@
 import {fail} from './model.mjs';
 const root='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents';
 const name='projects/appcore-2026/databases/(default)/documents/';
-const pathPattern=/^licensing(?:Licenses|Codes|Emails|Challenges|Policies|Audit|Templates)\/[A-Za-z0-9_-]{1,160}$/;
+const pathPattern=/^licensing(?:Licenses|Codes|Emails|Challenges|Policies|Audit|Templates|Security)\/[A-Za-z0-9_-]{1,160}$/;
 const checked=p=>{if(!pathPattern.test(p))fail('invalid_storage_path',500);return p};
 export function firestoreStore({token,appCheck,fetchImpl=fetch}){
   const headers={Authorization:'Bearer '+token,'Content-Type':'application/json',...(appCheck?{'X-Firebase-AppCheck':appCheck}:{})};
   async function request(url,options={}){
     return fetchImpl(url,{...options,headers,redirect:'error',signal:AbortSignal.timeout(10000)});
   }
-  return {async transaction(fn){
+  return {async list(kind,app,cursor=null){
+    if(!['Audit','Security','Templates'].includes(kind)||!/^[a-z0-9-]{1,50}$/.test(app))fail('invalid_query',400);
+    const collectionId='licensing'+kind;
+    if(cursor!==null)checked(collectionId+'/'+cursor);
+    const query={from:[{collectionId}],where:{fieldFilter:{field:{fieldPath:'scope'},op:'EQUAL',value:{stringValue:app}}},orderBy:[{field:{fieldPath:'__name__'},direction:'DESCENDING'}],limit:51,...(cursor?{startAt:{values:[{referenceValue:name+collectionId+'/'+cursor}],before:false}}:{})};
+    const r=await request(root+':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:query})});
+    if(!r.ok)fail('storage_unavailable',503);
+    const j=await r.json();if(!Array.isArray(j))fail('invalid_record',503);
+    const docs=j.filter(x=>x.document).map(x=>x.document);
+    const rows=docs.slice(0,50).map(x=>({id:x.name.split('/').at(-1),...JSON.parse(x.fields.data.stringValue)}));
+    return {rows,next:docs.length>50?docs[49].name.split('/').at(-1):null};
+  },async transaction(fn){
     for(let attempt=0;attempt<4;attempt++){
       const reads=new Map(),writes=new Map();
       const tx={
@@ -28,7 +39,7 @@ export function firestoreStore({token,appCheck,fetchImpl=fetch}){
       const result=await fn(tx);
       const operations=[...reads].map(([path,doc])=>{
         const currentDocument=doc?{updateTime:doc.updateTime}:{exists:false};
-        return writes.has(path)?{update:{name:name+path,fields:{data:{stringValue:JSON.stringify(writes.get(path))}}},currentDocument}:{verify:name+path,currentDocument};
+        return writes.has(path)?{update:{name:name+path,fields:{data:{stringValue:JSON.stringify(writes.get(path))},...(writes.get(path)?.app?{scope:{stringValue:writes.get(path).app}}:{})}},currentDocument}:{verify:name+path,currentDocument};
       });
       if(!operations.length)return result;
       const r=await request(root+':commit',{method:'POST',body:JSON.stringify({writes:operations})});

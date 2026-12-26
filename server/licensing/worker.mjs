@@ -14,7 +14,7 @@ const policies=app=>collection('Policies',app);
 const challenges=id=>collection('Challenges',id);
 const templates=(app,id)=>collection('Templates',app+'_'+id);
 async function audit(tx,app,id,action,actor,now,detail={}){
-  await tx.put(collection('Audit',random()),{app,licenseId:id,action,actor,at:now,...detail});
+  await tx.put(collection('Audit',String(now).padStart(13,'0')+'_'+random()),{app,licenseId:id,action,actor,at:now,...detail});
 }
 const bearer=req=>{const h=req.headers.get('Authorization')||'';if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)||h.length>8192)fail('identity_required',401);return h.slice(7)};
 async function body(req){
@@ -42,6 +42,10 @@ async function verifyDevice(env,d,c,app,uid){
   return deviceId;
 }
 async function admin({store,app,action,d,identity,now}){
+  if(['history','security','templates'].includes(action)){
+    if(typeof store.list!=='function')fail('query_unavailable',503);
+    return store.list({history:'Audit',security:'Security',templates:'Templates'}[action],app,d.cursor??null);
+  }
   if(action==='issue'){
     const id=random(),code=d.method==='code'?random():null;
     const l=issueLicense(id,app,d,now);
@@ -60,15 +64,16 @@ async function admin({store,app,action,d,identity,now}){
     return store.transaction(async tx=>{await tx.put(policies(app),{minimumVersion:d.minimumVersion});await audit(tx,app,null,'policy',identity.uid,now,{minimumVersion:d.minimumVersion});return {minimumVersion:d.minimumVersion};});
   }
   if(action==='template-save'||action==='template-read'){
-    const p=templates(app,safeId(d.id));
+    const id=d.id?safeId(d.id):action==='template-save'?random():fail('invalid_id',400);
+    const p=templates(app,id);
     return store.transaction(async tx=>{
-      if(action==='template-read'){const t=await tx.get(p);if(!t)fail('not_found',404);return {template:t};}
+      if(action==='template-read'){const t=await tx.get(p);if(!t)fail('not_found',404);return {id,template:t};}
       // Validate reusable policy through the same issue validator. No target identity stored.
       const options={...d.options,email:d.options?.method==='gmail'?'template@example.invalid':''};
       issueLicense(random(),app,options,now);
       if(typeof d.name!=='string'||!d.name.trim()||d.name.length>80)fail('invalid_name',400);
-      const template={name:d.name,method:options.method,policy:options.policy,maxDevices:options.maxDevices,durationMs:options.durationMs,offlineMs:options.offlineMs,activationMs:options.activationMs,start:options.start??'activation',tier:options.tier??'trial'};
-      await tx.put(p,template);await audit(tx,app,null,action,identity.uid,now);return {template};
+      const template={id,app,name:d.name,method:options.method,policy:options.policy,maxDevices:options.maxDevices,durationMs:options.durationMs,offlineMs:options.offlineMs,activationMs:options.activationMs,start:options.start??'activation',tier:options.tier??'trial'};
+      await tx.put(p,template);await audit(tx,app,null,action,identity.uid,now);return {id,template};
     });
   }
   const id=safeId(d.licenseId);
@@ -84,7 +89,7 @@ async function admin({store,app,action,d,identity,now}){
       await tx.put(oldPath,{licenseId:null});
       await tx.put(newPath,{licenseId:id});
     }
-    await tx.put(licenses(id),next);await audit(tx,app,id,action,identity.uid,now);
+    await tx.put(licenses(id),next);await audit(tx,app,id,action,identity.uid,now,{...(d.overrideFixed===true&&typeof d.reason==='string'&&d.reason.trim()&&d.reason.length<=200?{overrideFixed:true,reason:d.reason}:{}),...(action==='reset-device'?{deviceId:d.deviceId}:{}),...(action==='reset-gmail'?{accountChangeAt:next.accountChangeAt}: {})});
     return {license:visible(next,now)};
   });
 }
@@ -94,24 +99,29 @@ export function createWorker(deps={}){
   const origin=req.headers.get('Origin');
   const headers={'Cache-Control':'no-store','Vary':'Origin',...(ORIGINS.has(origin)?{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'Authorization, Content-Type, X-Firebase-AppCheck','Access-Control-Allow-Methods':'POST, OPTIONS'}:{})};
   const reply=(data,status=200)=>Response.json(data,{status,headers});
-  let app=null,action=null;
+  let app=null,action=null,store=null,identity=null,isAdmin=false;
   try{
     const m=/^\/v1\/(admin\/)?apps\/([a-z0-9-]+)\/([a-z-]+)$/.exec(new URL(req.url).pathname);
     if(!m||!Object.hasOwn(APPS,m[2]))return reply({error:'not_found'},404);
-    app=m[2];action=m[3];const isAdmin=!!m[1];
+    app=m[2];action=m[3];isAdmin=!!m[1];
     if(origin&&(!isAdmin||!ORIGINS.has(origin)))fail('origin_denied',403);
     if(req.method==='OPTIONS'&&isAdmin&&ORIGINS.has(origin))return new Response(null,{status:204,headers});
     if(req.method!=='POST')fail('method_not_allowed',405);
     if(env.LICENSING_ENABLED!=='true')fail('licensing_disabled',503);
     const d=await body(req),now=clock();
-    const identity=await (deps.verifyUser??verifyAccountUser)(bearer(req),env.LICENSING_FIREBASE_API_KEY,fetchImpl,Math.floor(now/1000));
+    identity=await (deps.verifyUser??verifyAccountUser)(bearer(req),env.LICENSING_FIREBASE_API_KEY,fetchImpl,Math.floor(now/1000));
     let appCheck;
     if(isAdmin){if(!env.LICENSING_OWNER_UID||identity.uid!==env.LICENSING_OWNER_UID)fail('owner_required',403);}
     else{
       appCheck=req.headers.get('X-Firebase-AppCheck');
       if(await (deps.verifyApp??verifyAccountApp)(appCheck,fetchImpl,Math.floor(now/1000))!==APPS[app])fail('wrong_application',403);
     }
-    const store=deps.store??firestoreStore({token:await gatewayToken(env,fetchImpl),appCheck,fetchImpl});
+    store=deps.store??firestoreStore({token:await gatewayToken(env,fetchImpl),appCheck,fetchImpl});
+    if(!isAdmin){
+      const limiter=deps.limiter??env.LICENSING_RATE_LIMITER;
+      if(!limiter?.limit)fail('rate_limiter_unconfigured',503);
+      if((await limiter.limit({key:app+':'+identity.uid})).success!==true)fail('rate_limited',429);
+    }
     if(isAdmin)return reply(await admin({store,app,action,d,identity,now}));
     if(action==='challenge'){
       if(!Number.isSafeInteger(d.version)||d.version<1||d.version>2100000000)fail('invalid_version',400);
@@ -156,6 +166,11 @@ export function createWorker(deps={}){
     const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:503;
     // Never log bearer, codes, e-mails, attestation, or private material.
     console.warn(JSON.stringify({event:'licensing_rejected',app,action,code,status}));
+    // Durable events only after verified identity + scoped gateway setup. Skip
+    // throttled requests to avoid amplification; logs still capture those.
+    if(store&&identity&&!isAdmin&&status===403){
+      try{const at=clock();await store.transaction(tx=>tx.put(collection('Security',String(at).padStart(13,'0')+'_'+random()),{app,action,code,status,at,uid:identity.uid}));}catch{console.warn(JSON.stringify({event:'licensing_security_log_unavailable',app,code}));}
+    }
     return reply({error:code},status);
   }
  }};

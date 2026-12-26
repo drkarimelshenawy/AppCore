@@ -24,6 +24,10 @@ export function licensingPanel({el,card,action,connected,request}){
  const newEmail=field('الحساب الجديد لإعادة الربط','email','');
  const extend=field('مدة التمديد أو الترقية بالأيام','number','30');
  const minimum=field('أقل رقم بناء مسموح','number','10');
+ const resetReason=field('سبب تجاوز الارتباط الثابت (عند الضرورة)','text','');
+ const templateName=field('اسم القالب','text','');
+ const templateId=field('معرف القالب','text','');
+ const cursor=field('مؤشر الصفحة التالية (اختياري)','text','');
  const controls=el('div'),buttons=[];
  const call=async (op,d)=>{
    buttons.forEach(b=>b.disabled=true);status.textContent='جارٍ التحقق…';result.textContent='';
@@ -31,6 +35,8 @@ export function licensingPanel({el,card,action,connected,request}){
      const r=await request(op,d);
      if(!panel.isConnected)return;
      if(r.license?.id)licenseId.value=r.license.id;
+     if(r.next!==undefined)cursor.value=r.next||'';
+     if(r.template){templateId.value=r.id||r.template.id;templateName.value=r.template.name;method.value=r.template.method;policy.value=r.template.policy;tier.value=r.template.tier;devices.value=r.template.maxDevices;duration.value=r.template.durationMs/D;offline.value=r.template.offlineMs/H;activate.value=r.template.activationMs/D;start.value=r.template.start;}
      // Codes are displayed only in this session and never persisted.
      result.textContent=JSON.stringify(r,null,2);status.textContent='تم تأكيد العملية.';
    }catch(e){if(panel.isConnected)status.textContent='لم تتم العملية: '+String(e.message||e);}
@@ -41,14 +47,20 @@ export function licensingPanel({el,card,action,connected,request}){
    b.type='button';buttons.push(b);controls.append(b);
  };
  const id=()=>({licenseId:licenseId.value.trim()});
- btn('إصدار ترخيص','issue',()=>({method:method.value,email:email.value,policy:policy.value,tier:tier.value,maxDevices:Number(devices.value),durationMs:Number(duration.value)*D,offlineMs:Number(offline.value)*H,activationMs:Number(activate.value)*D,start:start.value}),true);
+ const options=()=>({method:method.value,email:email.value,policy:policy.value,tier:tier.value,maxDevices:Number(devices.value),durationMs:Number(duration.value)*D,offlineMs:Number(offline.value)*H,activationMs:Number(activate.value)*D,start:start.value});
+ btn('إصدار ترخيص','issue',options,true);
  btn('قراءة الترخيص','read',id);
  btn('تعليق','suspend',id,true);btn('استئناف','resume',id,true);btn('إلغاء نهائي','revoke',id,true);
  btn('تمديد','extend',()=>({...id(),durationMs:Number(extend.value)*D}),true);
  btn('ترقية إلى كامل','upgrade',()=>({...id(),durationMs:Number(extend.value)*D}),true);
- btn('فك ارتباط الجهاز','reset-device',()=>({...id(),deviceId:deviceId.value.trim()}),true);
- btn('تغيير الحساب','reset-gmail',()=>({...id(),email:newEmail.value}),true);
+ btn('فك ارتباط الجهاز','reset-device',()=>({...id(),deviceId:deviceId.value.trim(),overrideFixed:!!resetReason.value.trim(),reason:resetReason.value.trim()}),true);
+ btn('تغيير الحساب','reset-gmail',()=>({...id(),email:newEmail.value,overrideFixed:!!resetReason.value.trim(),reason:resetReason.value.trim()}),true);
  btn('تحديد أقل إصدار','policy',()=>({minimumVersion:Number(minimum.value)}),true);
+ btn('حفظ قالب','template-save',()=>({...(templateId.value.trim()?{id:templateId.value.trim()}:{}),name:templateName.value,options:options()}),true);
+ btn('تحميل قالب','template-read',()=>({id:templateId.value.trim()}));
+ btn('قائمة القوالب','templates',()=>({cursor:cursor.value.trim()||null}));
+ btn('سجل التفعيل والإدارة','history',()=>({cursor:cursor.value.trim()||null}));
+ btn('أحداث الأمان','security',()=>({cursor:cursor.value.trim()||null}));
  form.addEventListener('submit',e=>e.preventDefault());
  output.append(status,result);panel.append(form,controls,output);return panel;
 }
