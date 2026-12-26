@@ -28,12 +28,12 @@ async function body(req){
 }
 function safeId(id){if(!idPattern.test(id||''))fail('invalid_id',400);return id;}
 function visible(l,now){return {...l,effectiveStatus:effectiveStatus(l,now)};}
-async function verifyDevice(env,d,c,app,uid){
+async function verifyDevice(env,d,c,app,uid,appCheck){
   // An internal service binding, NOT a public user-supplied assertion. It must
   // verify Android hardware attestation and return the attested, persistent key.
   if(!env.ATTESTATION_VERIFIER?.fetch)fail('attestation_unconfigured',503);
   if(typeof d.publicKey!=='string'||typeof d.signature!=='string'||typeof d.attestation!=='object'||!d.attestation)fail('attestation_required',403);
-  const r=await env.ATTESTATION_VERIFIER.fetch('https://attestation.internal/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app,appId:APPS[app],uid,challenge:c.challenge,version:c.version,publicKey:d.publicKey,attestation:d.attestation})});
+  const r=await env.ATTESTATION_VERIFIER.fetch('https://attestation.internal/verify',{method:'POST',headers:{'Content-Type':'application/json','X-Firebase-AppCheck':appCheck},body:JSON.stringify({app,appId:APPS[app],uid,challenge:c.challenge,version:c.version,publicKey:d.publicKey,attestation:d.attestation})});
   if(!r.ok)fail(r.status>=500?'attestation_unavailable':'device_untrusted',r.status>=500?503:403);
   const a=await r.json();
   const deviceId=await digest(unb64(d.publicKey));
@@ -138,7 +138,7 @@ export function createWorker(deps={}){
     const c=await store.transaction(tx=>tx.get(challengePath));
     const valid=c=>c&&!c.used&&c.expiresAt>clock()&&c.uid===identity.uid&&c.app===app;
     if(!valid(c))fail('challenge_invalid',403);
-    const deviceId=await (deps.verifyDevice??verifyDevice)(env,d,c,app,identity.uid);
+    const deviceId=await (deps.verifyDevice??verifyDevice)(env,d,c,app,identity.uid,appCheck);
     const result=await store.transaction(async tx=>{
       const current=await tx.get(challengePath);if(!valid(current)||current.challenge!==c.challenge)fail('challenge_invalid',403);
       let id;
@@ -155,7 +155,7 @@ export function createWorker(deps={}){
       if(action==='activate'&&d.code&&time>=license.activateBy)fail('activation_expired',403);
       const policy=await tx.get(policies(app));if(!policy)fail('policy_unconfigured',503);
       const g=grant(license,{uid:identity.uid,email:identity.email,deviceId,version:c.version},time,policy.minimumVersion);
-      const lease=await (deps.sign??signLease)(g.claims,env);
+      const lease=await (deps.sign??signLease)({...g.claims,challengeId:d.challengeId},env);
       await tx.put(licenses(id),g.license);await tx.put(challengePath,{...current,used:true});
       await audit(tx,app,id,action,identity.uid,time,{deviceId,leaseUntil:g.claims.expiresAt});
       return {lease,licenseId:id,serverTime:time,expiresAt:g.claims.expiresAt};

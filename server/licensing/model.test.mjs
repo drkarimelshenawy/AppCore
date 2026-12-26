@@ -72,7 +72,7 @@ function memory(){
 test('worker issues, activates, rejects replay and parallel extra device, refuses missing attestation',async()=>{
  const store=memory(),env={LICENSING_ENABLED:'true',LICENSING_OWNER_UID:'owner'};
  const verifyUser=async token=>token==='owner.t.t'?{uid:'owner',email:'owner@example.com'}:{uid:a.uid,email:a.email};
- const deps={store,limiter:{limit:async()=>({success:true})},now:()=>now,verifyUser,verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=>a.deviceId,sign:async()=> 'signed'};
+ const deps={store,limiter:{limit:async()=>({success:true})},now:()=>now,verifyUser,verifyApp:async()=> '1:316863421809:android:606949df6ce237754f2ad0',verifyDevice:async()=>a.deviceId,sign:async claims=>{assert.match(claims.challengeId,/^[A-Za-z0-9_-]{32}$/);return 'signed'}};
  const worker=createWorker(deps);
  async function call(path,d,owner=false,w=worker){const r=await w.fetch(new Request('https://x/v1/'+path,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:JSON.stringify(d)}),env);return [r.status,await r.json()];}
  assert.equal((await call('admin/apps/cashtracker/policy',{minimumVersion:10}))[0],403);
