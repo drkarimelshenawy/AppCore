@@ -6,7 +6,7 @@ const policies={
  'replace-device':['استبدال الجهاز بموافقتك','نفس حساب Google، ويمكنك السماح بجهاز بديل بعد انتهاء التصريح السابق.'],
  'replace-account':['تغيير الحساب بموافقتك','تستطيع تحديد بريد بديل مع بقاء قيود الأجهزة. ينتظر انتهاء التصاريح القديمة.']
 };
-const labels={account_mismatch:'الحساب غير مطابق',device_limit:'تم استنفاد الأجهزة المسموحة',device_reset_pending:'بانتظار انتهاء تصريح الجهاز القديم',account_drain_pending:'بانتظار انتهاء التصاريح السابقة',fixed_binding_override_required:'يلزم سبب وموافقة صريحة لتجاوز الارتباط الثابت',licensing_disabled:'خدمة التراخيص متوقفة',storage_unavailable:'تعذر الاتصال بقاعدة البيانات',gateway_unavailable:'تعذر التحقق من هوية خدمة التخزين',invalid_options:'راجع المدد وعدد الأجهزة وطريقة التفعيل',invalid_email:'البريد الإلكتروني غير صحيح',invalid_duration:'المدة غير صحيحة',gmail_license_exists:'يوجد ترخيص مرتبط بهذا الحساب',not_found:'العنصر غير موجود',invalid_id:'حدد ترخيصًا أو قالبًا صالحًا',signing_unavailable:'خدمة التوقيع غير جاهزة',signing_key_mismatch:'مفاتيح التوقيع غير متطابقة',gateway_unconfigured:'حساب التخزين المخصص غير جاهز',policy_unconfigured:'حدد أقل إصدار مسموح أولًا',invalid_status:'الإجراء غير متاح لهذه الحالة',unknown_device:'حدد الجهاز الصحيح',revoked:'الترخيص ملغى نهائيًا'};
+const labels={code_vault_unconfigured:'خزينة الأكواد غير مهيأة بعد. لا يمكن حفظ كود جديد قبل تهيئتها.',code_vault_unavailable:'تعذر فتح خزينة الأكواد المشفرة.',code_not_applicable:'هذا الترخيص يتم تفعيله بالبريد ولا يحتاج كودًا.',code_not_saved:'الكود القديم غير محفوظ في الخزينة.',code_does_not_match:'الكود لا يخص هذا الترخيص؛ لم يتم حفظه.',code_already_saved:'الكود محفوظ بالفعل؛ استخدم زر الإظهار.',rate_limited:'طلبات كثيرة، انتظر قليلًا ثم حاول مجددًا.',account_mismatch:'الحساب غير مطابق',device_limit:'تم استنفاد الأجهزة المسموحة',device_reset_pending:'بانتظار انتهاء تصريح الجهاز القديم',account_drain_pending:'بانتظار انتهاء التصاريح السابقة',fixed_binding_override_required:'يلزم سبب وموافقة صريحة لتجاوز الارتباط الثابت',licensing_disabled:'خدمة التراخيص متوقفة',storage_unavailable:'تعذر الاتصال بقاعدة البيانات',gateway_unavailable:'تعذر التحقق من هوية خدمة التخزين',invalid_options:'راجع المدد وعدد الأجهزة وطريقة التفعيل',invalid_email:'البريد الإلكتروني غير صحيح',invalid_duration:'المدة غير صحيحة',gmail_license_exists:'يوجد ترخيص مرتبط بهذا الحساب',not_found:'العنصر غير موجود',invalid_id:'حدد ترخيصًا أو قالبًا صالحًا',signing_unavailable:'خدمة التوقيع غير جاهزة',signing_key_mismatch:'مفاتيح التوقيع غير متطابقة',gateway_unconfigured:'حساب التخزين المخصص غير جاهز',policy_unconfigured:'حدد أقل إصدار مسموح أولًا',invalid_status:'الإجراء غير متاح لهذه الحالة',unknown_device:'حدد الجهاز الصحيح',revoked:'الترخيص ملغى نهائيًا'};
 const date=n=>n===null||n===undefined?'—':new Date(n).toLocaleString('ar-EG',{dateStyle:'medium',timeStyle:'short'});
 const days=n=>Number.isFinite(n)?Math.round(n/D*100)/100+' يوم':'—';
 const stateOf=l=>l.effectiveStatus==='active'&&l.activatedAt==null?'pending':l.effectiveStatus;
@@ -98,6 +98,22 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
    }summary.append(grid);
    const technical=disclosure(summary,'المعرف الداخلي وتواريخ الإصدار','هذا المعرف للإدارة فقط، وليس كود التفعيل.');
    const id=el('code',l.id,'license-id');technical.append(id,el('p','تاريخ الإصدار: '+date(l.issuedAt),'license-muted'));
+   const codeBlock=block(detailWrap,'كود التفعيل');
+   if(l.method==='gmail'){
+     codeBlock.append(el('p','هذا الترخيص مرتبط بالبريد ولا يحتاج كود تفعيل.','license-muted'));
+   }else if(l.codeSaved===true){
+     codeBlock.append(el('p','محفوظ مشفرًا لهذه الرخصة. يُظهره المالك عند الحاجة فقط.','license-muted'),button('إظهار ونسخ الكود',()=>call('code-reveal',{licenseId:l.id},r=>issued(r,'reveal')),true));
+   }else{
+     codeBlock.append(el('p','هذا كود قديم غير مسترجع من البصمة. إذا كان معك، اربطه هنا؛ لن يتم قبول كود تابع لرخصة أخرى.','license-muted'));
+     const old=disclosure(codeBlock,'ربط الكود القديم');
+     const legacy=form(old);
+     const code=field(legacy,'الكود الأصلي','password','',[],{required:true,maxLength:32,autocomplete:'off',spellcheck:false});
+     legacy.append(button('التحقق وحفظ الكود المشفر',()=>{
+       if(!legacy.reportValidity()||!/^[A-Za-z0-9_-]{32}$/.test(code.value.trim())){tell('أدخل كود التفعيل الأصلي كما هو.',true);return;}
+       if(!window.confirm('حفظ هذا الكود مشفرًا بعد التأكد أنه يخص هذه الرخصة؟'))return;
+       return call('code-import',{licenseId:l.id,code:code.value.trim()},r=>{code.value='';if(r.license)showLicense(r.license);});
+     },true));
+   }
    let editing=null;
    const actions=block(detailWrap,'إدارة الترخيص');
    const bar=el('div',undefined,'license-actions');actions.append(bar);
@@ -170,20 +186,20 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
  }
  issueForm.addEventListener('input',refreshReview);issueForm.addEventListener('change',refreshReview);refreshReview();
  const modal=el('dialog',undefined,'license-issued-dialog');modal.setAttribute('aria-label','نتيجة إصدار الترخيص');panel.append(modal);
- let copyValue=null,wasCopied=false;
+ let copyValue=null,wasCopied=false,codeRecoverable=false;
  function closeIssued(force=false){
-   if(copyValue&&!wasCopied&&!force&&!window.confirm('لم تنسخ الكود بعد. إغلاق النافذة سيخفيه نهائيًا. إغلاق؟'))return;
-   copyValue=null;modal.replaceChildren();if(modal.open)modal.close();else modal.removeAttribute('open');
+   if(copyValue&&!codeRecoverable&&!wasCopied&&!force&&!window.confirm('لم تنسخ الكود بعد. إغلاق النافذة سيخفيه نهائيًا. إغلاق؟'))return;
+   copyValue=null;codeRecoverable=false;modal.replaceChildren();if(modal.open)modal.close();else modal.removeAttribute('open');
  }
  modal.addEventListener('cancel',e=>{e.preventDefault();closeIssued();});
- function issued(r){
+ function issued(r,mode='issue'){
    if(!r.license)return;
-   modal.replaceChildren();copyValue=typeof r.code==='string'&&r.code?r.code:null;wasCopied=false;
-   modal.append(el('div','✓','license-issued-check'),el('h3','تم إصدار الترخيص'));
+   modal.replaceChildren();copyValue=typeof r.code==='string'&&r.code?r.code:null;wasCopied=false;codeRecoverable=r.license.codeSaved===true;
+   modal.append(el('div','✓','license-issued-check'),el('h3',mode==='reveal'?'كود التفعيل المحفوظ':'تم إصدار الترخيص'));
    if(copyValue){
      modal.append(el('p','كود التفعيل — أرسله للعميل فقط.','license-muted'));
      const input=el('textarea');input.readOnly=true;input.rows=2;input.value=copyValue;input.dir='ltr';input.setAttribute('aria-label','كود التفعيل');input.className='license-code-box';input.addEventListener('focus',()=>input.select());modal.append(input);
-     const copyState=el('p','احفظ الكود الآن؛ لن يُعرض مرة أخرى بعد الإغلاق.','license-code-hint');
+     const copyState=el('p',codeRecoverable?'الكود محفوظ مشفرًا في تفاصيل الترخيص ويمكنك إظهاره لاحقًا.':'احفظ الكود الآن؛ لن يُعرض مرة أخرى بعد الإغلاق.','license-code-hint');
      const copyButton=button('نسخ كود التفعيل',async()=>{
        if(!copyValue)return;
        try{await navigator.clipboard.writeText(copyValue);wasCopied=true;copyButton.textContent='✓ تم نسخ الكود';copyState.textContent='تم النسخ. يمكنك إرساله إلى العميل.';}
@@ -192,7 +208,7 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
      modal.append(copyButton,copyState);
    }else modal.append(el('p','تم ربط الترخيص بالبريد: '+identity(r.license)+' — يسجل العميل الدخول بالحساب دون كود.','license-muted'));
    modal.append(el('p',tierText(r.license)+' · '+days(r.license.durationMs)+' · '+r.license.maxDevices+' جهاز','license-review'));
-   modal.append(button('عرض تفاصيل الترخيص',()=>{if(copyValue&&!wasCopied&&!window.confirm('هل حفظت الكود؟ لن يظهر مرة أخرى.'))return;closeIssued(true);showLicense(r.license);}),button('إغلاق',()=>closeIssued()));
+   modal.append(button('عرض تفاصيل الترخيص',()=>{if(copyValue&&!codeRecoverable&&!wasCopied&&!window.confirm('هل حفظت الكود؟ لن يظهر مرة أخرى.'))return;closeIssued(true);showLicense(r.license);}),button('إغلاق',()=>closeIssued()));
    if(typeof modal.showModal==='function')modal.showModal();else modal.setAttribute('open','');
  }
  issueForm.append(button('إصدار الترخيص',()=>{
@@ -205,7 +221,7 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
  const settings=views.settings;
  const ready=block(settings,'حالة الخدمة');const readyOutput=el('div',undefined,'license-result');ready.append(button('فحص جاهزية الخدمة',()=>call('readiness',{},r=>{
    readyOutput.replaceChildren();
-   for(const [label,value] of [['التخزين',r.storage===true],['التوقيع',r.signing],['محرك التحقق',r.attestationRuntime],['ربط Google',r.attestationConfigured],['التحقق',r.attestationEnabled],['فحص الحالة',r.statusEnabled],['محدد الطلبات',r.rateLimitBinding]])readyOutput.append(el('p',label+': '+(value?'جاهز ✓':'غير جاهز')));
+   for(const [label,value] of [['التخزين',r.storage===true],['التوقيع',r.signing],['محرك التحقق',r.attestationRuntime],['ربط Google',r.attestationConfigured],['التحقق',r.attestationEnabled],['فحص الحالة',r.statusEnabled],['محدد الطلبات',r.rateLimitBinding],['خزينة الأكواد المشفرة',r.codeVaultConfigured]])readyOutput.append(el('p',label+': '+(value?'جاهز ✓':'غير جاهز')));
    readyOutput.append(el('p','الخدمة: '+(r.enabled?'مفعلة':r.ownerTestEnabled?'اختبار الإدارة فقط':'متوقفة')));
  })),readyOutput);
  const policyBlock=disclosure(settings,'سياسة الإصدار','تغيير أقل إصدار يؤثر على كل الأجهزة؛ لا تغيّره دون قصد.');
