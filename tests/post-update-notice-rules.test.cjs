@@ -3,8 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
 const {doc,getDoc,setDoc,writeBatch,serverTimestamp,collection,getDocs}=require('firebase/firestore');
 let env;const rules=fs.readFileSync('firestore.rules','utf8'),owner=rules.match(/request.auth.uid == '([^']+)'/)[1];
-before(async()=>{env=await initializeTestEnvironment({projectId:'demo-appcore',firestore:{rules}})});
-after(async()=>env?.cleanup());
+before(async()=>{env=await initializeTestEnvironment({projectId:'demo-appcore',firestore:{rules}});await env.clearFirestore()});
+after(async()=>{if(env){try{await env.clearFirestore()}finally{await env.cleanup()}}});
 test('exact published CashTracker build notice is public-get-only and bound to atomic owner publication',async()=>{
  const admin=env.authenticatedContext(owner).firestore(),guest=env.unauthenticatedContext().firestore(),other=env.authenticatedContext('other-user').firestore();
  const sha='d'.repeat(64),signer='ac23771d589349972ed73c37fe3793c5c22b57484d5d1dfbf3c18ab963827349',url='https://github.com/drkarimelshenawy/CashTracker/releases/download/v1.0.9/CashTracker-1.0.9.apk';
