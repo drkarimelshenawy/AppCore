@@ -215,7 +215,7 @@ function broadcastV2Panel(a,audienceType='all'){
   }
   gate.textContent='قبول مزود الإشعارات لا يؤكد وصول الرسالة إلى الهاتف. الفحص اختياري؛ الإرسال يحتاج المعاينة والتأكيد.';
   gate.dataset.ready=String(enabled());
-  load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';
+  load.disabled=readiness==='loading';load.textContent=readiness==='loading'?'جارٍ فحص الجاهزية…':'إعادة فحص الجاهزية';syncNoticeWizard();
  }
  function reset(){reviewed=false;preview.replaceChildren();latestJob=null;status.textContent='';delete status.dataset.state;refresh()}
  const send=action('معاينة الإشعار',()=>{
@@ -285,14 +285,28 @@ function broadcastV2Panel(a,audienceType='all'){
  const historyView=el('section',undefined,'notification-history-view'),filters=el('div',undefined,'notification-history-filters');filters.append(historySearch,label('نوع الإشعار',historyType),label('الحالة',historyState),label('التاريخ',historyDate));historyView.hidden=true;historyView.append(el('h3','سجل الإرسال'),historyLoad,filters,historySummary,history,historyMore);
  const scope=el('div',undefined,'notification-scope');scope.append(label('المنصة',platform),label('المستلمون',audience));if(presentation)scope.append(label('مكان ظهور الإشعار',presentation),el('small','اختيار مكان واحد يستهدف فقط النسخ التي تدعم هذا الاختيار. عدد المستلمين غير مؤكد.'));
  const readinessBox=el('div',undefined,'notification-readiness-box');readinessBox.append(readinessText,gate,load);
- const buttons=el('div',undefined,'daily-actions notification-actions');buttons.append(send);const edit=action('تعديل الرسالة',()=>{reset()});edit.classList.add('notification-edit');const confirmActions=el('div',undefined,'daily-actions notification-actions');confirmActions.append(approve,edit);
+ const buttons=el('div',undefined,'daily-actions notification-actions');buttons.append(send);const edit=action('تعديل الرسالة',()=>{reset();selectNoticeStep(1)});edit.classList.add('notification-edit');const confirmActions=el('div',undefined,'daily-actions notification-actions');confirmActions.append(approve,edit);
  const readinessView=el('section',undefined,'notification-readiness-view');readinessView.hidden=true;readinessView.append(el('h3','فحص جاهزية الإشعارات'),el('p','فحص تقني اختياري، لا يرسل رسالة ولا يثبت وصولها.'),readinessBox);if(platforms.includes('web'))readinessView.append(el('small','حد Web: 200 موافقة لكل دفعة.'));
  status.classList.add('notification-result');
- const compose=el('div',undefined,'notification-compose-view');compose.append(step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status));
+ const compose=el('div',undefined,'notification-compose-view'),noticeSteps=[step(1,'المستلمون',scope,versionRow),step(2,'الرسالة',label('العنوان',title),label('الرسالة',body)),step(3,'المراجعة والإرسال',buttons,preview,confirmActions,status)];
+ let noticeStep=0;
+ const noticeNav=el('div',undefined,'release-wizard-nav notice-wizard-nav');noticeNav.setAttribute('aria-label','خطوات الإشعار');
+ const noticeStepButtons=['المستلمون','الرسالة','المراجعة'].map((name,i)=>{const b=action('',()=>selectNoticeStep(i));b.append(el('b',String(i+1)),el('span',name));noticeNav.append(b);return b});
+ const noticeActions=el('div',undefined,'release-wizard-actions notice-wizard-actions'),noticeBack=action('السابق',()=>selectNoticeStep(noticeStep-1)),noticeNext=action('التالي',()=>selectNoticeStep(noticeStep+1),true);
+ function validNoticeScope(){return audience.value!=='version'||(Number.isSafeInteger(Number(version.value))&&Number(version.value)>0&&Number(version.value)<=2100000000)}
+ function syncNoticeWizard(){
+  noticeSteps.forEach((node,i)=>node.hidden=i!==noticeStep);
+  noticeStepButtons.forEach((b,i)=>{b.setAttribute('aria-current',i===noticeStep?'step':'false');b.dataset.complete=String(i<noticeStep);b.disabled=busy||(i>0&&!validNoticeScope())||(i>1&&(!title.value.trim()||!body.value.trim()));});
+  noticeBack.hidden=noticeStep===0;noticeBack.disabled=busy;noticeNext.hidden=noticeStep===2;
+  noticeNext.disabled=busy||(noticeStep===0&&!validNoticeScope())||(noticeStep===1&&(!title.value.trim()||!body.value.trim()));
+ }
+ function selectNoticeStep(i){if(busy||i<0||i>2||i>0&&!validNoticeScope()||i>1&&(!title.value.trim()||!body.value.trim()))return;noticeStep=i;syncNoticeWizard();}
+ noticeActions.append(noticeBack,noticeNext);compose.append(noticeNav,...noticeSteps,noticeActions);
  const viewSwitch=el('div',undefined,'operation-view-switch notification-view-switch'),composeTab=action('إرسال جديد',()=>setNotificationView('compose')),historyTab=action('سجل الإرسال',()=>setNotificationView('history')),readinessTab=action('فحص الجاهزية',()=>setNotificationView('readiness'));
  function setNotificationView(view){compose.hidden=view!=='compose';historyView.hidden=view!=='history';readinessView.hidden=view!=='readiness';composeTab.setAttribute('aria-pressed',String(view==='compose'));historyTab.setAttribute('aria-pressed',String(view==='history'));readinessTab.setAttribute('aria-pressed',String(view==='readiness'));}
  viewSwitch.append(composeTab,historyTab,readinessTab);p.append(viewSwitch,compose,historyView,readinessView);setNotificationView('compose');
- for(const n of fields)n.addEventListener('input',reset);
+ for(const n of fields)n.addEventListener('input',()=>{reset();syncNoticeWizard()});
+ syncNoticeWizard();
  // Allow first read even though readiness is initially loading.
  readiness='idle';refresh();void load.onclick();void loadHistory();return p;
 }
@@ -340,7 +354,7 @@ function notificationWorkspace(a){
  const selectTool=key=>{for(const b of choices.children)b.setAttribute('aria-pressed',String(b.dataset.key===key));for(const [k,n] of cache)n.hidden=k!==key;
   if(!cache.has(key)){const item=options.find(x=>x.key===key);const n=item.build();cache.set(key,n);area.append(n)}cache.get(key).hidden=false;
  };
- for(const item of options){const b=action('',()=>selectTool(item.key));b.dataset.key=item.key;b.className='notification-choice';b.append(...(typeof icon==='function'?[icon(({broadcast:'bell',version:'layers',individual:'device',bulletin:'layers'})[item.key]||'bell')]:[]),el('strong',item.label));b.title=item.description;choices.append(b)}
+ for(const item of options){const b=action('',()=>selectTool(item.key));b.dataset.key=item.key;b.className='notification-choice';b.append(...(typeof icon==='function'?[icon(({broadcast:'bell',version:'layers',individual:'device',bulletin:'layers'})[item.key]||'bell')]:[]),el('strong',item.label));b.title=item.description;b.setAttribute('aria-label',item.label);choices.append(b)}
  root.append(choices,area);selectTool(options[0].key);return root;
 }
 
@@ -359,7 +373,7 @@ function v2ReleasePanel(scopeApp){
  const eligible=apps.filter(a=>a.id===scopeApp&&['exmore','3al-tabloh','sona3','hatchtracker','cashtracker'].includes(a.id)&&permitted(a,'releases'));
  if(!eligible.length){root.replaceChildren(empty('لا توجد تطبيقات مخصصة للتحديثات.'));return root}
  const select=(entries,label)=>{const s=el('select');s.setAttribute('aria-label',label);for(const [value,text] of entries){const o=el('option',text);o.value=value;s.append(o)}return s};
- import('./release-manager.mjs?v=compact-workflow-2').then(({releaseManager})=>{
+ import('./release-manager.mjs?v=command-center-5').then(({releaseManager})=>{
   if(!root.isConnected||!connected)return;
   if(typeof window.appcoreSimpleRelease!=='function'){root.replaceChildren(empty('اتصال إدارة التحديثات غير جاهز. أعد فتح القسم.'));return}
   root.replaceChildren(releaseManager({el,card,action,select,apps:eligible,scopeApp,fixedApp:true,api:(...a)=>window.appcoreSimpleRelease(...a),observedHistory:observedReleaseHistory,production:['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin),verification:(...a)=>window.appcoreApkVerification(...a),stageApk:(...a)=>window.appcoreStageApk(...a),listRequests:(...a)=>window.appcoreApkRequests(...a),onNotify:id=>navigate(id,'notifications'),readNotice:(projectId,versionCode,id)=>window.appcoreBroadcastV2('readUpdate',{projectId,versionCode,id}),enableNotice:projectId=>window.appcoreBroadcastV2('enableUpdate',{projectId,confirm:true}),updateNotify:async(projectId,versionCode,resend=false)=>{const q=await window.appcoreBroadcastV2('queueUpdate',{projectId,versionCode,resend,confirm:true});if(q.status!=='queued'||(q.existing&&!resend))return q;return {...q,...await window.appcoreBroadcastV2('send',{projectId,id:q.id,confirm:true})}}}));
@@ -378,10 +392,10 @@ function appWorkspace(a){
  let selectedTab;
  const primaryKeys=new Set(['summary','notifications','releases','devices']);
  const morePanel=el('div',undefined,'app-section-more-panel');morePanel.hidden=true;morePanel.setAttribute('aria-label','أقسام أخرى');
- for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const label=entry[1],ico=glyphFor[key]||'layers';const b=action(label==='التحكم عن بُعد'?'التحكم':label,()=>navigate(a.id,key));b.prepend(icon(ico));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));b.dataset.primary=String(primaryKeys.has(key));if(key===appTab)selectedTab=b;t.append(b);
+ for(const key of order){const entry=available.find(x=>x[0]===key);if(!entry)continue;const label=entry[1],ico=glyphFor[key]||'layers';const b=action(label==='التحكم عن بُعد'?'التحكم':label,()=>navigate(a.id,key));b.prepend(icon(ico));b.setAttribute('aria-label',label);b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===appTab));b.dataset.primary=String(primaryKeys.has(key));if(key===appTab)selectedTab=b;t.append(b);
   if(!primaryKeys.has(key)){const alt=action(label,()=>navigate(a.id,key));alt.prepend(icon(ico));alt.setAttribute('aria-current',key===appTab?'page':'false');morePanel.append(alt)}
  }
- const moreToggle=action('المزيد',()=>{morePanel.hidden=!morePanel.hidden;moreToggle.setAttribute('aria-expanded',String(!morePanel.hidden));});moreToggle.className='app-section-more-toggle';moreToggle.prepend(icon('layers'));moreToggle.setAttribute('aria-expanded','false');moreToggle.setAttribute('aria-current',primaryKeys.has(appTab)?'false':'page');moreToggle.hidden=!morePanel.children.length;t.append(moreToggle);
+ const moreToggle=action('المزيد',()=>{morePanel.hidden=!morePanel.hidden;moreToggle.setAttribute('aria-expanded',String(!morePanel.hidden));});moreToggle.className='app-section-more-toggle';moreToggle.prepend(icon('layers'));moreToggle.setAttribute('aria-expanded','false');moreToggle.setAttribute('aria-current',primaryKeys.has(appTab)?'false':'page');moreToggle.hidden=!morePanel.children.length;t.append(moreToggle);navBox.addEventListener('keydown',e=>{if(e.key==='Escape'&&!morePanel.hidden){morePanel.hidden=true;moreToggle.setAttribute('aria-expanded','false');moreToggle.focus();}});
  navBox.append(t,morePanel);main.append(navBox);
  queueMicrotask(()=>{if(!t.isConnected||!selectedTab)return;const outer=t.getBoundingClientRect(),inner=selectedTab.getBoundingClientRect();if(inner.left<outer.left)t.scrollBy({left:inner.left-outer.left-8,behavior:'instant'});else if(inner.right>outer.right)t.scrollBy({left:inner.right-outer.right+8,behavior:'instant'});});
  if(appTab==='notifications'){main.append(notificationWorkspace(a));return}
@@ -415,7 +429,7 @@ for(const [key,label] of dailyNav){const [, ,en,ico]=pages.find(p=>p[0]===key);c
 const mobileDock=el('nav',undefined,'mobile-dock');mobileDock.setAttribute('aria-label','التنقل السريع');
 for(const [key,label,ico] of [['overview','الرئيسية','home'],['apps','التطبيقات','layers'],['updates','التحديثات','download'],['notifications','الإشعارات','bell']]){const b=action('',()=>{const scoped=apps.find(a=>a.id===active);if(scoped&&(key==='updates'||key==='notifications')){const tab=key==='updates'?'releases':'notifications';if(appTabs(scoped).some(([k])=>k===tab)){if(appTab!==tab)navigate(scoped.id,tab);return;}}navigate(key)});b.className='mobile-dock-item';b.dataset.key=key;b.append(icon(ico),el('span',label));mobileDock.append(b)}
 document.body.append(mobileDock);
-function updateMobileDock(key){const scoped=apps.some(a=>a.id===key);const activeDock=scoped?(appTab==='releases'?'updates':appTab==='notifications'?'notifications':'apps'):key;for(const b of mobileDock.children)b.setAttribute('aria-current',b.dataset.key===activeDock?'page':'false');}
+function updateMobileDock(key){const scoped=apps.some(a=>a.id===key);document.body.classList.toggle('app-scoped',scoped);const activeDock=scoped?(appTab==='releases'?'updates':appTab==='notifications'?'notifications':'apps'):key;for(const b of mobileDock.children)b.setAttribute('aria-current',b.dataset.key===activeDock?'page':'false');}
 
 function syncThemeColor(){const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=document.body.classList.contains('light')?'#eff5fa':'#0b1322';}
 function toggleTheme(){const light=document.body.classList.toggle('light');refreshThemeIcons();syncThemeColor();try{localStorage.setItem('appcore:theme',light?'light':'dark')}catch{}document.querySelector('#theme').setAttribute('aria-pressed',String(light))}

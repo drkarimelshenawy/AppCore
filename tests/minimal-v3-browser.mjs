@@ -7,12 +7,13 @@ const root=resolve('dashboard'),server=createServer(async(req,res)=>{
  try{const url=new URL(req.url,'http://localhost');const file=resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)));if(!file.startsWith(root+sep))throw Error('path');const body=await readFile(file);res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png'})[extname(file)]||'application/octet-stream');res.end(body)}catch{res.writeHead(404);res.end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.APPCORE_TEST_CHROMIUM?{executablePath:process.env.APPCORE_TEST_CHROMIUM,args:['--no-sandbox']}: {})});
 const fixture=`
 window.appcoreHealthRuns=async()=>[];
+window.appcoreBroadcastV2=async(op)=>{if(op==='capabilities')return {};if(op==='list')return [];throw Error('fixture operation not supported')};
 window.appcoreCheckGateway=async id=>({ok:true,appId:id});
 window.appcoreHatchtrackerPilot=async op=>{if(op!=='read')throw Error('fixture read only');return {registered:true,devices:[{platform:'android',versionCode:5}],maintenance:null,bulletin:null,release:null}};
-window.appcoreSimpleRelease=async op=>{if(!['read','readDraft'].includes(op))throw Error('fixture read only');return null};
+window.appcoreSimpleRelease=async (op,scope)=>{if(!['read','readDraft'].includes(op))throw Error('fixture read only');return op==='read'&&scope?.app==='3al-tabloh'?{state:'published',versionName:'1.0.8.4',versionCode:1000804,mode:'optional',stopped:false,notes:'',revision:1}:null};
 window.appcoreRemoteState=async()=>({published:true,config:{maintenance:false}});window.appcoreRegisteredDevices=async()=>({sampled:2,rows:[]});window.appcoreSonaInstallations=async()=>[];window.appcoreAccountRegistryAvailable=project=>project==='hatchtracker';window.appcoreRegisteredAccounts=async project=>{if(project!=='hatchtracker')throw Error('wrong scope');return {rows:[{id:'fixture',displayName:'Fixture Account',email:'fixture@example.invalid',platform:'android',versionCode:5}],next:null}};
 window.__session=()=>window.dispatchEvent(new CustomEvent('appcore-data',{detail:{connected:true,apps:[{id:'exmore',name:'ExMore',platforms:['android']},{id:'3al-tabloh',name:'ع التابلوه',platforms:['android','web']},{id:'sona3',name:'صُنّاع الحياة',platforms:['android','web'],modules:['notifications','releases','remote']},{id:'hatchtracker',name:'HatchTracker',platforms:['android'],modules:['notifications','releases','remote','content']}]}}));
 document.querySelector('#login').disabled=false;
@@ -48,7 +49,7 @@ try{
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
   await page.locator('.app-overview').waitFor();assert.equal(await page.locator('.overview-tiles .overview-tile').count(),3);await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
   const strip=page.locator('.app-section-strip');
-  assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),'sticky');
+  assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),width<=850?'fixed':'sticky');
   assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
   assert.equal(await strip.locator('[role=tab]').count(),9);
   if(width<=850){
@@ -58,16 +59,19 @@ try{
    await strip.getByRole('button',{name:'المزيد',exact:true}).click();
   }else assert.equal(await strip.getByRole('tab',{name:'الإدارة',exact:true}).count(),1);
   assert.equal(await strip.getByRole('tab',{name:'المحتوى',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'إدارة التطبيق',exact:true}).count(),0);
-  if(width<=850){assert.equal(await strip.evaluate(e=>getComputedStyle(e).display),'flex');assert.ok(await strip.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'mobile app sections must fit '+width);assert.equal(await page.locator('.mobile-dock').isVisible(),true);}else assert.equal(await strip.evaluate(e=>getComputedStyle(e).flexWrap),'nowrap');
+  if(width<=850){assert.equal(await strip.evaluate(e=>getComputedStyle(e).display),'flex');assert.ok(await strip.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'mobile app sections must fit '+width);assert.equal(await page.locator('.mobile-dock').isVisible(),false);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>Math.abs(e.getBoundingClientRect().bottom-innerHeight)<2),true,'single scoped bottom nav');}else assert.equal(await strip.evaluate(e=>getComputedStyle(e).flexWrap),'nowrap');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'page overflow after app navigation '+width);
   await strip.getByRole('tab',{name:'التحديثات',exact:true}).click();
   await page.locator('.release-simple').waitFor();
+  await page.locator('.published-version-number strong').waitFor();assert.equal(await page.locator('.published-version-number strong').textContent(),'1.0.8.4');
+  if(process.env.APPCORE_SCREENSHOT_DIR&&width===390)await page.screenshot({path:process.env.APPCORE_SCREENSHOT_DIR+'/release-1.png'});
   assert.equal(await page.locator('.release-simple select[aria-label="التطبيق"]').count(),0);
   assert.equal(await page.locator('.release-step:visible').count(),1);
   if(width<=850){assert.equal(await strip.getByRole('tab').count(),4);assert.equal(await strip.getByRole('tab',{name:'التحديثات',exact:true}).getAttribute('aria-selected'),'true');}
   await page.locator('.release-wizard-actions').getByRole('button',{name:'التالي',exact:true}).click();
   assert.equal(await page.locator('.release-step:visible').count(),1);
   assert.equal(await page.getByText('اختيار مصدر الإصدار',{exact:true}).isVisible(),true);
+  if(process.env.APPCORE_SCREENSHOT_DIR&&width===390)await page.screenshot({path:process.env.APPCORE_SCREENSHOT_DIR+'/release-2.png'});
   assert.equal(await page.locator('.release-wizard-actions').getByRole('button',{name:'التالي',exact:true}).isDisabled(),true);
   await page.getByRole('button',{name:'سجل الإصدارات',exact:true}).click();
   assert.equal(await page.locator('.release-step:visible').count(),0);
@@ -81,7 +85,25 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'release page overflow '+width);
   assert.equal(await page.getByText('خيارات متقدمة',{exact:true}).count(),0);
   assert.equal(await page.getByText('التحديثات الأصلية V1',{exact:true}).count(),0);
-  await page.locator('.app-back').click();await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();
+  await strip.getByRole('tab',{name:'الإشعارات',exact:true}).click();
+  await page.locator('.notification-workspace').waitFor();
+  assert.equal(await page.locator('.notification-compose-view').isVisible(),true);
+  assert.equal(await page.locator('.notification-compose-view .daily-step:visible').count(),1);
+  await page.locator('.notice-wizard-actions').getByRole('button',{name:'التالي'}).click();
+  assert.equal(await page.locator('.notification-compose-view .daily-step:visible').count(),1);
+  assert.equal(await page.locator('.notice-wizard-actions').getByRole('button',{name:'التالي'}).isDisabled(),true);
+  await page.locator('.notification-compose-view input[placeholder="عنوان الإشعار"]').fill('Fixture title');
+  await page.locator('.notification-compose-view textarea').fill('Fixture message');
+  await page.locator('.notice-wizard-actions').getByRole('button',{name:'التالي'}).click();
+  await page.locator('.notification-compose-view').getByRole('button',{name:'معاينة الإشعار'}).click();
+  assert.equal(await page.locator('.notification-compose-view').getByRole('button',{name:'إرسال الإشعار',exact:true}).isVisible(),true);
+
+  if(process.env.APPCORE_SCREENSHOT_DIR&&width===390)await page.screenshot({path:process.env.APPCORE_SCREENSHOT_DIR+'/notification.png',fullPage:true});
+  await page.locator('.notification-view-switch').getByRole('button',{name:'سجل الإرسال'}).click();
+  assert.equal(await page.locator('.notification-history-view').isVisible(),true);
+  await page.locator('.notification-view-switch').getByRole('button',{name:'فحص الجاهزية'}).click();
+  assert.equal(await page.locator('.notification-readiness-view').isVisible(),true);
+  await page.locator('.app-back').click();if(width<=850)assert.equal(await page.locator('.mobile-dock').isVisible(),true);await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();
   await page.locator('.app-section-strip').getByRole('tab',{name:'الأجهزة والحسابات',exact:true}).click();
   await page.getByText('android · بناء 5',{exact:true}).waitFor();
   assert.equal(await page.getByText('وضع الصيانة',{exact:true}).count(),0);

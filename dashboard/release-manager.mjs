@@ -8,7 +8,7 @@ import {discoverReleases,inspectSelectedApk,matchAttestation,verifyWebMarker} fr
 
 export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=false,api,production,onNotify,updateNotify,readNotice,enableNotice,english = false,verification,stageApk,listRequests,observedHistory=new Map()}) {
   const t = (ar,en) => english ? en : ar;
-  const panel = card(t('إدارة التحديثات','Update manager'),t('أربع خطوات لنشر تحديث جديد.','Four steps to publish an update.'));
+  const panel = card(t('إدارة التحديثات','Update manager'),t('الإصدارات والتوزيع','Releases and distribution'));
   const app = select(apps.map(a => [a.id,a.name || a.id]),t('التطبيق','Application'));
   if (apps.some(a => a.id === scopeApp)) app.value = scopeApp;
   const platform = select([],t('المنصة','Platform'));
@@ -36,7 +36,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const status = el('p');status.setAttribute('role','status');
   const finalStatus=el('p');finalStatus.setAttribute('role','status');
   let reviewed=false,loading=false,writing=false;
-  const current = el('p'), metadata = el('p'), technical=el('details'), technicalText=el('p');
+  const current = el('div',undefined,'published-release-version'), metadata = el('p'), technical=el('details'), technicalText=el('p');
   const previous=el('details',undefined,'release-observed-history'),previousRows=el('div'),archiveRows=el('div');
   let archiveReadGeneration=0;
   const archiveLoad=action(t('تحميل سجل التوزيع المحفوظ','Load saved publication history'),async()=>{if(archiveLoad.disabled)return;const ticket=++archiveReadGeneration,scope=target();archiveLoad.disabled=true;archiveRows.replaceChildren(el('p',t('جارٍ تحميل السجل…','Loading history…')));try{const rows=await api('history',scope);if(ticket!==archiveReadGeneration||!previous.isConnected)return;if(!Array.isArray(rows)||rows.length>30)throw Error('Invalid archive');archiveRows.replaceChildren();if(!rows.length)archiveRows.append(el('p',t('لا توجد مراجعات نشر مؤرشفة بعد.','No archived publication revisions yet.')));for(const row of rows){const date=row.updatedAt?.toDate?.()?.toLocaleString?.()||'';archiveRows.append(el('p',row.versionName+' ('+row.versionCode+') · '+t('مراجعة ','Revision ')+row.revision+' · '+date+' · '+(row.stopped?t('متوقف وقت التسجيل','Stopped when recorded'):t('غير متوقف وقت التسجيل','Not stopped when recorded'))))}}catch{if(ticket===archiveReadGeneration)archiveRows.replaceChildren(el('p',t('تعذر قراءة السجل المحفوظ.','Saved history unavailable.')))}finally{if(ticket===archiveReadGeneration)archiveLoad.disabled=false}});
@@ -114,7 +114,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
         const policy={mode:prior.mode,minimumVersion:prior.minimumVersion||0,availableAt:prior.availableAt||0,mandatoryAt:prior.mandatoryAt||0,stopped:false};
         published=await api('publish',{...target(),policy,url:prior.url,versionCode:prior.versionCode,sha256:prior.sha256,presentation:Object.fromEntries(Object.keys(presentationLimits).map(k=>[k,prior[k]||''])),expectedRevision:prior.revision,notes:prior.notes||'',confirm:true,legacy:false});
       }else published=await api(command,{...target(),confirm:true,expectedRevision:prior.revision});
-      observePublished(published);invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(published);report(t('تم حفظ سياسة الإصدار المنشور.','Published policy saved.'));
+      observePublished(published);invalidate();renderPublished(published);report(t('تم حفظ سياسة الإصدار المنشور.','Published policy saved.'));
     });
     void load();
   }
@@ -171,9 +171,19 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     publishedControls.hidden=!published;emergency.hidden=!published;stopNow.hidden=!!published?.stopped;resumeNow.hidden=!published?.stopped;stopNow.disabled=busy||loading||!published||published.stopped;resumeNow.disabled=busy||loading||!published||!published.stopped;removeEnforcement.hidden=!published||!(published.minimumVersion||['required','deadline'].includes(published.mode));removeEnforcement.disabled=busy||loading||removeEnforcement.hidden;
   }
   const describe = record => record ? record.versionName+' ('+record.versionCode+') · '+(record.stopped?t('التوزيع متوقف','Distribution stopped'):record.mode==='required'?t('إجباري للخدمات المتصلة','Required for online services'):record.mode==='optional'?t('اختياري','Optional'):t('سياسة سابقة','Previous policy')) : t('لا يوجد إصدار منشور من هذا النوع.','No published release of this type.');
+  function renderPublished(record){
+    current.replaceChildren();
+    if(!record){current.append(el('span',describe(null),'published-release-empty'));return;}
+    const number=el('div',undefined,'published-version-number'),version=el('strong',String(record.versionName));version.dir='ltr';
+    const build=el('small',t('بناء ','Build ')+record.versionCode);
+    number.append(version,build);
+    const state=el('span',record.stopped?t('متوقف','Stopped'):record.mode==='required'?t('إجباري','Required'):record.mode==='optional'?t('اختياري','Optional'):t('سياسة سابقة','Previous policy'),'published-version-state');
+    state.dataset.stopped=String(record.stopped===true);
+    current.append(number,state);
+  }
   async function load() {
     const request=++generation, scope=target();archiveReadGeneration++;archiveLoad.disabled=false;archiveRows.replaceChildren();
-    loading=true;invalidate();published=null;noticeEvidence=null;noticeKey=noticeJobId='';display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.textContent='';previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
+    loading=true;invalidate();published=null;noticeEvidence=null;noticeKey=noticeJobId='';display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.replaceChildren(el('small',t('جارٍ التحميل…','Loading…')));previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
     mode.value='optional';minimum.value='0';available.value=deadline.value=notes.value='';stopped.checked=false;policyChanged(false);
     for(const node of Object.values(messages))node.value='';preview.hidden=true;
     if (!scope.app || !scope.platform){loading=false;updateButtons();return;}
@@ -181,7 +191,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       const live=await api('read',scope);
       if (request!==generation) return;
       published=live;observePublished(live);report('');
-      current.textContent=t('الإصدار المنشور: ','Published: ')+describe(live);
+      renderPublished(live);
       const saved=live;
       const simpleExmore=['exmore','hatchtracker','cashtracker'].includes(scope.app);
       mode.value=!simpleExmore&&saved?.mode==='required'?'required':'optional';
@@ -338,7 +348,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       if(!confirmRelease(t('تأكيد نشر الإصدار: '+channel.selectedOptions[0].textContent+(sendNotice?' وإرسال إشعار التحديث':'')+'؟','Publish this release'+(sendNotice?' and request update notification':'')+'?'),selected)) return;
       const result=await api('publish',{...target(),policy,url:selected.url,versionCode:selected.versionCode,
         sha256:selected.sha256,presentation:Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),expectedRevision:published?.revision||0,notes:notes.value,confirm:true,legacy:false});
-      published=result;observePublished(result);invalidate();current.textContent=t('الإصدار المنشور: ','Published: ')+describe(result);
+      published=result;observePublished(result);invalidate();renderPublished(result);
       stages();
       if(sendNotice){noticeStatus.hidden=false;noticeStatus.textContent=await sendUpdateNotice(result);}
       report(t('تم نشر الإصدار.','Release published.')+(sendNotice?' '+noticeStatus.textContent:''));
@@ -418,7 +428,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   platform.onchange=channel.onchange=platformChanged;
   const one=step(1,t('نوع الإصدار والمنصة','Release type and platform'));
   const scope=el('div',undefined,'release-scope');if(!fixedApp)scope.append(wrap(t('التطبيق','Application'),app));scope.append(wrap(t('المنصة','Platform'),platform),wrap(t('نوع الإصدار','Release type'),channel));one.append(scope);
-  const publishedCard=el('section',undefined,'published-release-card');publishedCard.append(el('small',t('الإصدار الحالي','Current release')),current,noticeStatus);
+  const publishedCard=el('section',undefined,'published-release-card');publishedCard.append(el('small',t('الإصدار المنشور','Published release'),'published-label'),current,noticeStatus);
   const publishedControls=el('details',undefined,'published-release-menu');publishedControls.append(el('summary',t('إجراءات الإصدار المنشور','Published release actions')),emergency,refreshNoticeButton,enableNoticeButton);publishedCard.append(publishedControls);
   const two=step(2,t('اختيار مصدر الإصدار','Release source'),t('اختر المصدر؛ لن يُنشر تحديث قبل فحصه واعتماده.','Choose a source; verification and approval are required.'));
   const evidenceFold=el('details',undefined,'release-evidence-fold');evidenceFold.append(el('summary',t('تفاصيل مسار الفحص','Verification timeline')),stageStrip,verificationReceipt,autoFollowHint,technical);
@@ -433,7 +443,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   let activeStep=0,historyMode=false;
   const historyView=el('section',undefined,'release-history-view');historyView.hidden=true;
   previous.open=true;historyView.append(el('h3',t('أرشيف الإصدارات الموزعة','Publication archive')),previous);
-  const sectionSwitch=el('div',undefined,'operation-view-switch');
+  const sectionSwitch=el('div',undefined,'operation-view-switch release-view-switch');
   const newRelease=action(t('تحديث جديد','New update'),()=>{historyMode=false;syncWizard()});
   const openArchive=action(t('سجل الإصدارات','Release history'),()=>{historyMode=true;previous.open=true;syncWizard();});
   sectionSwitch.append(newRelease,openArchive);
@@ -443,13 +453,13 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   const wizardActions=el('div',undefined,'release-wizard-actions');
   const backStep=action(t('السابق','Back'),()=>setWizardStep(activeStep-1));
   const nextStep=action(t('التالي','Next'),()=>setWizardStep(activeStep+1),true);wizardActions.append(backStep,nextStep);
-  function setWizardStep(n){if(busy||loading||n<0||n>3||n>1&&!selected)return;activeStep=n;syncWizard();}
+  function setWizardStep(n){if(busy||loading||n<0||n>3||n>1&&!selected)return;activeStep=n;syncWizard();if(typeof wizardNav.scrollIntoView==='function')wizardNav.scrollIntoView({block:'nearest',behavior:'instant'});}
   function syncWizard(){
     if(activeStep>1&&!selected)activeStep=1;
     stepList.forEach((section,i)=>section.hidden=historyMode||i!==activeStep);
     wizardNav.hidden=wizardActions.hidden=historyMode;historyView.hidden=!historyMode;
     newRelease.setAttribute('aria-pressed',String(!historyMode));openArchive.setAttribute('aria-pressed',String(historyMode));
-    stepButtons.forEach((b,i)=>{b.setAttribute('aria-current',i===activeStep?'step':'false');b.disabled=busy||loading||i>1&&!selected;});
+    stepButtons.forEach((b,i)=>{b.setAttribute('aria-current',i===activeStep?'step':'false');b.dataset.complete=String(i<activeStep);b.disabled=busy||loading||i>1&&!selected;});
     backStep.disabled=busy||loading||activeStep===0;nextStep.hidden=activeStep===3;nextStep.disabled=busy||loading||activeStep===1&&!selected;
   }
   panel.append(publishedCard,sectionSwitch,wizardNav);
