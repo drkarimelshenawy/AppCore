@@ -1,8 +1,8 @@
 // Private storage for licensing only. One SQLite Durable Object per supported app.
 // No Firebase Admin token, external storage URL, or customer-record path.
 import {fail} from './model.mjs';
-const groups=new Set(['Licenses','Codes','Emails','Challenges','Policies','Audit','Templates','Security']);
-const immutable=new Set(['Codes','Audit','Security']);
+const groups=new Set(['Licenses','Codes','Emails','Challenges','Policies','Audit','Templates','Security','Secrets']);
+const immutable=new Set(['Codes','Audit','Security','Secrets']);
 const listed=new Set(['Licenses','Audit','Templates','Security']);
 const idPattern=/^[A-Za-z0-9_-]{1,160}$/;
 const maxRecordBytes=750000, maxKeys=64;
