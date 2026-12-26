@@ -1,0 +1,9 @@
+name = "appcore-attestation-bridge"
+main = "attestation-bridge.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+[vars]
+ATTESTATION_ENABLED = "false"
+# VERIFIER_URL and GOOGLE_INVOKER_EMAIL must name the private Cloud Run service and dedicated invoker.
+# GOOGLE_INVOKER_PKCS8_B64 and APPCORE_INTERNAL_SECRET are secrets. Never commit them.

@@ -7,3 +7,6 @@ LICENSING_ENABLED = "false"
 # Bind ATTESTATION_VERIFIER to the reviewed internal service before enabling.
 # Provide signing key, key ID, dedicated Firebase refresh token/API key and
 # owner UID through Worker secrets, NOT this repository.
+# [[services]]
+# binding = "ATTESTATION_VERIFIER"
+# service = "appcore-attestation-bridge"
