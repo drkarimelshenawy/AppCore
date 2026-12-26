@@ -1,102 +1,237 @@
 import {LICENSE_API} from './licensing-config.mjs';
 const D=86400000,H=3600000;
-const states={active:'نشط',suspended:'معلق',revoked:'ملغى نهائيًا',expired:'منتهي',activation_expired:'انتهت مهلة التفعيل'};
-const labels={account_mismatch:'الحساب غير مطابق',device_limit:'تم استنفاد الأجهزة المسموحة',device_reset_pending:'بانتظار انتهاء تصريح الجهاز القديم',account_drain_pending:'بانتظار انتهاء التصاريح السابقة',fixed_binding_override_required:'يلزم سبب وموافقة صريحة لتجاوز الارتباط الثابت',licensing_disabled:'خدمة التراخيص متوقفة',storage_unavailable:'تعذر الاتصال بقاعدة البيانات',gateway_unavailable:'تعذر التحقق من هوية خدمة التخزين',invalid_options:'راجع المدد وعدد الأجهزة وطريقة التفعيل',invalid_email:'البريد الإلكتروني غير صحيح',gmail_license_exists:'يوجد ترخيص مرتبط بهذا الحساب',not_found:'العنصر غير موجود',invalid_id:'حدد ترخيصًا أو قالبًا صالحًا',signing_unavailable:'خدمة التوقيع غير جاهزة',signing_key_mismatch:'مفاتيح التوقيع غير متطابقة',gateway_unconfigured:'حساب التخزين المخصص غير جاهز',policy_unconfigured:'حدد أقل إصدار مسموح أولًا'};
-const date=n=>n===null||n===undefined?'—':new Date(n).toLocaleString('ar-EG');
+const states={active:'نشط',pending:'بانتظار التفعيل',suspended:'موقوف مؤقتًا',revoked:'ملغى نهائيًا',expired:'منتهي',activation_expired:'انتهت مهلة التفعيل'};
+const policies={
+ fixed:['حساب وجهاز ثابتان','يرتبط بأول حساب وجهاز مرخّصين؛ التغيير استثناء موثق بموافقتك.'],
+ 'replace-device':['استبدال الجهاز بموافقتك','نفس حساب Google، ويمكنك السماح بجهاز بديل بعد انتهاء التصريح السابق.'],
+ 'replace-account':['تغيير الحساب بموافقتك','تستطيع تحديد بريد بديل مع بقاء قيود الأجهزة. ينتظر انتهاء التصاريح القديمة.']
+};
+const labels={account_mismatch:'الحساب غير مطابق',device_limit:'تم استنفاد الأجهزة المسموحة',device_reset_pending:'بانتظار انتهاء تصريح الجهاز القديم',account_drain_pending:'بانتظار انتهاء التصاريح السابقة',fixed_binding_override_required:'يلزم سبب وموافقة صريحة لتجاوز الارتباط الثابت',licensing_disabled:'خدمة التراخيص متوقفة',storage_unavailable:'تعذر الاتصال بقاعدة البيانات',gateway_unavailable:'تعذر التحقق من هوية خدمة التخزين',invalid_options:'راجع المدد وعدد الأجهزة وطريقة التفعيل',invalid_email:'البريد الإلكتروني غير صحيح',invalid_duration:'المدة غير صحيحة',gmail_license_exists:'يوجد ترخيص مرتبط بهذا الحساب',not_found:'العنصر غير موجود',invalid_id:'حدد ترخيصًا أو قالبًا صالحًا',signing_unavailable:'خدمة التوقيع غير جاهزة',signing_key_mismatch:'مفاتيح التوقيع غير متطابقة',gateway_unconfigured:'حساب التخزين المخصص غير جاهز',policy_unconfigured:'حدد أقل إصدار مسموح أولًا',invalid_status:'الإجراء غير متاح لهذه الحالة',unknown_device:'حدد الجهاز الصحيح',revoked:'الترخيص ملغى نهائيًا'};
+const date=n=>n===null||n===undefined?'—':new Date(n).toLocaleString('ar-EG',{dateStyle:'medium',timeStyle:'short'});
+const days=n=>Number.isFinite(n)?Math.round(n/D*100)/100+' يوم':'—';
+const stateOf=l=>l.effectiveStatus==='active'&&l.activatedAt==null?'pending':l.effectiveStatus;
+const textState=l=>states[stateOf(l)]||'غير معروف';
+const tierText=l=>l.tier==='trial'?'تجريبي':'كامل';
+const identity=l=>l.email||l.targetEmail||'ترخيص بكود غير مرتبط';
 export function licensingPanel({el,card,action,connected,request,endpointConfigured=Boolean(LICENSE_API)}){
- const panel=card('التراخيص','إدارة تراخيص CashTracker التجريبية والكاملة.');
+ const panel=card('إدارة التراخيص','CashTracker');panel.classList.add('license-shell');
  if(!connected){panel.append(el('p','سجل الدخول بحساب الإدارة أولًا.'));return panel;}
- if(!endpointConfigured){panel.append(el('p','منظومة التراخيص غير منشورة بعد. سيُتاح الإصدار بعد تهيئة خدمة التحقق والتوقيع والتخزين.'));return panel;}
- const status=el('p'),output=el('div'),secret=el('div'),buttons=[],forms=[];
- status.setAttribute('role','status');
- function section(title){const s=el('section',undefined,'license-section');s.append(el('h3',title));panel.append(s);return s;}
- function form(s){const f=el('form',undefined,'license-fields');f.addEventListener('submit',e=>e.preventDefault());s.append(f);forms.push(f);return f;}
- function field(f,label,type,value,options=[],bounds={}){
-   const wrapper=el('label',label),input=el(type==='select'?'select':'input');input.setAttribute('aria-label',label);
-   if(type==='select'){for(const [v,l] of options){const o=el('option',l);o.value=v;input.append(o);}}
+ if(!endpointConfigured){panel.append(el('p','منظومة التراخيص غير منشورة بعد.'));return panel;}
+ const tabs=el('nav',undefined,'license-tabs');tabs.setAttribute('aria-label','أقسام التراخيص');
+ const views={},tabButtons={};
+ let busy=false,view='list',selected=null,listRows=[],listNext=null,logKind=null,logNext=null;
+ const status=el('p','', 'license-status');status.setAttribute('role','status');status.hidden=true;
+ panel.append(tabs,status);
+ const tell=(message,error=false)=>{status.textContent=message;status.className='license-status'+(error?' error':'');status.hidden=!message;};
+ function button(label,fn,primary=false,cls=''){
+   const b=action(label,fn,primary);b.type='button';if(cls)b.classList.add(...cls.split(' '));return b;
+ }
+ function field(parent,label,type,value,choices=[],bounds={},help=''){
+   const wrap=el('label',undefined,'license-field');wrap.append(el('span',label));
+   const input=el(type==='select'?'select':'input');input.setAttribute('aria-label',label);
+   if(type==='select')for(const [v,l] of choices){const o=el('option',l);o.value=v;input.append(o);}
    else input.type=type;
-   Object.assign(input,bounds);input.value=value;wrapper.append(input);f.append(wrapper);return input;
+   Object.assign(input,bounds);input.value=value;wrap.append(input);if(help)wrap.append(el('small',help));parent.append(wrap);return input;
  }
- const issuer=section('إصدار ترخيص'),f=form(issuer);
- const method=field(f,'طريقة التفعيل','select','code',[['code','كود تفعيل'],['gmail','حساب Google']]);
- const email=field(f,'حساب Google (اختياري للكود)','email','');
- const policy=field(f,'سياسة الارتباط','select','fixed',[['fixed','الجهاز والحساب ثابتان'],['replace-device','استبدال جهاز بموافقة الإدارة'],['replace-account','تغيير الحساب بموافقة الإدارة']]);
- const tier=field(f,'نوع الترخيص','select','trial',[['trial','تجريبي'],['full','كامل']]);
- const devices=field(f,'عدد الأجهزة','number','1',[],{min:1,max:100,step:1,required:true});
- const duration=field(f,'مدة الترخيص بالأيام','number','30',[],{min:1,max:3650,step:1,required:true});
- const offline=field(f,'أقصى مدة أوفلاين بالساعات','number','72',[],{min:1,max:720,step:1,required:true});
- const activate=field(f,'مهلة التفعيل بالأيام','number','7',[],{min:1,max:365,step:1,required:true});
- const start=field(f,'بداية الصلاحية','select','activation',[['activation','أول تفعيل'],['issue','تاريخ الإصدار']]);
- method.onchange=()=>{email.required=method.value==='gmail';};method.onchange();
- const options=()=>({method:method.value,email:email.value.trim(),policy:policy.value,tier:tier.value,maxDevices:Number(devices.value),durationMs:Number(duration.value)*D,offlineMs:Number(offline.value)*H,activationMs:Number(activate.value)*D,start:start.value});
- const manage=section('إدارة التراخيص'),mf=form(manage);
- const licenseId=field(mf,'معرف الترخيص','text','');
- const deviceId=field(mf,'الجهاز المطلوب فك ارتباطه','select','',[['','اختر جهازًا من الترخيص']]);
- const newEmail=field(mf,'الحساب الجديد','email','');
- const extend=field(mf,'مدة التمديد أو الترقية بالأيام','number','30',[],{min:1,max:3650,step:1});
- const resetReason=field(mf,'سبب تجاوز الارتباط الثابت (عند الضرورة)','text','',[],{maxLength:200});
- const settings=section('سياسة الإصدار والقوالب'),sf=form(settings);
- const minimum=field(sf,'أقل رقم بناء مسموح','number','10',[],{min:1,max:2100000000,step:1});
- const templateName=field(sf,'اسم القالب','text','',[],{maxLength:80});
- const templateId=field(sf,'معرف القالب','text','');
- const logs=section('التراخيص والسجلات');
- const result=section('النتائج');result.append(status,secret,output);
- const id=()=>({licenseId:licenseId.value.trim()});
- let busy=false,listedOp=null,next=null;
- function showLicense(l){
-   licenseId.value=l.id;deviceId.replaceChildren();
-   const none=el('option','اختر جهازًا');none.value='';deviceId.append(none);
-   for(const d of l.devices||[]){const option=el('option',d.id.slice(0,12)+'… | '+date(d.leaseUntil));option.value=d.id;deviceId.append(option);}
-   const dl=el('dl');
-   for(const [label,value] of [['الحالة',states[l.effectiveStatus]||l.effectiveStatus],['المعرف',l.id],['طريقة التفعيل',l.method==='gmail'?'Google':'كود'],['الحساب',l.email||l.targetEmail||'لم يرتبط'],['الأجهزة',(l.devices||[]).length+' / '+l.maxDevices],['تاريخ الإصدار',date(l.issuedAt)],['آخر موعد للتفعيل',date(l.activateBy)],['انتهاء الترخيص',date(l.expiresAt)],['مدة أوفلاين',l.offlineMs/H+' ساعة'],['انتظار تغيير الحساب',date(l.accountChangeAt)]]){
-     dl.append(el('dt',label),el('dd',value));
-   }output.append(dl);
+ function form(parent){const f=el('form',undefined,'license-fields');f.addEventListener('submit',e=>e.preventDefault());parent.append(f);return f;}
+ function block(parent,title,detail=''){const s=el('section',undefined,'license-block');if(title)s.append(el('h3',title));if(detail)s.append(el('p',detail,'license-muted'));parent.append(s);return s;}
+ function disclosure(parent,title,detail=''){const d=el('details',undefined,'license-disclosure');d.append(el('summary',title));if(detail)d.append(el('p',detail,'license-muted'));parent.append(d);return d;}
+ function badge(l){return el('span',textState(l),'license-badge '+stateOf(l));}
+ function setView(key){
+   if(busy)return;
+   view=key;for(const [name,node] of Object.entries(views)){node.hidden=name!==key;tabButtons[name].classList.toggle('active',name===key);tabButtons[name].setAttribute('aria-pressed',String(name===key));}
+   tell('');
  }
- function showRows(op,rows){
-   if(!rows.length){output.append(el('p','لا توجد نتائج.'));return;}
-   const list=el('div',undefined,'license-list');
-   for(const r of rows){
-     const item=el('div',undefined,'license-result-row');
-     if(op==='licenses'){
-       item.append(el('strong',r.email||r.targetEmail||r.id),el('span',(states[r.effectiveStatus]||r.effectiveStatus)+' · '+date(r.expiresAt)),action('إدارة',()=>call('read',{licenseId:r.id})));
-     }else if(op==='templates')item.append(el('strong',r.name),el('span',r.method+' · '+r.tier),action('تحميل',()=>call('template-read',{id:r.id})));
-     else item.append(el('strong',r.action||r.code||'حدث'),el('span',date(r.at)),el('span',r.licenseId||r.code||''));
-     list.append(item);
-   }output.append(list);
+ for(const [key,label] of [['list','التراخيص'],['issue','إصدار جديد'],['settings','الإعدادات والسجلات']]){
+   const b=button(label,()=>{setView(key);if(key==='list'&&!selected&&!listRows.length)loadList();});tabButtons[key]=b;tabs.append(b);
+   views[key]=el('section',undefined,'license-view');views[key].hidden=key!=='list';panel.append(views[key]);
  }
- async function call(op,d){
-   if(busy||!panel.isConnected)return;
-   busy=true;buttons.forEach(b=>b.disabled=true);status.textContent='جارٍ التحقق…';output.replaceChildren();
-   // An issued code is intentionally only held in the current panel session.
-   secret.replaceChildren();
+ async function call(op,params,onResult,{silent=false}={}){
+   if(busy||!panel.isConnected)return false;
+   busy=true;panel.setAttribute('aria-busy','true');
+   const newlyDisabled=[];for(const b of panel.querySelectorAll('button'))if(!b.disabled){b.disabled=true;newlyDisabled.push(b);}
+   if(!silent)tell('جارٍ التحقق…');
    try{
-     const r=await request(op,d);if(!panel.isConnected)return;
-     if(r.license)showLicense(r.license);
-     if(r.code){const code=el('code',r.code);const copy=action('نسخ الكود',async()=>{try{await navigator.clipboard.writeText(r.code);status.textContent='تم نسخ الكود.';}catch{status.textContent='تعذر النسخ؛ انسخ الكود يدويًا.';}});secret.append(el('p','احفظ كود التفعيل الآن؛ لن يظهر مرة أخرى.'),code,copy);}
-     if(r.storage===true){output.append(el('p','التخزين: متصل · التوقيع: '+(r.signing?'جاهز':'غير جاهز')+' · محرك التحقق: '+(r.attestationRuntime?'متصل':'غير متصل')+' · ربط Google: '+(r.attestationConfigured?'مهيأ':'غير مهيأ')+' · التحقق: '+(r.attestationEnabled?'مفعل':'متوقف')+' · فحص الحالة: '+(r.statusEnabled?'مفعل':'متوقف')+' · محدد الطلبات: '+(r.rateLimitBinding?'موجود':'غير موجود')+' · الخدمة: '+(r.enabled?'مفعلة':r.ownerTestEnabled?'اختبار الإدارة فقط':'متوقفة')));}
-     if(r.minimumVersion!==undefined){minimum.value=r.minimumVersion??'';output.append(el('p',r.minimumVersion===null?'لم يتم تحديد سياسة الإصدار.':'أقل إصدار مسموح: '+r.minimumVersion));}
-     if(r.template){const t=r.template;templateId.value=r.id||t.id;templateName.value=t.name;method.value=t.method;policy.value=t.policy;tier.value=t.tier;devices.value=t.maxDevices;duration.value=t.durationMs/D;offline.value=t.offlineMs/H;activate.value=t.activationMs/D;start.value=t.start;method.onchange();output.append(el('p','تم تحميل القالب: '+t.name));}
-     if(Array.isArray(r.rows)){listedOp=op;next=r.next||null;showRows(op,r.rows);}else{listedOp=null;next=null;}
-     status.textContent='تم تأكيد العملية.';
-   }catch(e){if(panel.isConnected)status.textContent='لم تتم العملية: '+(labels[e.message]||String(e.message||e));}
-   finally{busy=false;buttons.forEach(b=>b.disabled=false);nextButton.disabled=!next;}
+     const result=await request(op,params);
+     if(!panel.isConnected)return false;
+     onResult?.(result);if(!silent)tell('تمت العملية بنجاح.');return true;
+   }catch(e){if(panel.isConnected)tell('لم تتم العملية: '+(labels[e.message]||'تعذر إتمام الطلب، راجع الاتصال وحاول مجددًا.'),true);return false;}
+   finally{busy=false;panel.removeAttribute('aria-busy');for(const b of newlyDisabled)if(b.isConnected)b.disabled=false;syncPaging();}
  }
- function btn(s,label,op,build,confirm=false,validate=null){
-   const b=action(label,()=>{if(validate&&!validate.reportValidity())return;if(confirm&&!window.confirm(label+'؟'))return;return call(op,build());});b.type='button';buttons.push(b);s.append(b);return b;
+ const listView=views.list,listWrap=el('div'),detailWrap=el('div');detailWrap.hidden=true;listView.append(listWrap,detailWrap);
+ const listHead=el('div',undefined,'license-toolbar');
+ const title=el('div');title.append(el('h3','التراخيص الحالية'),el('p','اختر رخصة لإدارتها','license-muted'));
+ listHead.append(title,button('+ إصدار جديد',()=>setView('issue'),true));listWrap.append(listHead);
+ const searchBar=el('div',undefined,'license-list-controls'),search=el('input');search.type='search';search.placeholder='بحث بالبريد أو المعرف';search.setAttribute('aria-label','بحث في التراخيص المعروضة');
+ searchBar.append(search,button('تحديث',()=>loadList()));listWrap.append(searchBar);
+ const listContainer=el('div',undefined,'license-list');const listPager=button('تحميل المزيد',()=>loadList(listNext,true));listPager.hidden=true;listWrap.append(listContainer,listPager);
+ let listLoaded=false;
+ function syncPaging(){listPager.hidden=!listNext;listPager.disabled=busy||!listNext;if(logMore){logMore.hidden=!logNext;logMore.disabled=busy||!logNext;}}
+ function renderList(){
+   const q=search.value.trim().toLowerCase();
+   const rows=q?listRows.filter(l=>[l.email,l.targetEmail,l.id].some(v=>String(v||'').toLowerCase().includes(q))):listRows;
+   listContainer.replaceChildren();
+   if(!rows.length){listContainer.append(el('p',q?'لا توجد نتائج مطابقة في التراخيص المحمّلة.':listLoaded?'لا توجد تراخيص بعد.':'جارٍ تحميل التراخيص…','license-empty'));return;}
+   for(const l of rows){
+     const item=el('article',undefined,'license-entry');
+     const main=el('div',undefined,'license-entry-main');main.append(el('strong',identity(l),'license-identity'),badge(l));
+     const meta=el('div',undefined,'license-meta');meta.append(el('span',tierText(l)),el('span',l.method==='gmail'?'Google بدون كود':'كود تفعيل'),el('span',(l.devices||[]).length+' / '+l.maxDevices+' جهاز'));
+     const footer=el('div',undefined,'license-entry-foot');footer.append(el('small',l.activatedAt==null?'مهلة التفعيل: '+date(l.activateBy):'الانتهاء: '+date(l.expiresAt)),button('عرض وإدارة',()=>openLicense(l.id),false,'license-compact'));
+     item.append(main,meta,footer);listContainer.append(item);
+   }
  }
- btn(issuer,'إصدار ترخيص','issue',options,true,f);
- btn(manage,'قراءة الترخيص','read',id);
- btn(manage,'تعليق','suspend',id,true);btn(manage,'استئناف','resume',id,true);btn(manage,'إلغاء نهائي','revoke',id,true);
- btn(manage,'تمديد','extend',()=>({...id(),durationMs:Number(extend.value)*D}),true);
- btn(manage,'ترقية إلى كامل','upgrade',()=>({...id(),durationMs:Number(extend.value)*D}),true);
- btn(manage,'فك ارتباط الجهاز','reset-device',()=>({...id(),deviceId:deviceId.value,overrideFixed:!!resetReason.value.trim(),reason:resetReason.value.trim()}),true);
- btn(manage,'تغيير الحساب','reset-gmail',()=>({...id(),email:newEmail.value.trim(),overrideFixed:!!resetReason.value.trim(),reason:resetReason.value.trim()}),true);
- btn(settings,'فحص جاهزية الخدمة','readiness',()=>({}));
- btn(settings,'قراءة سياسة الإصدار','policy-read',()=>({}));
- btn(settings,'تحديد أقل إصدار','policy',()=>({minimumVersion:Number(minimum.value)}),true);
- btn(settings,'حفظ قالب','template-save',()=>({...(templateId.value.trim()?{id:templateId.value.trim()}:{}),name:templateName.value,options:options()}),true);
- btn(settings,'تحميل قالب','template-read',()=>({id:templateId.value.trim()}));
- for(const [label,op] of [['قائمة التراخيص','licenses'],['قائمة القوالب','templates'],['سجل التفعيل والإدارة','history'],['أحداث الأمان','security']])btn(logs,label,op,()=>({cursor:null}));
- const nextButton=action('الصفحة التالية',()=>{if(next&&listedOp)call(listedOp,{cursor:next});});nextButton.disabled=true;logs.append(nextButton);
+ search.addEventListener('input',renderList);
+ function loadList(cursor=null,append=false){
+   selected=null;listWrap.hidden=false;detailWrap.hidden=true;
+   return call('licenses',{cursor},r=>{listLoaded=true;listRows=append?[...listRows,...(r.rows||[]).filter(x=>!listRows.some(old=>old.id===x.id))]:r.rows||[];listNext=r.next||null;renderList();},{silent:false});
+ }
+ function openLicense(id){return call('read',{licenseId:id},r=>{if(r.license)showLicense(r.license);});}
+ function showLicense(l){
+   selected=l;view='list';for(const [name,node] of Object.entries(views)){node.hidden=name!=='list';tabButtons[name].classList.toggle('active',name==='list');tabButtons[name].setAttribute('aria-pressed',String(name==='list'));}
+   listWrap.hidden=true;detailWrap.hidden=false;detailWrap.replaceChildren();
+   const head=el('div',undefined,'license-toolbar');head.append(button('رجوع للتراخيص',()=>{selected=null;listWrap.hidden=false;detailWrap.hidden=true;loadList();}),badge(l));detailWrap.append(head);
+   const summary=block(detailWrap,identity(l),tierText(l)+' · '+(l.method==='gmail'?'تفعيل بالبريد دون كود':'تفعيل بكود'));
+   const grid=el('dl',undefined,'license-facts');
+   for(const [label,value] of [['الأجهزة المرتبطة',(l.devices||[]).length+' / '+l.maxDevices],['تاريخ التفعيل',date(l.activatedAt)],['انتهاء الترخيص',date(l.expiresAt)+(l.expiresAt==null?' (يبدأ عند التفعيل)':'')],['آخر موعد للتفعيل',date(l.activateBy)],['مدة العمل دون إنترنت',l.offlineMs/H+' ساعة'],['سياسة الارتباط',policies[l.policy]?.[0]||l.policy],['انتظار تغيير الحساب',date(l.accountChangeAt)]]){
+     if(label==='انتظار تغيير الحساب'&&l.accountChangeAt==null)continue;
+     grid.append(el('dt',label),el('dd',value));
+   }summary.append(grid);
+   const technical=disclosure(summary,'المعرف الداخلي وتواريخ الإصدار','هذا المعرف للإدارة فقط، وليس كود التفعيل.');
+   const id=el('code',l.id,'license-id');technical.append(id,el('p','تاريخ الإصدار: '+date(l.issuedAt),'license-muted'));
+   let editing=null;
+   const actions=block(detailWrap,'إدارة الترخيص');
+   const bar=el('div',undefined,'license-actions');actions.append(bar);
+   const update=(op,data={})=>call(op,{licenseId:l.id,...data},r=>{if(r.license)showLicense(r.license);});
+   const confirm=(msg,fn)=>{if(window.confirm(msg))return fn();};
+   if(l.effectiveStatus==='revoked'){actions.append(el('p','هذا الترخيص ملغى نهائيًا ولا يمكن استعادته.','license-muted'));return;}
+   if(l.effectiveStatus==='suspended')bar.append(button('استئناف الترخيص',()=>confirm('استئناف هذا الترخيص؟',()=>update('resume')),true));
+   else if(l.effectiveStatus==='active')bar.append(button('إيقاف مؤقت',()=>confirm('إيقاف الترخيص مؤقتًا؟ سيتوقف الوصول عند التأكد من الحالة أو انتهاء الصلاحية المحلية.',()=>update('suspend'))));
+   const actionEditor=el('div',undefined,'license-action-editor');actions.append(actionEditor);
+   function chooseEditor(op){
+     if(busy)return;editing=op;actionEditor.replaceChildren();
+     const f=form(actionEditor);
+     if(op==='extend'||op==='upgrade'){
+       const duration=field(f,op==='upgrade'?'المدة الإضافية للترخيص الكامل بالأيام':'مدة التمديد بالأيام','number','30',[],{min:1,max:3650,required:true,step:1});
+       f.append(button(op==='upgrade'?'تأكيد الترقية':'تأكيد التمديد',()=>{if(!f.reportValidity())return;return confirm('تأكيد العملية بهذه المدة؟',()=>update(op,{durationMs:Number(duration.value)*D}));},true));
+     }else{
+       const device=op==='reset-device'?field(f,'الجهاز المطلوب فكه','select','',[['','اختر الجهاز'],...(l.devices||[]).filter(d=>d.releaseAt==null).map((d,i)=>[d.id,'جهاز '+(i+1)+' · آخر اتصال '+date(d.lastSeen)])],{required:true}):null;
+       const email=op==='reset-gmail'?field(f,'بريد Google الجديد','email','',[],{required:true}):null;
+       const allowed=op==='reset-device'?l.policy==='replace-device':l.policy==='replace-account';
+       f.append(el('p',op==='reset-device'?'سيُمنع الجهاز القديم بعد انتهاء تصريحه، ويصبح مكانه متاحًا للجهاز البديل.':'لن يعمل الحساب الجديد حتى انتهاء التصاريح الموقعة للحساب القديم.','license-muted'));
+       let override=null,reason=null;
+       if(!allowed){
+         const label=el('label',undefined,'license-check');override=el('input');override.type='checkbox';label.append(override,el('span','أوافق على تجاوز سياسة الارتباط الثابت لهذه الرخصة'));f.append(label);
+         reason=field(f,'سبب الاستثناء (إلزامي)','text','',[],{required:true,maxLength:200});
+       }
+       f.append(button(op==='reset-device'?'تأكيد فك الارتباط':'تأكيد تغيير الحساب',()=>{
+         if(!f.reportValidity()||(override&&!override.checked)){tell('يلزم تأكيد الاستثناء وكتابة سببه.',true);return;}
+         const data=op==='reset-device'?{deviceId:device.value}:{email:email.value.trim()};
+         if(override){data.overrideFixed=true;data.reason=reason.value.trim();if(!data.reason){tell('اكتب سبب الاستثناء.',true);return;}}
+         return confirm('تأكيد هذا التغيير؟ لن يُحذف أي سجل للعميل.',()=>update(op,data));
+       },true));
+     }
+     actionEditor.append(button('إلغاء',()=>{editing=null;actionEditor.replaceChildren();}));
+   }
+   bar.append(button('تمديد الصلاحية',()=>chooseEditor('extend')));
+   if(l.tier==='trial')bar.append(button('ترقية إلى كامل',()=>chooseEditor('upgrade')));
+   if((l.devices||[]).some(d=>d.releaseAt==null))bar.append(button('استبدال جهاز',()=>chooseEditor('reset-device')));
+   bar.append(button('تغيير الحساب',()=>chooseEditor('reset-gmail')));
+   const danger=disclosure(detailWrap,'إجراءات نهائية','الإلغاء النهائي لا يمكن التراجع عنه.');
+   danger.append(button('إلغاء الترخيص نهائيًا',()=>confirm('هل أنت متأكد من إلغاء الترخيص نهائيًا؟ لا يمكن استئنافه بعد ذلك.',()=>confirm('تأكيد نهائي للإلغاء؟',()=>update('revoke'))),false,'license-danger'));
+ }
+ // New license: essential fields first; advanced fields are visible on demand.
+ const issue=views.issue;
+ const issueTitle=block(issue,'ترخيص جديد','اختر طريقة التفعيل ثم حدد نوع ومدّة الترخيص.');
+ const issueForm=form(issueTitle);
+ const method=field(issueForm,'طريقة التفعيل','select','gmail',[['gmail','حساب Google — بدون كود'],['code','كود تفعيل']]);
+ const methodHelp=el('p','','license-muted');issueForm.append(methodHelp);
+ const email=field(issueForm,'بريد Google للعميل','email','',[],{autocomplete:'off'});
+ const basics=el('div',undefined,'license-two');issueForm.append(basics);
+ const tier=field(basics,'نوع الترخيص','select','trial',[['trial','تجريبي'],['full','كامل']]);
+ const devices=field(basics,'عدد الأجهزة','number','1',[],{min:1,max:100,step:1,required:true});
+ const duration=field(issueForm,'مدة الترخيص بالأيام','number','30',[],{min:1,max:3650,step:1,required:true});
+ const advanced=disclosure(issueForm,'خيارات متقدمة','تُترك الإعدادات الافتراضية آمنة؛ غيّرها فقط عند الحاجة.');
+ const policy=field(advanced,'سياسة الارتباط','select','fixed',Object.entries(policies).map(([v,l])=>[v,l[0]]));
+ const policyHelp=el('p',policies.fixed[1],'license-policy-help');advanced.append(policyHelp);
+ const offline=field(advanced,'العمل دون إنترنت (ساعات)','number','72',[],{min:1,max:720,step:1,required:true},'بعد هذه المدة يجب أن يتصل التطبيق للتحقق. لا تتجاوز مدة الترخيص.');
+ const activate=field(advanced,'مهلة التفعيل (أيام)','number','7',[],{min:1,max:365,step:1,required:true},'آخر موعد يمكن للعميل التفعيل فيه لأول مرة.');
+ const start=field(advanced,'بداية حساب المدة','select','activation',[['activation','من أول تفعيل للعميل'],['issue','من لحظة الإصدار']]);
+ const review=el('div',undefined,'license-review');issueForm.append(review);
+ const options=()=>({method:method.value,email:email.value.trim(),policy:policy.value,tier:tier.value,maxDevices:Number(devices.value),durationMs:Number(duration.value)*D,offlineMs:Number(offline.value)*H,activationMs:Number(activate.value)*D,start:start.value});
+ function refreshReview(){
+   if(Number(duration.value)>0&&Number(offline.value)>Number(duration.value)*24)offline.value=String(Math.min(720,Number(duration.value)*24));
+   email.required=method.value==='gmail';
+   methodHelp.textContent=method.value==='gmail'?'العميل يسجل الدخول بهذا البريد، ولا يحتاج أي كود.':'تستلم كودًا واحدًا ترسله للعميل. يمكن تقييده ببريد محدد اختياريًا.';
+   email.parentElement.querySelector('span').textContent=method.value==='gmail'?'بريد Google المرخّص':'البريد المسموح به (اختياري)';
+   email.setAttribute('aria-label',email.parentElement.querySelector('span').textContent);
+   policyHelp.textContent=policies[policy.value]?.[1]||'';
+   advanced.querySelector('summary').textContent='خيارات متقدمة · '+(policies[policy.value]?.[0]||'');
+   review.textContent=(tier.value==='trial'?'تجريبي':'كامل')+' · '+duration.value+' يوم · '+devices.value+' جهاز · '+(start.value==='activation'?'يبدأ عند التفعيل':'يبدأ عند الإصدار')+' · '+offline.value+' ساعة أوفلاين';
+ }
+ issueForm.addEventListener('input',refreshReview);issueForm.addEventListener('change',refreshReview);refreshReview();
+ const modal=el('dialog',undefined,'license-issued-dialog');modal.setAttribute('aria-label','نتيجة إصدار الترخيص');panel.append(modal);
+ let copyValue=null,wasCopied=false;
+ function closeIssued(force=false){
+   if(copyValue&&!wasCopied&&!force&&!window.confirm('لم تنسخ الكود بعد. إغلاق النافذة سيخفيه نهائيًا. إغلاق؟'))return;
+   copyValue=null;modal.replaceChildren();if(modal.open)modal.close();else modal.removeAttribute('open');
+ }
+ modal.addEventListener('cancel',e=>{e.preventDefault();closeIssued();});
+ function issued(r){
+   if(!r.license)return;
+   modal.replaceChildren();copyValue=typeof r.code==='string'&&r.code?r.code:null;wasCopied=false;
+   modal.append(el('div','✓','license-issued-check'),el('h3','تم إصدار الترخيص'));
+   if(copyValue){
+     modal.append(el('p','كود التفعيل — أرسله للعميل فقط.','license-muted'));
+     const input=el('textarea');input.readOnly=true;input.rows=2;input.value=copyValue;input.dir='ltr';input.setAttribute('aria-label','كود التفعيل');input.className='license-code-box';input.addEventListener('focus',()=>input.select());modal.append(input);
+     const copyState=el('p','احفظ الكود الآن؛ لن يُعرض مرة أخرى بعد الإغلاق.','license-code-hint');
+     const copyButton=button('نسخ كود التفعيل',async()=>{
+       if(!copyValue)return;
+       try{await navigator.clipboard.writeText(copyValue);wasCopied=true;copyButton.textContent='✓ تم نسخ الكود';copyState.textContent='تم النسخ. يمكنك إرساله إلى العميل.';}
+       catch{input.focus();input.select();copyState.textContent='تعذر النسخ تلقائيًا؛ انسخ الكود المحدد يدويًا.';}
+     },true,'license-copy');
+     modal.append(copyButton,copyState);
+   }else modal.append(el('p','تم ربط الترخيص بالبريد: '+identity(r.license)+' — يسجل العميل الدخول بالحساب دون كود.','license-muted'));
+   modal.append(el('p',tierText(r.license)+' · '+days(r.license.durationMs)+' · '+r.license.maxDevices+' جهاز','license-review'));
+   modal.append(button('عرض تفاصيل الترخيص',()=>{if(copyValue&&!wasCopied&&!window.confirm('هل حفظت الكود؟ لن يظهر مرة أخرى.'))return;closeIssued(true);showLicense(r.license);}),button('إغلاق',()=>closeIssued()));
+   if(typeof modal.showModal==='function')modal.showModal();else modal.setAttribute('open','');
+ }
+ issueForm.append(button('إصدار الترخيص',()=>{
+   if(!issueForm.checkValidity()){advanced.open=true;issueForm.reportValidity();return;}
+   const opts=options();if(opts.offlineMs>opts.durationMs){advanced.open=true;tell('مدة العمل دون إنترنت يجب ألا تتجاوز مدة الترخيص.',true);return;}
+   if(!window.confirm('إصدار الترخيص بهذه الإعدادات؟'))return;
+   return call('issue',opts,issued);
+ },true,'license-issue-submit'));
+ // Owner-only administrative functions are preserved, but no longer mixed with everyday issuance.
+ const settings=views.settings;
+ const ready=block(settings,'حالة الخدمة');const readyOutput=el('div',undefined,'license-result');ready.append(button('فحص جاهزية الخدمة',()=>call('readiness',{},r=>{
+   readyOutput.replaceChildren();
+   for(const [label,value] of [['التخزين',r.storage===true],['التوقيع',r.signing],['محرك التحقق',r.attestationRuntime],['ربط Google',r.attestationConfigured],['التحقق',r.attestationEnabled],['فحص الحالة',r.statusEnabled],['محدد الطلبات',r.rateLimitBinding]])readyOutput.append(el('p',label+': '+(value?'جاهز ✓':'غير جاهز')));
+   readyOutput.append(el('p','الخدمة: '+(r.enabled?'مفعلة':r.ownerTestEnabled?'اختبار الإدارة فقط':'متوقفة')));
+ })),readyOutput);
+ const policyBlock=disclosure(settings,'سياسة الإصدار','تغيير أقل إصدار يؤثر على كل الأجهزة؛ لا تغيّره دون قصد.');
+ const pf=form(policyBlock);const minimum=field(pf,'أقل رقم بناء مسموح','number','10',[],{min:1,max:2100000000,step:1,required:true});
+ const policyResult=el('p','','license-muted');pf.append(button('قراءة السياسة الحالية',()=>call('policy-read',{},r=>{minimum.value=r.minimumVersion??'';policyResult.textContent=r.minimumVersion==null?'لا توجد سياسة محددة.':'أقل إصدار مسموح: '+r.minimumVersion;})),button('حفظ السياسة',()=>{if(!pf.reportValidity()||!window.confirm('تغيير أقل إصدار مسموح؟'))return;return call('policy',{minimumVersion:Number(minimum.value)},r=>{policyResult.textContent='أقل إصدار مسموح: '+r.minimumVersion;});},true),policyResult);
+ const templateBlock=disclosure(settings,'قوالب إعدادات الترخيص','احفظ الإعدادات المختارة في نموذج الإصدار أو حمّل قالبًا محفوظًا.');
+ const tf=form(templateBlock),templateName=field(tf,'اسم القالب','text','',[],{maxLength:80});
+ const templateId=field(tf,'معرف قالب موجود (اختياري)','text','');
+ const templateResult=el('div',undefined,'license-result');
+ function readTemplate(id){return call('template-read',{id},r=>{
+   const t=r.template;if(!t)return;templateId.value=r.id||t.id;templateName.value=t.name;
+   method.value=t.method;policy.value=t.policy;tier.value=t.tier;devices.value=t.maxDevices;duration.value=t.durationMs/D;offline.value=t.offlineMs/H;activate.value=t.activationMs/D;start.value=t.start;refreshReview();
+   for(const [name,node] of Object.entries(views)){node.hidden=name!=='issue';tabButtons[name].classList.toggle('active',name==='issue');tabButtons[name].setAttribute('aria-pressed',String(name==='issue'));}view='issue';
+ });}
+ tf.append(button('حفظ إعدادات الإصدار كقالب',()=>{if(!templateName.value.trim()){tell('اكتب اسم القالب.',true);return;}if(!window.confirm('حفظ القالب بهذه الإعدادات؟'))return;return call('template-save',{...(templateId.value.trim()?{id:templateId.value.trim()}:{}),name:templateName.value,options:options()},r=>{templateResult.replaceChildren(el('p','تم حفظ القالب.'));});}),button('تحميل قالب بالمعرف',()=>{if(!templateId.value.trim()){tell('اختر قالبًا أو أدخل المعرف.',true);return;}return readTemplate(templateId.value.trim());}),templateResult);
+ const logs=block(settings,'السجلات والقوالب');const logBar=el('div',undefined,'license-actions'),logOutput=el('div',undefined,'license-result');
+ let logMore;
+ function showLogs(op,rows,append=false){if(!append)logOutput.replaceChildren();if(!rows.length&&!append)logOutput.append(el('p','لا توجد نتائج.','license-empty'));for(const r of rows){
+   const item=el('article',undefined,'license-log-row');
+   if(op==='templates')item.append(el('strong',r.name),el('small',(r.method==='gmail'?'Google':'كود')+' · '+tierText(r)),button('تحميل',()=>readTemplate(r.id)));
+   else item.append(el('strong',r.action||r.code||'حدث'),el('small',date(r.at)),el('small',r.licenseId||r.code||''));
+   logOutput.append(item);
+ }}
+ function loadLogs(op,cursor=null,append=false){return call(op,{cursor},r=>{logKind=op;logNext=r.next||null;showLogs(op,r.rows||[],append);});}
+ for(const [label,op] of [['القوالب','templates'],['سجل التفعيل والإدارة','history'],['أحداث الأمان','security']])logBar.append(button(label,()=>loadLogs(op)));
+ logMore=button('تحميل المزيد',()=>loadLogs(logKind,logNext,true));logMore.hidden=true;logs.append(logBar,logOutput,logMore);
+ setView('list');renderList();queueMicrotask(()=>{if(panel.isConnected)loadList();});
  return panel;
 }
