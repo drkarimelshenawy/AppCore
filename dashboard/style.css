@@ -330,3 +330,42 @@ body{font-size:13px;line-height:1.55}
 .notice-wizard-nav::before{inset-inline:16.667%}
 .notice-wizard-actions button:only-child,.notice-wizard-actions button:not([hidden]):first-child:last-child{grid-column:1/-1}
 .notice-wizard-actions:has(>button[hidden])>button:not([hidden]){grid-column:1/-1}
+
+/* Distinguish the global workspace from the selected application's own shell.
+   Both scoped surfaces deliberately use the same color, independent of day/night.
+   The AppCore brand bar and app functional permissions remain unchanged. */
+body.appcore-home .workspace-footer,body.appcore-home .mobile-dock,body.app-scoped .workspace-footer{display:none}
+body.app-scoped{--app-shell:#173c5b;--app-shell-mid:#205579;--app-shell-ink:#fff;--app-shell-sub:#d9e8f3;--app-shell-line:#ffffff32;--app-shell-selected:#ffffff24;--app-shell-highlight:#85d5ff}
+body[data-app-scope="3al-tabloh"]{--app-shell:#192f4c;--app-shell-mid:#294b72;--app-shell-highlight:#ffcc8b}
+body[data-app-scope="cashtracker"]{--app-shell:#10483f;--app-shell-mid:#186456;--app-shell-highlight:#a4f2cd}
+body[data-app-scope="exmore"]{--app-shell:#173857;--app-shell-mid:#225780;--app-shell-highlight:#9bdeff}
+body[data-app-scope="hatchtracker"]{--app-shell:#443b62;--app-shell-mid:#60527d;--app-shell-highlight:#ebdcff}
+body[data-app-scope="sona3"]{--app-shell:#173e62;--app-shell-mid:#245f83;--app-shell-highlight:#a4e6ff}
+/* App identity, compact enough not to push its working area off the screen. */
+.app-scoped .compact-app-heading{background:linear-gradient(105deg,var(--app-shell),var(--app-shell-mid));border:1px solid var(--app-shell-line);border-radius:14px;padding:12px 15px;color:var(--app-shell-ink);margin-bottom:12px;gap:10px}
+.app-scoped .compact-app-heading h1{color:var(--app-shell-ink);line-height:1.4;font-weight:750}
+.app-scoped .compact-app-heading p:not(.eyebrow){color:var(--app-shell-sub);font-weight:400}
+.app-scoped .compact-app-heading>.app-avatar{border:1px solid var(--app-shell-line);background:#fff;border-radius:11px;width:48px;height:48px}
+.app-scoped .compact-app-heading .app-back{color:var(--app-shell-ink);background:#ffffff12;border:1px solid var(--app-shell-line);font-weight:600;min-height:38px}
+.app-scoped .compact-app-heading .app-back:hover{background:#ffffff24}
+.app-scoped .compact-app-heading .app-back .ui-icon{color:var(--app-shell-ink);transform:scaleX(-1)}
+@media(min-width:851px){
+ .app-scoped .app-section-navigation{background:var(--app-shell);border:1px solid var(--app-shell-line);padding:6px;border-radius:12px}
+ .app-scoped .app-section-strip>button{background:transparent;color:var(--app-shell-sub);border-color:transparent;font-weight:600}
+ .app-scoped .app-section-strip>button[aria-selected=true]{background:var(--app-shell-selected);color:var(--app-shell-ink);border-color:var(--app-shell-line)}
+}
+@media(max-width:850px){
+ body.appcore-home .workspace{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+ .app-scoped .compact-app-heading{padding:10px 11px;gap:9px;margin:0 0 12px}
+ .app-scoped .compact-app-heading>.app-avatar{width:44px;height:44px}
+ .app-scoped .compact-app-heading h1{font-size:18px;line-height:1.35}
+ .app-scoped .compact-app-heading p:not(.eyebrow){font-size:10px}
+ .app-scoped .compact-app-heading .app-back{font-size:10px;min-height:36px;padding:6px 8px}
+ .app-scoped .app-section-navigation{background:var(--app-shell);color:var(--app-shell-ink);border-top:1px solid var(--app-shell-line);box-shadow:0 -4px 14px #07152633;padding-top:5px}
+ .app-scoped .app-section-navigation[data-view] .app-section-strip>button{color:var(--app-shell-sub);border-radius:9px;min-height:51px;padding:4px 2px;position:relative}
+ .app-scoped .app-section-navigation[data-view] .app-section-strip>button[aria-selected=true],.app-scoped .app-section-navigation[data-view] .app-section-more-toggle[aria-current=page],.app-scoped .app-section-navigation[data-view] .app-section-more-toggle[aria-expanded=true]{color:#fff;background:var(--app-shell-selected);font-weight:750}
+ .app-scoped .app-section-navigation[data-view] .app-section-strip>button[aria-selected=true]::after,.app-scoped .app-section-navigation[data-view] .app-section-more-toggle[aria-current=page]::after{position:absolute;content:"";width:16px;height:2px;background:var(--app-shell-highlight);border-radius:2px;bottom:2px;inset-inline-start:calc(50% - 8px)}
+ .app-scoped .app-section-more-panel:not([hidden]){border-color:var(--app-shell-line);padding:7px 0 9px}
+ .app-scoped .app-section-more-panel button{color:var(--app-shell-ink);border:1px solid var(--app-shell-line);background:#ffffff12}
+ .app-scoped .app-section-more-panel button[aria-current=page]{color:var(--app-shell-ink);background:var(--app-shell-selected);border-color:var(--app-shell-highlight)}
+}

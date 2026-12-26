@@ -28,6 +28,9 @@ try{
   assert.equal(await page.locator('.app-list-row').count(),4);
   const hatchIcon=page.locator('img[data-hatchtracker-icon]').first();assert.match(await hatchIcon.getAttribute('src'),/hatchtracker\.png$/);await hatchIcon.evaluate(n=>n.decode());
   assert.equal(await page.locator('.quick-section button').count(),4);
+  assert.equal(await page.locator('.workspace-footer').isVisible(),false);
+  assert.equal(await page.locator('.mobile-dock').isVisible(),false);
+  assert.equal(await page.locator('body').getAttribute('data-app-scope'),null);
   assert.equal(await page.locator('.overview-lead h1').evaluate(e=>getComputedStyle(e).color),'rgb(242, 248, 255)');
   assert.equal(await page.locator('meta[name=theme-color]').getAttribute('content'),'#0b1322');
   assert.equal(await page.locator('.minimal-header').evaluate(e=>Math.round(e.getBoundingClientRect().height)),56);
@@ -49,6 +52,11 @@ try{
   await page.locator('.app-list-row').first().click();assert.match(await page.evaluate(()=>location.hash),/^#exmore/);
   await page.locator('.app-overview').waitFor();assert.equal(await page.locator('.overview-tiles .overview-tile').count(),3);await page.locator('.app-back').click();await page.locator('.app-list-row').nth(1).click();
   const strip=page.locator('.app-section-strip');
+  assert.equal(await page.locator('body').getAttribute('data-app-scope'),'3al-tabloh');
+  assert.equal(await page.locator('.workspace-footer').isVisible(),false);
+  assert.equal(await page.locator('.compact-app-heading h1').evaluate(e=>getComputedStyle(e).color),'rgb(255, 255, 255)');
+  assert.ok(await page.locator('.compact-app-heading').evaluate(e=>getComputedStyle(e).backgroundImage.includes('gradient')));
+  assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(25, 47, 76)');
   assert.equal(await page.locator('.nav-item').count(),8);assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).position),width<=850?'fixed':'sticky');
   assert.equal(await strip.count(),1);assert.equal(await page.locator('.app-more').count(),0);
   assert.equal(await strip.locator('[role=tab]').count(),9);
@@ -103,7 +111,9 @@ try{
   assert.equal(await page.locator('.notification-history-view').isVisible(),true);
   await page.locator('.notification-view-switch').getByRole('button',{name:'فحص الجاهزية'}).click();
   assert.equal(await page.locator('.notification-readiness-view').isVisible(),true);
-  await page.locator('.app-back').click();if(width<=850)assert.equal(await page.locator('.mobile-dock').isVisible(),true);await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();
+  await page.locator('.app-back').click();if(width<=850)assert.equal(await page.locator('.mobile-dock').isVisible(),true);assert.equal(await page.locator('body').getAttribute('data-app-scope'),null);await page.locator('.app-list-row').filter({hasText:'HatchTracker'}).click();
+  assert.equal(await page.locator('body').getAttribute('data-app-scope'),'hatchtracker');
+  assert.equal(await page.locator('.app-section-navigation').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(68, 59, 98)');
   await page.locator('.app-section-strip').getByRole('tab',{name:'الأجهزة والحسابات',exact:true}).click();
   await page.getByText('android · بناء 5',{exact:true}).waitFor();
   assert.equal(await page.getByText('وضع الصيانة',{exact:true}).count(),0);
