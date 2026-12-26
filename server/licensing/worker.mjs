@@ -42,10 +42,12 @@ async function verifyDevice(env,d,c,app,uid,appCheck){
   return deviceId;
 }
 async function admin({store,app,action,d,identity,now}){
-  if(['history','security','templates'].includes(action)){
+  if(['history','security','templates','licenses'].includes(action)){
     if(typeof store.list!=='function')fail('query_unavailable',503);
-    return store.list({history:'Audit',security:'Security',templates:'Templates'}[action],app,d.cursor??null);
+    const page=await store.list({history:'Audit',security:'Security',templates:'Templates',licenses:'Licenses'}[action],app,d.cursor??null);
+    return action==='licenses'?{...page,rows:page.rows.map(l=>visible(l,now))}:page;
   }
+  if(action==='policy-read')return store.transaction(async tx=>({minimumVersion:(await tx.get(policies(app)))?.minimumVersion??null}));
   if(action==='issue'){
     const id=random(),code=d.method==='code'?random():null;
     const l=issueLicense(id,app,d,now);
@@ -104,10 +106,12 @@ export function createWorker(deps={}){
     const m=/^\/v1\/(admin\/)?apps\/([a-z0-9-]+)\/([a-z-]+)$/.exec(new URL(req.url).pathname);
     if(!m||!Object.hasOwn(APPS,m[2]))return reply({error:'not_found'},404);
     app=m[2];action=m[3];isAdmin=!!m[1];
+    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security']:['challenge','activate','renew'];
+    if(!allowed.includes(action))return reply({error:'not_found'},404);
     if(origin&&(!isAdmin||!ORIGINS.has(origin)))fail('origin_denied',403);
     if(req.method==='OPTIONS'&&isAdmin&&ORIGINS.has(origin))return new Response(null,{status:204,headers});
     if(req.method!=='POST')fail('method_not_allowed',405);
-    if(env.LICENSING_ENABLED!=='true')fail('licensing_disabled',503);
+    if(env.LICENSING_ENABLED!=='true'&&!(isAdmin&&action==='readiness'))fail('licensing_disabled',503);
     const d=await body(req),now=clock();
     identity=await (deps.verifyUser??verifyAccountUser)(bearer(req),env.LICENSING_FIREBASE_API_KEY,fetchImpl,Math.floor(now/1000));
     let appCheck;
@@ -116,11 +120,16 @@ export function createWorker(deps={}){
       appCheck=req.headers.get('X-Firebase-AppCheck');
       if(await (deps.verifyApp??verifyAccountApp)(appCheck,fetchImpl,Math.floor(now/1000))!==APPS[app])fail('wrong_application',403);
     }
-    store=deps.store??firestoreStore({token:await gatewayToken(env,fetchImpl),appCheck,fetchImpl});
     if(!isAdmin){
       const limiter=deps.limiter??env.LICENSING_RATE_LIMITER;
       if(!limiter?.limit)fail('rate_limiter_unconfigured',503);
       if((await limiter.limit({key:app+':'+identity.uid})).success!==true)fail('rate_limited',429);
+    }
+    store=deps.store??firestoreStore({token:await gatewayToken(env,fetchImpl),appCheck,fetchImpl});
+    if(isAdmin&&action==='readiness'){
+      const policy=await store.transaction(tx=>tx.get(policies(app)));
+      let signing=false;try{await signLease({diagnostic:true},env);signing=true;}catch{}
+      return reply({enabled:env.LICENSING_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding:typeof env.ATTESTATION_VERIFIER?.fetch==='function',rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
     }
     if(isAdmin)return reply(await admin({store,app,action,d,identity,now}));
     if(action==='challenge'){

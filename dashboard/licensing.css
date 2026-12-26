@@ -1,0 +1,11 @@
+.license-section{margin-block:1.25rem;padding-block:1rem;border-top:1px solid color-mix(in srgb,currentColor 16%,transparent)}
+.license-section h3{margin:0 0 .85rem;font-size:1.1rem}
+.license-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.8rem;margin-bottom:1rem}
+.license-fields label{display:flex;flex-direction:column;gap:.35rem;min-width:0}
+.license-fields input,.license-fields select{width:100%;box-sizing:border-box;min-width:0}
+.license-section>button{margin:.25rem}
+.license-section dl{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,2fr);gap:.5rem;margin-block:1rem}
+.license-section dd{margin:0;overflow-wrap:anywhere}
+.license-result-row{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem;justify-content:space-between;padding:.65rem;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent);overflow-wrap:anywhere}
+.license-result-row strong{min-width:0;overflow-wrap:anywhere}
+.license-section code{display:inline-block;max-width:100%;overflow-wrap:anywhere;direction:ltr;user-select:all}

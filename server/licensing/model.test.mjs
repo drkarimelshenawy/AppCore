@@ -112,3 +112,24 @@ test('Firestore adapter uses read versions, retries conflicts, and scopes histor
  assert.equal((await store.list('Audit','cashtracker')).rows[0].action,'issue');
  await assert.rejects(()=>store.transaction(tx=>tx.get('apps/private')),/invalid_storage_path/);
 });
+
+test('owner can list licenses with computed expiration and read policy; non-owner denied',async()=>{
+ const store=memory(),env={LICENSING_ENABLED:'true',LICENSING_OWNER_UID:'owner'};
+ const expired=issueLicense('x'.repeat(32),'cashtracker',cfg,now);
+ store.list=async(kind,app,cursor)=>{assert.equal(kind,'Licenses');assert.equal(app,'cashtracker');assert.equal(cursor,null);return {rows:[expired],next:null};};
+ const worker=createWorker({store,now:()=>now+day,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'user',email:'owner@example.com'})});
+ const call=async(op,body={},owner=true)=>{const r=await worker.fetch(new Request('https://x/v1/admin/apps/cashtracker/'+op,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:JSON.stringify(body)}),env);return [r.status,await r.json()]};
+ assert.deepEqual(await call('policy-read'),[200,{minimumVersion:null}]);
+ assert.equal((await call('policy',{minimumVersion:10}))[0],200);
+ assert.deepEqual(await call('policy-read'),[200,{minimumVersion:10}]);
+ assert.equal((await call('licenses'))[1].rows[0].effectiveStatus,'activation_expired');
+ assert.equal((await call('licenses',{},false))[0],403);
+});
+
+test('owner-only readiness works while disabled and does not issue a lease or modify state',async()=>{
+ const store=memory(),env={LICENSING_ENABLED:'false',LICENSING_OWNER_UID:'owner'};
+ const w=createWorker({store,verifyUser:async t=>({uid:t.startsWith('owner')?'owner':'user',email:'owner@example.com'})});
+ async function call(op,owner=true){const r=await w.fetch(new Request('https://x/v1/admin/apps/cashtracker/'+op,{method:'POST',headers:{Authorization:'Bearer '+(owner?'owner':'user')+'.t.t','Content-Type':'application/json'},body:'{}'}),env);return [r.status,await r.json()]}
+ assert.deepEqual(await call('readiness'),[200,{enabled:false,storage:true,minimumVersion:null,signing:false,attestationBinding:false,rateLimitBinding:false}]);
+ assert.equal((await call('readiness',false))[0],403);assert.equal((await call('issue'))[0],503);assert.equal(store.data.size,0);
+});

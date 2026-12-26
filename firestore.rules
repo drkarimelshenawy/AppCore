@@ -956,7 +956,7 @@ service cloud.firestore {
       'licensingPolicies','licensingAudit','licensingTemplates','licensingSecurity'];
     allow update: if licensingGateway() && validLicensingRecord() && collection in [
       'licensingLicenses','licensingEmails','licensingChallenges','licensingPolicies','licensingTemplates'];
-    allow list: if licensingGateway() && collection in ['licensingAudit','licensingSecurity','licensingTemplates']
+    allow list: if licensingGateway() && collection in ['licensingAudit','licensingSecurity','licensingTemplates','licensingLicenses']
       && request.query.limit <= 51;
     allow delete: if false;
   }

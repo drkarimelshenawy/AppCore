@@ -849,7 +849,7 @@ window.appcoreLicensing=async(action,data)=>{
   if(!ready||user?.uid!==owner||!LICENSE_API||!/^https:\/\/appcore-licensing\.dr-karimelshenawy\.workers\.dev$/.test(LICENSE_API))throw Error('licensing_unavailable');
   if(!/^[a-z-]+$/.test(action))throw Error('invalid_action');
   const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
-  const r=await fetch(LICENSE_API+'/v1/admin/apps/cashtracker/'+action,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),redirect:'error'});
+  const r=await fetch(LICENSE_API+'/v1/admin/apps/cashtracker/'+action,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(35000)});
   const d=await r.json();if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
   if(!r.ok)throw Error(d.error||'licensing_unavailable');return d;
 };

@@ -10,3 +10,8 @@ LICENSING_ENABLED = "false"
 # [[services]]
 # binding = "ATTESTATION_VERIFIER"
 # service = "appcore-attestation-bridge"
+# Choose an unused namespace ID in the account before deployment.
+# [[ratelimits]]
+# name = "LICENSING_RATE_LIMITER"
+# namespace_id = "80261"
+# simple = { limit = 12, period = 60 }

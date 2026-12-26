@@ -1,0 +1,28 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+test('dashboard lists, selects license and device, issues code once; disabled state never calls API',async()=>{
+ const {licensingPanel}=await import(process.env.APPCORE_PANEL_MODULE||'../dashboard/licensing.mjs');
+ const dom=new JSDOM('<main></main>');
+ const {document}=dom.window;global.window=dom.window;window.confirm=()=>true;
+ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+ const card=(title,description)=>{const e=el('section');e.append(el('h2',title),el('p',description));return e;};
+ const action=(label,cb)=>{const e=el('button',label);e.type='button';e.onclick=cb;return e;};
+ const calls=[],id='a'.repeat(32),device='b'.repeat(64),day=86400000;
+ const license={id,method:'code',effectiveStatus:'active',email:'user@example.com',maxDevices:1,devices:[{id:device,leaseUntil:day}],offlineMs:day,issuedAt:0,expiresAt:2*day};
+ const request=async(op,data)=>{calls.push([op,data]);if(op==='licenses')return {rows:[license],next:'cursor'};if(op==='issue')return {license,code:'test-code'};return {license};};
+ const root=document.querySelector('main');
+ root.append(licensingPanel({el,card,action,connected:true,request,endpointConfigured:false}));
+ assert.match(root.textContent,/غير منشورة/);assert.equal(calls.length,0);root.replaceChildren();
+ root.append(licensingPanel({el,card,action,connected:true,request,endpointConfigured:true}));
+ const click=async label=>{const b=[...root.querySelectorAll('button')].find(x=>x.textContent===label);assert.ok(b,label);b.click();await new Promise(r=>setImmediate(r));};
+ await click('قائمة التراخيص');assert.equal(calls.at(-1)[0],'licenses');
+ await click('الصفحة التالية');assert.equal(calls.at(-1)[1].cursor,'cursor');
+ await click('إدارة');assert.equal(calls.at(-1)[1].licenseId,id);
+ root.querySelector('[aria-label="الجهاز المطلوب فك ارتباطه"]').value=device;
+ root.querySelector('[aria-label="سبب تجاوز الارتباط الثابت (عند الضرورة)"]').value='reason';
+ await click('فك ارتباط الجهاز');assert.equal(calls.at(-1)[1].deviceId,device);assert.equal(calls.at(-1)[1].overrideFixed,true);
+ await click('إصدار ترخيص');assert.match(root.textContent,/test-code/);
+ await click('قراءة الترخيص');assert.doesNotMatch(root.textContent,/test-code/);
+ dom.window.close();delete global.window;
+});

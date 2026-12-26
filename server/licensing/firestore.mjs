@@ -11,7 +11,7 @@ export function firestoreStore({token,appCheck,fetchImpl=fetch}){
     return fetchImpl(url,{...options,headers,redirect:'error',signal:AbortSignal.timeout(10000)});
   }
   return {async list(kind,app,cursor=null){
-    if(!['Audit','Security','Templates'].includes(kind)||!/^[a-z0-9-]{1,50}$/.test(app))fail('invalid_query',400);
+    if(!['Audit','Security','Templates','Licenses'].includes(kind)||!/^[a-z0-9-]{1,50}$/.test(app))fail('invalid_query',400);
     const collectionId='licensing'+kind;
     if(cursor!==null)checked(collectionId+'/'+cursor);
     const query={from:[{collectionId}],where:{fieldFilter:{field:{fieldPath:'scope'},op:'EQUAL',value:{stringValue:app}}},orderBy:[{field:{fieldPath:'__name__'},direction:'DESCENDING'}],limit:51,...(cursor?{startAt:{values:[{referenceValue:name+collectionId+'/'+cursor}],before:false}}:{})};
@@ -37,6 +37,7 @@ export function firestoreStore({token,appCheck,fetchImpl=fetch}){
         async put(path,value){checked(path);if(!reads.has(path))await tx.get(path);writes.set(path,structuredClone(value));}
       };
       const result=await fn(tx);
+      if(!writes.size)return result; // read-only operations do not issue a write commit
       const operations=[...reads].map(([path,doc])=>{
         const currentDocument=doc?{updateTime:doc.updateTime}:{exists:false};
         return writes.has(path)?{update:{name:name+path,fields:{data:{stringValue:JSON.stringify(writes.get(path))},...(writes.get(path)?.app?{scope:{stringValue:writes.get(path).app}}:{})}},currentDocument}:{verify:name+path,currentDocument};
