@@ -9,6 +9,7 @@ function selected(a){const v=Array.isArray(a.modules)?a.modules.filter(m=>Object
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function card(title,detail){const n=el('section',undefined,'card');n.append(el('h2',title),el('p',detail));return n;}
 const pages=[
+ ['licensing','التراخيص','Licensing','shield'],
  ['accounts','الحسابات المسجلة','Registered Accounts','shield'],
  ['updates','التحديثات','Updates','download'],['followup','المتابعة','Monitoring','pulse'],['advanced','الأدوات المتقدمة','Advanced tools','terminal'],['devices','الأجهزة والحسابات','Devices & Accounts','device'],['remote','التحكم عن بُعد','Remote controls','settings'],
  ['keepalive','حارس استمرارية الخدمات','Smart Active Keep-Alive','workflow'],
@@ -64,7 +65,7 @@ function heading(title,detail,english){const n=el('div',undefined,'page-heading'
 function grid(cards,cls='card-grid'){const n=el('div',undefined,cls);n.append(...cards.filter(Boolean));return n}
 function metric(label,value,ico,detail){const n=el('section',undefined,'card metric-card'),r=el('div',undefined,'metric-icon');r.append(el('p',label),icon(ico));n.append(r,el('div',String(value),'metric'),el('small',detail));return n}
 function sectionHeading(label){const n=el('div',undefined,'section-heading');n.append(el('h2',label));main.append(n);return n}
-const dailyNav=[['overview','الرئيسية'],['apps','التطبيقات'],['updates','التحديثات'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['followup','الخدمات'],['logs','سجل العمليات'],['settings','الإعدادات']];
+const dailyNav=[['licensing','التراخيص'],['overview','الرئيسية'],['apps','التطبيقات'],['updates','التحديثات'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['followup','الخدمات'],['logs','سجل العمليات'],['settings','الإعدادات']];
 function fold(title,...nodes){const d=el('details',undefined,'daily-fold');d.append(el('summary',title),...nodes.filter(Boolean));return d}
 function stack(nodes){const d=el('div',undefined,'daily-stack');d.append(...nodes.filter(Boolean));return d}
 function step(n,title,...nodes){const box=el('section',undefined,'daily-step'),h=el('div',undefined,'daily-step-heading');h.append(el('span',String(n),'daily-step-number'),el('h2',title));box.append(h,...nodes.filter(Boolean));return box}
@@ -421,6 +422,7 @@ function show(key){active=key;updateMobileDock(key);main.replaceChildren();for(c
  }
  if(key==='keepalive'){main.append(connected?keepAlivePanel():empty('سجل الدخول بحساب المالك.'));return;}
  if(key==='monitor'){main.append(grid([publicHealthPanel(),healthSummary(),connected&&apps.some(x=>x.id==='sona3')?sona3AlertPanel():null]));return}
+ if(key==='licensing'){const placeholder=card('التراخيص','جارٍ تحميل الوحدة…');main.append(placeholder);import('./licensing.mjs').then(({licensingPanel})=>{if(active==='licensing'&&placeholder.isConnected)placeholder.replaceWith(licensingPanel({el,card,action,connected,request:(op,d)=>window.appcoreLicensing(op,d)}));}).catch(()=>{if(placeholder.isConnected)placeholder.replaceChildren(el('p','تعذر تحميل وحدة التراخيص.'));});return}
  if(key==='settings'){main.append(settingsPanel(),fold('الأدوات الفنية',action('فتح الأدوات المتقدمة',()=>navigate('advanced')),action('التحكم عن بُعد',()=>navigate('remote')),action('التحليلات المتاحة',()=>navigate('analytics'))),connected?fold('حالة التكاملات الخارجية',externalStatusPanel()):empty('سجل الدخول لعرض التكاملات.'));return}
  if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
  const target=useAppPicker(key,key==='analytics'?x=>appTabs(x).some(([k])=>k==='analytics'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?x=>appTabs(x).some(([k])=>k==='operations'):()=>true);if(!target)return;
@@ -1171,3 +1173,4 @@ function hatchtrackerSection(kind){
  async function perform(op,input,prompt){if(busy||!confirmScoped({name:'HatchTracker'},prompt))return;busy=true;const controls=[...p.querySelectorAll('button,input,textarea')].map(n=>[n,n.disabled]);for(const [n] of controls)n.disabled=true;try{await window.appcoreHatchtrackerPilot(op,{...input,confirm:true});await refresh()}catch{status.textContent='تعذر تأكيد العملية؛ حدّث الحالة.'}finally{busy=false;for(const [n,disabled] of controls)if(n.isConnected)n.disabled=disabled;load.disabled=false}}
  queueMicrotask(refresh);return p;
 }
+

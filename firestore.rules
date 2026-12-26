@@ -937,6 +937,27 @@ service cloud.firestore {
     allow get: if !exists(/databases/$(database)/documents/simpleReleases/hatchtracker_android_pilot)||(resource.data.projectId=='hatchtracker'&&resource.data.platform=='android'&&resource.data.channel=='pilot'&&resource.data.state=='published'&&resource.data.mode=='optional');
     allow update: if owner()&&resource.data.projectId=='hatchtracker'&&resource.data.platform=='android'&&resource.data.channel=='pilot'&&resource.data.state=='published'&&request.resource.data.stopped==true&&request.resource.data.revision==resource.data.revision+1&&request.resource.data.updatedAt==request.time&&request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stopped','revision','updatedAt']);
   }
+  // Licensing Worker uses its own custom Firebase principal. Never reuse the account gateway.
+  function licensingGateway() {
+    return request.auth != null && request.auth.token.firebase.sign_in_provider == 'custom'
+      && request.auth.token.licensingGateway == true;
+  }
+  function validLicensingRecord() {
+    return request.resource.data.keys().hasOnly(['data'])
+      && request.resource.data.data is string && request.resource.data.data.size() <= 750000;
+  }
+  match /{collection}/{id} {
+    allow get: if licensingGateway() && collection in [
+      'licensingLicenses','licensingCodes','licensingEmails','licensingChallenges',
+      'licensingPolicies','licensingAudit','licensingTemplates'];
+    allow create: if licensingGateway() && validLicensingRecord() && collection in [
+      'licensingLicenses','licensingCodes','licensingEmails','licensingChallenges',
+      'licensingPolicies','licensingAudit','licensingTemplates'];
+    allow update: if licensingGateway() && validLicensingRecord() && collection in [
+      'licensingLicenses','licensingEmails','licensingChallenges','licensingPolicies','licensingTemplates'];
+    allow list, delete: if false;
+  }
   match /{document=**} { allow read, write: if false; }
  }
 }
+

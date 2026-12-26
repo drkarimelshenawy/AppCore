@@ -1,3 +1,4 @@
+import {LICENSE_API} from './licensing-config.mjs';
 import {alTablohManagementStore} from './altabloh-management.mjs';
 import {broadcastStore} from './broadcast-store.mjs?v=cashtracker-notice-presentation-1';
 import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=operation-timeline-4';
@@ -839,4 +840,16 @@ window.appcoreHatchtrackerPilot=async(action,input={})=>{
  if(action==='maintenance'){if(typeof input.active!=='boolean')throw Error('Invalid maintenance');tx.set(target,{schemaVersion:1,projectId:'hatchtracker',platform:'android',revision:revision+1,expiresAt:Date.now()+21600000,maintenance:input.active,flags:{}})}
  else if(action==='bulletin'){if(typeof input.active!=='boolean'||typeof input.title!=='string'||!input.title.trim()||input.title.length>100||typeof input.body!=='string'||!input.body.trim()||input.body.length>1000)throw Error('Invalid announcement');tx.set(target,{appId:'hatchtracker',title:input.title.trim(),body:input.body.trim(),active:input.active,revision:revision+1,updatedAt:serverTimestamp()})}
  else{if(!old.exists())throw Error('No release');tx.update(target,{stopped:true,revision:revision+1,updatedAt:serverTimestamp()})}});check();
+};
+
+
+// Uses the existing admin session; never send credentials to an arbitrary URL.
+window.appcoreLicensing=async(action,data)=>{
+  const user=auth.currentUser,ticket=generation;
+  if(!ready||user?.uid!==owner||!LICENSE_API||!/^https:\/\/appcore-licensing\.dr-karimelshenawy\.workers\.dev$/.test(LICENSE_API))throw Error('licensing_unavailable');
+  if(!/^[a-z-]+$/.test(action))throw Error('invalid_action');
+  const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
+  const r=await fetch(LICENSE_API+'/v1/admin/apps/cashtracker/'+action,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),redirect:'error'});
+  const d=await r.json();if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
+  if(!r.ok)throw Error(d.error||'licensing_unavailable');return d;
 };

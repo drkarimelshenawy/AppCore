@@ -1,0 +1,9 @@
+# Example only. Never deploy until acceptance gates in docs/licensing-phase1.md pass.
+name = "appcore-licensing"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+[vars]
+LICENSING_ENABLED = "false"
+# Bind ATTESTATION_VERIFIER to the reviewed internal service before enabling.
+# Provide signing key, key ID, dedicated Firebase refresh token/API key and
+# owner UID through Worker secrets, NOT this repository.
