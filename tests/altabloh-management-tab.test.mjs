@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const source=fs.readFileSync('dashboard/app.js','utf8');
 function mock(label){
- return {label, children:[], classList:{add(){}},attrs:{},append(...xs){this.children.push(...xs)},prepend(){},setAttribute(k,v){this.attrs[k]=v}};
+ return {label, children:[], dataset:{}, classList:{add(){}},attrs:{},append(...xs){this.children.push(...xs)},prepend(){},setAttribute(k,v){this.attrs[k]=v}};
 }
 const strip=(id,current='summary')=>{
  const main=mock(), visits=[], elements=[];

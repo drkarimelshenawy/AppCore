@@ -152,3 +152,62 @@ input[type=checkbox],input[type=radio]{min-height:0;padding:0}
 
 /* APK names are left-to-right and fully readable below the native selector. */
 .release-simple .release-apk-select{direction:ltr;text-align:left;max-width:100%;min-width:0;text-overflow:ellipsis}.release-simple .selected-apk-name{font-size:12px;direction:ltr;text-align:start;overflow-wrap:anywhere;word-break:break-word;margin:3px 0 6px}.release-simple .selected-apk-name[hidden]{display:none}.release-stage-strip.verification-timeline .verification-stage{padding:2px 0}.verification-stage:not(:last-child)::after{top:25px;bottom:-2px}
+
+/* AppCore compact command center — presentation only, same protected operations. */
+@font-face{font-family:"Core Arabic";src:url("fonts/NotoSansArabic-Regular.woff2") format("woff2");font-weight:400 600;font-style:normal;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:"Core Arabic";src:url("fonts/NotoSansArabic-Bold.woff2") format("woff2");font-weight:650 900;font-style:normal;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+0870-089F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+body{font-family:"Core Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+body:not(.light){--bg:#0b1322;--panel:#0e192b;--card:#142237;--card-deep:#1b2b41;--border:#2b3d55;--accent:#63b7ff;--blue:#1674c9;--text:#edf5ff;--muted:#a2b5ce;--success:#4bd4a0;--shadow:0 10px 30px #0003}
+.overview-lead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:17px 21px;margin-bottom:15px;background:linear-gradient(120deg,#102e4b,#164b70);color:#f2f8ff;border:1px solid #376283;border-radius:16px;min-width:0}
+.overview-lead h1{font-weight:800;font-size:clamp(22px,3vw,30px);margin:2px 0;line-height:1.4}.overview-lead p{color:#c7def2;font-size:13px;margin:5px 0 0}.overview-lead small{color:#8fceff;font-size:11px}.overview-lead img{width:74px;height:74px;flex:none}
+.quick-section .quick-grid button{border-radius:13px;gap:7px;min-height:76px;font-size:13px}.app-list-row{border-radius:13px}.app-list-row .app-avatar{width:44px;height:44px}.app-section-picker,.mobile-dock{display:none}
+.operation-view-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;background:var(--card-deep);border:1px solid var(--border);padding:4px;border-radius:12px;margin-block:12px}
+.operation-view-switch>button{min-height:42px;border-radius:9px;border-color:transparent;padding:7px;font-size:13px;background:transparent;color:var(--muted);white-space:normal;line-height:1.35}
+.operation-view-switch>button[aria-pressed=true]{background:var(--ds-primary);color:var(--ds-primary-text);border-color:var(--ds-primary);font-weight:750}
+.published-release-card{margin-block:9px;padding:12px;background:var(--card-deep);border:1px solid var(--border);border-radius:13px}
+.published-release-card>small{font-size:11px;color:var(--muted)}.published-release-card>p{margin:5px 0;overflow-wrap:anywhere}.published-release-card>p:first-of-type{font-weight:750;font-size:16px}
+.published-release-menu,.release-evidence-fold{border:1px solid var(--border);border-radius:10px;margin-block:8px;padding:8px;background:var(--card)}
+.published-release-menu summary,.release-evidence-fold summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:700;min-height:32px}
+.published-release-menu button{min-height:40px;font-size:12px;white-space:normal}.published-release-menu .published-release-actions{margin-block:7px}
+.release-wizard-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0 12px}
+.release-wizard-nav>button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:0;padding:6px 3px;color:var(--muted);font-size:11px;line-height:1.3;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.release-wizard-nav b{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;background:var(--card-deep);flex:none}
+.release-wizard-nav>button[aria-current=step]{color:var(--ds-primary-text);background:var(--ds-primary);border-color:var(--ds-primary);font-weight:700}.release-wizard-nav>button[aria-current=step] b{background:#ffffff25}
+.release-wizard-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid var(--border);padding-top:10px;margin-top:10px}
+.release-wizard-actions button{min-height:44px;padding:8px;white-space:normal}.release-wizard-actions button:only-child{grid-column:1/-1}
+.release-simple .release-step{border-top:0;padding:5px 0;min-width:0}.release-simple .release-step-heading h3{font-size:16px}
+.release-simple .release-scope{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}.release-simple .release-scope label{grid-column:auto!important;margin:5px 0}
+.release-simple .release-choice-card{min-height:66px;padding:8px;gap:4px}.release-simple .release-choice-icon{width:21px;height:21px}
+.release-asset-filter{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin-block:8px}.release-asset-filter input{min-height:42px}.release-asset-filter button{font-size:12px;padding:5px 8px;min-height:42px;white-space:normal}.release-asset-filter small{grid-column:1/-1;color:var(--muted)}
+.release-history-view{min-width:0}.release-history-view .release-observed-history{border:0;padding:0;margin:0}.release-history-view .release-observed-history>summary{display:none}.release-history-view .release-observed-history p{padding:8px 10px;margin:5px 0;border:1px solid var(--border);border-radius:9px;font-size:13px;background:var(--card-deep)}
+.notification-history-view{min-width:0}.notification-history-view h3{font-size:16px;margin:8px 0}.notification-history-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}.notification-history-filters>input{grid-column:1/-1}.notification-history-filters label{margin:0;font-size:11px}.notification-history-filters select,.notification-history-filters input{font-size:12px;min-height:40px;padding:6px}
+.notification-compact-record{border:1px solid var(--border);border-radius:12px;margin-block:7px;background:var(--card-deep);overflow:hidden;min-width:0}
+.notification-compact-record>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:11px 10px;min-height:56px}
+.notification-compact-record>summary::after{content:'‹';font-size:18px;color:var(--accent);flex:none}.notification-compact-record[open]>summary::after{content:'⌄'}.notification-compact-record>summary::-webkit-details-marker{display:none}
+.notification-record-info{display:grid;gap:3px;min-width:0;flex:1}.notification-record-info strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.notification-record-info small{font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notification-compact-record>summary .status-pill{max-width:49%;white-space:normal;font-size:10px;line-height:1.35;flex:none}
+.notification-compact-record .notification-history-item{margin:0;border-width:1px 0 0;border-radius:0;background:var(--card);box-shadow:none}
+.history-summary{font-size:11px;color:var(--muted)}
+.notification-choices.notification-choices-compact{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.notification-choices-compact .notification-choice{min-height:45px;padding:6px;font-size:12px;line-height:1.35;flex-direction:row}
+.notification-compose-view .daily-step{padding-block:8px}.notification-compose-view textarea{min-height:96px}
+@media(max-width:850px){
+  .workspace{padding:12px 12px calc(88px + env(safe-area-inset-bottom));max-width:100vw}
+  .overview-lead{padding:14px 15px;gap:10px;margin-bottom:12px}.overview-lead h1{font-size:21px}.overview-lead p{font-size:11px}.overview-lead img{width:55px;height:55px}
+  .quick-section .quick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.quick-section .quick-grid button{justify-content:center;min-height:60px;flex-direction:row;gap:8px;font-size:12px}
+  .app-list-row{min-height:57px;padding:7px 10px}.app-list-row .app-avatar{width:41px;height:41px}
+  .compact-app-heading{background:var(--card);border:1px solid var(--border);padding:9px 10px;border-radius:13px;margin:0 0 10px}
+  .compact-app-heading .app-back{font-size:11px;padding:5px 7px}
+  .app-section-navigation{position:static;padding:0;margin-bottom:10px;z-index:auto;background:transparent}
+  .app-section-navigation[data-view=summary] .tabs.app-section-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:6px;padding:0}
+  .app-section-navigation[data-view=summary] .app-section-strip>button{min-width:0;min-height:55px;font-size:11px;flex-direction:column;padding:6px 3px;white-space:normal;line-height:1.35;gap:4px}
+  .app-section-navigation:not([data-view=summary]) .app-section-strip{display:none}
+  .app-section-navigation:not([data-view=summary]) .app-section-picker{display:block;width:100%;min-height:40px;border-radius:10px;padding-block:5px;font-weight:700}
+  .mobile-dock{position:fixed;bottom:0;inset-inline:0;z-index:9;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:5px 8px calc(5px + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--panel);box-shadow:0 -8px 30px #0002}
+  .mobile-dock-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:48px;background:transparent;color:var(--muted);border:0;border-radius:10px;padding:4px;font-size:11px;line-height:1.3}
+  .mobile-dock-item .ui-icon{width:23px;height:23px}.mobile-dock-item[aria-current=page]{background:var(--card-deep);color:var(--accent);font-weight:750}
+  .release-simple,.notification-composer{padding:12px;border-radius:15px}.release-simple .release-scope label{font-size:12px}.release-wizard-nav>button{flex-direction:column;gap:2px;min-height:51px}
+  .notification-choices.notification-choices-compact{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .notification-history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .notification-history-filters label:last-child{grid-column:1/-1}
+}

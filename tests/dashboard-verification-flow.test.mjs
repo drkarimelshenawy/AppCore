@@ -135,3 +135,32 @@ test('CashTracker preview and history expose scoped presentation, changing mode 
  const other=extract('function broadcastV2Panel(','function notificationWorkspace(',context,"broadcastV2Panel({id:'exmore',name:'ExMore'})");
  await flush();assert.equal(find(other,n=>n.tag==='select'&&n.options.some(o=>o.value==='internal')),undefined);
 });
+
+test('new release wizard keeps candidate verification and approval gates and older versions searchable',async()=>{
+ const oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;globalThis.confirm=()=>true;
+ const release=n=>({draft:false,prerelease:false,tag_name:'v1.0.'+n,assets:[{state:'uploaded',name:'CashTracker-1.0.'+n+'.apk',browser_download_url:'https://github.com/drkarimelshenawy/CashTracker/releases/download/v1.0.'+n+'/CashTracker-1.0.'+n+'.apk',digest:'sha256:'+'a'.repeat(64),size:42}]});
+ globalThis.fetch=async()=>Response.json([1,8,3,12,10,5,2,11].map(release));
+ const calls=[];
+ try{
+  const root=releaseManager({el,card,action,select,apps:[{id:'cashtracker',name:'CashTracker',platforms:['android']}],scopeApp:'cashtracker',api:async(op)=>{calls.push(op);return null},production:true,verification:async()=>({status:'not-requested'})});
+  await flush();const next=button(root,'التالي');assert.equal(next.disabled,false);next.onclick();assert.equal(next.disabled,true);
+  await button(root,'جلب إصدارات GitHub').onclick();const assets=find(root,n=>n.label==='الإصدار من GitHub');
+  assert.equal(assets.options.length,6);assert.match(assets.options[1].textContent,/1\.0\.12/);assert.match(assets.options[2].textContent,/1\.0\.11/);
+  button(root,'عرض أرشيف الإصدارات').onclick();assert.equal(assets.options.length,9);
+  const search=find(root,n=>n.placeholder==='بحث في الإصدارات المتاحة');search.value='1.0.3.apk';search.events.input();assert.equal(assets.options.length,2);assert.match(assets.options[1].textContent,/1\.0\.3/);
+  assert.ok(walk(root).some(n=>n.textContent.includes('CashTracker يعتمد ملفات GitHub الرسمية فقط')));
+  button(root,'سجل الإصدارات').onclick();assert.equal(button(root,'التالي').parent.hidden,true);button(root,'تحديث جديد').onclick();assert.equal(next.disabled,true);
+  assert.deepEqual(calls,['read']);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
+ }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
+});
+
+test('notification log is separate, displays five records, and searches older entries without writing',async()=>{
+ const rows=Array.from({length:8},(_,i)=>({id:'log'+i,platform:'android',audience:i%2?'update':'all',title:'Notice '+i,body:'Body '+i,status:'accepted_by_fcm'}));
+ const calls=[];const ctx={el,card,action,fold,step,badge,empty,confirm:()=>true,confirmScoped:()=>true,window:{appcoreBroadcastV2:async op=>{calls.push(op);if(op==='capabilities')return {};if(op==='list')return rows;throw Error('no writes')}}};
+ const root=extract('function broadcastV2Panel(','function notificationWorkspace(',ctx,"broadcastV2Panel({id:'cashtracker',name:'CashTracker'})");await flush();
+ const records=()=>walk(root).filter(n=>n.tag==='details'&&n.children[0]?.tag==='summary'&&n.children[0]?.children?.[0]?.tag==='span'&&n.children[0]?.children[0]?.children?.[0]?.tag==='strong');
+ assert.equal(records().length,8);assert.equal(records().filter(n=>!n.hidden).length,5);
+ button(root,'سجل الإرسال').onclick();button(root,'عرض الأرشيف المتاح').onclick();assert.equal(records().filter(n=>!n.hidden).length,8);
+ const search=find(root,n=>n.placeholder==='بحث في سجل الإرسال');search.value='Notice 7';search.events.input();assert.equal(records().filter(n=>!n.hidden).length,1);
+ button(root,'إرسال جديد').onclick();assert.deepEqual(calls,['capabilities','list']);
+});
