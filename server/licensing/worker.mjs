@@ -3,12 +3,14 @@ import {verifyAccountApp,verifyAccountUser} from '../registered-accounts.js';
 import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail} from './model.mjs';
 import {digest,random,signLease,verifyProof,unb64} from './crypto.mjs';
 import {verifyStatusProof,licenseStatus} from './status.mjs';
+import {sealCode,openCode,codeVaultReady} from './code-vault.mjs';
 const APPS={cashtracker:'1:316863421809:android:606949df6ce237754f2ad0'};
 const ORIGINS=new Set(['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com','https://appcore-licensing.dr-karimelshenawy.workers.dev']);
 const idPattern=/^[A-Za-z0-9_-]{32}$/;
 const collection=(kind,id)=>'licensing'+kind+'/'+id;
 const licenses=id=>collection('Licenses',id);
 const codes=(app,hash)=>collection('Codes',app+'_'+hash);
+const codeSecret=id=>collection('Secrets',id);
 const emails=async(app,email)=>collection('Emails',app+'_'+await digest(emailKey(email)));
 const policies=app=>collection('Policies',app);
 const challenges=id=>collection('Challenges',id);
@@ -41,7 +43,7 @@ async function verifyDevice(env,d,c,app,uid,appCheck){
   await verifyProof({publicKey:d.publicKey,signature:d.signature,challenge:c.challenge},deviceId);
   return deviceId;
 }
-async function admin({store,app,action,d,identity,now}){
+async function admin({store,app,action,d,identity,now,env}){
   if(['history','security','templates','licenses'].includes(action)){
     if(typeof store.list!=='function')fail('query_unavailable',503);
     const page=await store.list({history:'Audit',security:'Security',templates:'Templates',licenses:'Licenses'}[action],app,d.cursor??null);
@@ -51,12 +53,19 @@ async function admin({store,app,action,d,identity,now}){
   if(action==='issue'){
     const id=random(),code=d.method==='code'?random():null;
     const l=issueLicense(id,app,d,now);
+    // A code is generated only once; its hash remains the sole redemption index.
+    // Do not issue a recoverable code unless its encryption is ready.
+    const sealed=code?await sealCode(env,app,id,code):null;
+    if(sealed)l.codeSaved=true;
     return store.transaction(async tx=>{
       if(l.method==='gmail'){
         const p=await emails(app,l.targetEmail),existing=await tx.get(p);
         if(existing?.licenseId)fail('gmail_license_exists');
         await tx.put(p,{licenseId:id});
-      }else await tx.put(codes(app,await digest(code)),{licenseId:id});
+      }else{
+        await tx.put(codes(app,await digest(code)),{licenseId:id});
+        await tx.put(codeSecret(id),{app,licenseId:id,sealed});
+      }
       await tx.put(licenses(id),l);await audit(tx,app,id,'issue',identity.uid,now);
       return {license:visible(l,now),...(code?{code}:{})};
     });
@@ -82,6 +91,31 @@ async function admin({store,app,action,d,identity,now}){
   return store.transaction(async tx=>{
     const l=await tx.get(licenses(id));if(!l||l.app!==app)fail('not_found',404);
     if(action==='read')return {license:visible(l,now)};
+    if(action==='code-reveal'||action==='code-import'){
+      if(l.method!=='code')fail('code_not_applicable',400);
+      if(action==='code-import'){
+        if(typeof d.code!=='string'||!idPattern.test(d.code))fail('invalid_code',400);
+        const match=await tx.get(codes(app,await digest(d.code)));
+        if(match?.licenseId!==id)fail('code_does_not_match',403);
+        if(await tx.get(codeSecret(id)))fail('code_already_saved',409);
+        const sealed=await sealCode(env,app,id,d.code);
+        await tx.put(codeSecret(id),{app,licenseId:id,sealed});
+        // Metadata only. Never change revision, entitlement, dates or device slots.
+        await tx.put(licenses(id),{...l,codeSaved:true});
+        await audit(tx,app,id,'code-import',identity.uid,now);
+        return {license:visible({...l,codeSaved:true},now)};
+      }
+      const record=await tx.get(codeSecret(id));
+      if(!record)fail('code_not_saved',404);
+      if(record.app!==app||record.licenseId!==id)fail('code_vault_unavailable',503);
+      const code=await openCode(env,app,id,record.sealed);
+      const match=await tx.get(codes(app,await digest(code)));
+      if(match?.licenseId!==id)fail('code_vault_unavailable',503);
+      // The code is sent only to the verified owner and must have an audit event.
+      // Neither the record nor audit includes plaintext.
+      await audit(tx,app,id,'code-reveal',identity.uid,now);
+      return {license:visible(l,now),code};
+    }
     const next=administer(l,action,d,now);
     if(action==='reset-gmail'&&l.method==='gmail'&&next.targetEmail!==l.targetEmail){
       const newPath=await emails(app,next.targetEmail),existing=await tx.get(newPath);
@@ -106,7 +140,7 @@ export function createWorker(deps={}){
     const m=/^\/v1\/(admin\/)?apps\/([a-z0-9-]+)\/([a-z-]+)$/.exec(new URL(req.url).pathname);
     if(!m||!Object.hasOwn(APPS,m[2]))return reply({error:'not_found'},404);
     app=m[2];action=m[3];isAdmin=!!m[1];
-    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security']:['challenge','activate','renew','status'];
+    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security','code-reveal','code-import']:['challenge','activate','renew','status'];
     if(!allowed.includes(action))return reply({error:'not_found'},404);
     if(origin&&(!isAdmin||!ORIGINS.has(origin)))fail('origin_denied',403);
     if(req.method==='OPTIONS'&&isAdmin&&ORIGINS.has(origin))return new Response(null,{status:204,headers});
@@ -126,15 +160,16 @@ export function createWorker(deps={}){
       appCheck=req.headers.get('X-Firebase-AppCheck');
       if(await (deps.verifyApp??verifyAccountApp)(appCheck,fetchImpl,Math.floor(now/1000))!==APPS[app])fail('wrong_application',403);
     }
-    if(!isAdmin){
+    if(!isAdmin||action==='code-reveal'||action==='code-import'){
       const limiter=deps.limiter??env.LICENSING_RATE_LIMITER;
       if(!limiter?.limit)fail('rate_limiter_unconfigured',503);
-      if((await limiter.limit({key:app+':'+identity.uid})).success!==true)fail('rate_limited',429);
+      if((await limiter.limit({key:app+':'+(isAdmin?'owner-code:':'')+identity.uid})).success!==true)fail('rate_limited',429);
     }
     store=deps.store;
     if(!store?.transaction)fail('storage_unavailable',503);
     if(isAdmin&&action==='readiness'){
       const policy=await store.transaction(tx=>tx.get(policies(app)));
+      const codeVaultConfigured=await codeVaultReady(env);
       let signing=false;try{await signLease({diagnostic:true},env);signing=true;}catch{}
       const attestationBinding=typeof env.ATTESTATION_VERIFIER?.fetch==='function';
       let attestationRuntime=false,attestationConfigured=false,attestationEnabled=false;
@@ -142,9 +177,9 @@ export function createWorker(deps={}){
         const r=await env.ATTESTATION_VERIFIER.fetch('https://attestation.internal/readiness',{method:'POST',signal:AbortSignal.timeout(5000)});
         if(r.ok){const a=await r.json();attestationRuntime=a?.runtime===true;attestationConfigured=a?.configured===true;attestationEnabled=a?.enabled===true;}
       }catch{}}
-      return reply({enabled:env.LICENSING_ENABLED==='true',ownerTestEnabled:ownerTest,statusEnabled:env.LICENSING_STATUS_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function'});
+      return reply({enabled:env.LICENSING_ENABLED==='true',ownerTestEnabled:ownerTest,statusEnabled:env.LICENSING_STATUS_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function',codeVaultConfigured});
     }
-    if(isAdmin)return reply(await admin({store,app,action,d,identity,now}));
+    if(isAdmin)return reply(await admin({store,app,action,d,identity,now,env}));
     if(action==='status'){
       const claims=await verifyStatusProof(d,app,identity,env,now);
       const result=typeof store.snapshot==="function"
