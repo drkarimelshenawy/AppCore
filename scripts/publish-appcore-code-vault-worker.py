@@ -13,7 +13,7 @@ NAME='appcore-licensing'
 API=f'https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/workers/'
 NEW=f'workers/{WORKER_ID}/versions'
 DEP=f'scripts/{NAME}/deployments'
-EXPECTED={'LICENSING_ENABLED':'plain_text','LICENSING_FIREBASE_API_KEY':'plain_text','LICENSING_OWNER_TEST_ENABLED':'plain_text','LICENSING_OWNER_UID':'plain_text','LICENSING_SIGNING_KID':'plain_text','LICENSING_SIGNING_PKCS8':'secret_text','LICENSING_SIGNING_SPKI':'plain_text','LICENSING_STATUS_ENABLED':'plain_text','ATTESTATION_VERIFIER':'service','LICENSING_DATABASE':'durable_object_namespace','LICENSING_RATE_LIMITER':'ratelimit'}
+EXPECTED={'ADMIN_ASSETS':'assets','LICENSING_ENABLED':'plain_text','LICENSING_FIREBASE_API_KEY':'plain_text','LICENSING_OWNER_TEST_ENABLED':'plain_text','LICENSING_OWNER_UID':'plain_text','LICENSING_SIGNING_KID':'plain_text','LICENSING_SIGNING_PKCS8':'secret_text','LICENSING_SIGNING_SPKI':'plain_text','LICENSING_STATUS_ENABLED':'plain_text','ATTESTATION_VERIFIER':'service','LICENSING_DATABASE':'durable_object_namespace','LICENSING_RATE_LIMITER':'ratelimit'}
 VAULT='LICENSING_CODE_VAULT_KEY'
 BUNDLE_SHA='9ed1ffce82cf2febf3a6e6f1da2d86dad243bdd9f3ef2e574b3e15df3e4b453c'
 class NoRedirect(HTTPRedirectHandler):
@@ -38,23 +38,25 @@ def active(call):
 def validate_old(v):
  bindings=binding_map(v); want=dict(EXPECTED)
  if VAULT in bindings: want[VAULT]='secret_text'
- check({n:b['type'] for n,b in bindings.items()}==want,'Unexpected binding set; no changes')
+ actual={n:b['type'] for n,b in bindings.items()}
+ check(actual==want,'Unexpected binding set; no changes. Names/types only: '+repr(actual))
  check(bindings['LICENSING_ENABLED'].get('text')=='true' and bindings['LICENSING_STATUS_ENABLED'].get('text')=='true','Activation or status not enabled')
  check(bindings['LICENSING_DATABASE'].get('class_name')=='CashTrackerLicenses','Database binding has changed')
  check(v.get('compatibility_date'),'Compatibility date missing')
- check(not v.get('assets') and not v.get('containers'),'Unexpected assets or containers; no changes')
+ check(not v.get('containers'),'Unexpected containers; no changes')
  return bindings
+
+def retained_asset_modules(v):
+ mods=v.get('modules') or []
+ return [{k:m[k] for k in ('name','content_type','content_base64')} for m in mods if m.get('name') in ('_headers','_redirects')]
 
 def candidate_payload(old,oldid,bundle):
  bs=validate_old(old)
- bindings=[{'name':name,'type':'inherit','version_id':oldid} for name in bs]
- if VAULT not in bs: bindings.append({'name':VAULT,'type':'secret_text','text':secrets.token_urlsafe(32)})
- payload={'main_module':'index.mjs','modules':[{'name':'index.mjs','content_type':'application/javascript+module','content_base64':base64.b64encode(bundle).decode()}], 'bindings':bindings,'annotations':{'workers/message':'AppCore encrypted activation-code vault; preserve production bindings'}}
- for key in ('compatibility_date','compatibility_flags','limits','usage_model','placement'):
-  if old.get(key) is not None: payload[key]=old[key]
- if 'placement' in payload and isinstance(payload['placement'],dict):
-  payload['placement']={k:v for k,v in payload['placement'].items() if k in ('mode','region','hostname','host')}
-  if not payload['placement']:del payload['placement']
+ # Cloudflare PATCH /versions/latest is a sparse merge patch. Omitted settings,
+ # asset manifest, existing binding values and the original signing secret stay intact.
+ # The env map merges one binding at a time; NEVER supply the bindings array here.
+ payload={'main_module':'index.mjs','modules':[{'name':'index.mjs','content_type':'application/javascript+module','content_base64':base64.b64encode(bundle).decode()},*retained_asset_modules(old)],'annotations':{'workers/message':'AppCore encrypted activation-code vault; preserve production bindings and assets'}}
+ if VAULT not in bs:payload['env']={VAULT:{'type':'secret_text','text':secrets.token_urlsafe(32)}}
  return payload
 
 def validate_candidate(old,candidate,bundle):
@@ -62,11 +64,13 @@ def validate_candidate(old,candidate,bundle):
  check(set(cur)==set(prev)|{VAULT},'Candidate binding name mismatch; not deployed')
  check(cur[VAULT]['type']=='secret_text','Vault key not a secret; not deployed')
  for n,b in prev.items():check(safe_binding(b)==safe_binding(cur[n]),'Candidate changed binding '+n+'; not deployed')
- for k in ('compatibility_date','compatibility_flags','limits','usage_model'):
+ for k in ('compatibility_date','compatibility_flags','limits','usage_model','placement','assets','containers'):
   check(candidate.get(k)==old.get(k),'Candidate changed '+k+'; not deployed')
  check(candidate.get('main_module')=='index.mjs','Unexpected entry module')
- mods=candidate.get('modules');check(isinstance(mods,list) and len(mods)==1,'Expected one candidate module')
- check(mods[0]['name']=='index.mjs' and hashlib.sha256(base64.b64decode(mods[0]['content_base64'])).hexdigest()==BUNDLE_SHA,'Candidate code mismatch')
+ mods=candidate.get('modules');check(isinstance(mods,list),'Candidate module data unavailable')
+ code=[m for m in mods if m.get('name')=='index.mjs'];check(len(code)==1 and len(mods)==1+len(retained_asset_modules(old)),'Unexpected candidate modules')
+ check(hashlib.sha256(base64.b64decode(code[0]['content_base64'])).hexdigest()==BUNDLE_SHA,'Candidate code mismatch')
+ check(retained_asset_modules(candidate)==retained_asset_modules(old),'Static asset directives changed; not deployed')
  errors=(candidate.get('durable_objects') or {}).get('errors') or []
  check(not errors,'Durable Object reconciliation errors; not deployed')
 
@@ -75,7 +79,7 @@ def main():
  token=getpass.getpass('Worker API token (hidden, never stored): ').strip();check(bool(token),'No token supplied')
  def call(method,route,obj=None):
   data=json.dumps(obj).encode() if obj is not None else None
-  request=Request(API+route,data=data,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+  request=Request(API+route,data=data,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/merge-patch+json' if method=='PATCH' else 'application/json'})
   try:
    with OP.open(request,timeout=60) as response: result=json.loads(response.read())
   except HTTPError as ex:
@@ -93,12 +97,12 @@ def main():
    print('ALREADY DEPLOYED: version',oldid);return
  print('VERIFIED active deployment:',oldid,flush=True)
  payload=candidate_payload(old,oldid,bundle)
- result=call('POST',NEW+'?deploy=false',payload); new=result['id'];check(re.fullmatch(r'[0-9a-f-]{36}',new),'Invalid candidate version')
+ result=call('PATCH',NEW+'/latest?deploy=false',payload); new=result['id'];check(re.fullmatch(r'[0-9a-f-]{36}',new),'Invalid candidate version')
  del payload
  print('CREATED inactive candidate:',new,flush=True)
  candidate=call('GET',NEW+'/'+new+'?include=modules');validate_candidate(old,candidate,bundle)
  check(active(call)==oldid,'Active version changed concurrently; no deployment')
- print('VERIFIED all original bindings + new vault secret, exact code, runtime settings; rollback',oldid,flush=True)
+ print('VERIFIED all original bindings + assets + new vault secret, exact code, runtime settings; rollback',oldid,flush=True)
  deployed=call('POST',DEP,{'strategy':'percentage','versions':[{'version_id':new,'percentage':100}]})
  check(active(call)==new,'Deployment requested but active version not verified')
  print('SUCCESS: Code-vault worker deployed. Active:',new,'Rollback:',oldid,flush=True)
