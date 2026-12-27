@@ -22,7 +22,7 @@ export async function verifyStatusProof(d,app,identity,env,now){
 }
 export function licenseStatus(l,policy,claims,identity,now,nonce){
  if(!l||l.app!==claims.app||l.id!==claims.licenseId||!policy||!Number.isSafeInteger(policy.minimumVersion))fail("status_unavailable",503);
- let status=effectiveStatus(l,now);
+ let status=effectiveStatus(l,now,policy);
  if(status==="active"){
   const d=l.devices.find(x=>x.id===claims.deviceId);
   const multi=(l.maxAccounts??1)>1,email=emailKey(identity.email);

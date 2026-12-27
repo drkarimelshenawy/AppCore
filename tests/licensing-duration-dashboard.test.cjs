@@ -11,7 +11,7 @@ async function fixture(rows=[],confirm=()=>true){
  const card=(title,description)=>{const e=el('section');e.append(el('h2',title),el('p',description));return e;};
  const action=(label,cb)=>{const e=el('button',label);e.type='button';e.onclick=cb;return e;};
  const calls=[],root=document.querySelector('main');
- const request=async(op,data)=>{calls.push([op,data]);if(op==='licenses')return {rows};if(op==='read')return {license:rows.find(l=>l.id===data.licenseId)};if(op==='delete')return {deleted:true,id:data.licenseId};
+ const request=async(op,data)=>{calls.push([op,data]);if(op==='licenses')return {rows};if(op==='trial-policy-read')return {autoTrial:{enabled:true,durationMs:7*D,generation:1,revokedThrough:0}};if(op==='trial-policy')return {autoTrial:{enabled:data.enabled,durationMs:data.durationMs,generation:2,revokedThrough:1}};if(op==='read')return {license:rows.find(l=>l.id===data.licenseId)};if(op==='delete')return {deleted:true,id:data.licenseId};
  if(op==='issue')return {license:{...data,id,codeSaved:false,maxDevices:1,activatedAt:null,effectiveStatus:'active'},code:'test-code'};return {};};
  root.append(licensingPanel({el,card,action,connected:true,request,endpointConfigured:true}));
  const tick=()=>new Promise(r=>setImmediate(r));await tick();
@@ -62,5 +62,20 @@ test('separate account/device quotas; correct code versus direct Google email li
  const prior=f.calls.length;await f.click('إصدار الترخيص');assert.equal(f.calls.length,prior);
  f.set('حسابات Google المسموحة (بفواصل)','a@example.com، b@example.com');
  await f.click('إصدار الترخيص');data=f.calls.at(-1)[1];assert.equal(data.maxAccounts,2);assert.equal(data.maxDevices,1);assert.deepEqual(data.emails,['a@example.com','b@example.com']);await f.click('إغلاق');
+ }finally{f.close();}
+});
+
+test('automatic trial policy supports both stop modes and confirms full cutoff twice',async()=>{
+ let confirms=0;const f=await fixture([],()=>{confirms++;return true;});try{
+ await f.click('الإعدادات والسجلات');
+ assert.equal(f.get('التجربة المجانية').value,'on');
+ f.set('التجربة المجانية','off');f.set('عند الإيقاف','new-only');
+ await f.click('حفظ إعدادات التجربة');
+ assert.deepEqual(f.calls.at(-1),['trial-policy',{enabled:false,durationMs:7*D,stopMode:'new-only'}]);
+ assert.equal(confirms,1);
+ f.set('عند الإيقاف','all');
+ await f.click('حفظ إعدادات التجربة');
+ assert.deepEqual(f.calls.at(-1),['trial-policy',{enabled:false,durationMs:7*D,stopMode:'all',confirm:true}]);
+ assert.equal(confirms,3);
  }finally{f.close();}
 });

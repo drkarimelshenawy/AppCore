@@ -1,8 +1,8 @@
 // Private storage for licensing only. One SQLite Durable Object per supported app.
 // No Firebase Admin token, external storage URL, or customer-record path.
-import {fail} from './model.mjs';
-const groups=new Set(['Licenses','Codes','Emails','Challenges','Policies','Audit','Templates','Security','Secrets']);
-const immutable=new Set(['Codes','Audit','Security','Secrets']);
+import {fail,autoTrialRevoked} from './model.mjs';
+const groups=new Set(['Licenses','Codes','Emails','Challenges','Policies','Audit','Templates','Security','Secrets','Trialclaims']);
+const immutable=new Set(['Codes','Audit','Security','Secrets','Trialclaims']);
 const listed=new Set(['Licenses','Audit','Templates','Security']);
 const idPattern=/^[A-Za-z0-9_-]{1,160}$/;
 const maxRecordBytes=750000, maxKeys=64;
@@ -43,7 +43,7 @@ export function sqliteLicenseStore(storage){
     // revocation/deletion. No replacement ciphertext, no resurrection.
     const licensePath='licensingLicenses/'+id;
     const tombstone=writes.get(licensePath),priorLicense=reads.get(licensePath)?.value;
-    const safeTombstone=tombstone?.deleted===true&&tombstone.status==='revoked'&&tombstone.app===priorLicense?.app&&tombstone.id===id&&priorLicense?.status==='revoked'&&Object.keys(tombstone).sort().join(',')==='app,deleted,id,status';
+    const safeTombstone=tombstone?.deleted===true&&tombstone.status==='revoked'&&tombstone.app===priorLicense?.app&&tombstone.id===id&&(priorLicense?.status==='revoked'||priorLicense&&autoTrialRevoked(priorLicense,reads.get('licensingPolicies/'+priorLicense.app)?.value))&&Object.keys(tombstone).sort().join(',')==='app,deleted,id,status';
     const secretRedaction=kind==='Secrets'&&safeTombstone&&record&&record.value.deleted!==true&&value.deleted===true&&value.app===record.value.app&&value.licenseId===record.value.licenseId&&Object.keys(value).sort().join(',')==='app,deleted,licenseId';
     if(kind==='Licenses'&&value.deleted===true&&!safeTombstone)fail('invalid_delete',409);
     if(record&&immutable.has(kind)&&!secretRedaction)fail('immutable_record',409);

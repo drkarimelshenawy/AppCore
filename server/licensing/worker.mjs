@@ -1,6 +1,6 @@
 // Standalone Worker. No production route changes. All access is fail-closed.
 import {verifyAccountApp,verifyAccountUser} from '../registered-accounts.js';
-import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail} from './model.mjs';
+import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail,autoTrialPolicy,autoTrialRevoked} from './model.mjs';
 import {digest,random,signLease,verifyProof,unb64} from './crypto.mjs';
 import {verifyStatusProof,licenseStatus} from './status.mjs';
 import {sealCode,openCode,codeVaultReady} from './code-vault.mjs';
@@ -13,6 +13,7 @@ const codes=(app,hash)=>collection('Codes',app+'_'+hash);
 const codeSecret=id=>collection('Secrets',id);
 const emails=async(app,email)=>collection('Emails',app+'_'+await digest(emailKey(email)));
 const policies=app=>collection('Policies',app);
+const trialClaim=async(app,kind,value)=>collection('Trialclaims',app+'_'+kind+'_'+await digest(value));
 const challenges=id=>collection('Challenges',id);
 const templates=(app,id)=>collection('Templates',app+'_'+id);
 async function audit(tx,app,id,action,actor,now,detail={}){
@@ -29,7 +30,7 @@ async function body(req){
   if(!d||Array.isArray(d)||typeof d!=='object')fail('invalid_body',400);return d;
 }
 function safeId(id){if(!idPattern.test(id||''))fail('invalid_id',400);return id;}
-function visible(l,now){return {...l,effectiveStatus:effectiveStatus(l,now)};}
+function visible(l,now,policy){return {...l,effectiveStatus:effectiveStatus(l,now,policy)};}
 async function verifyDevice(env,d,c,app,uid,appCheck){
   // An internal service binding, NOT a public user-supplied assertion. It must
   // verify Android hardware attestation and return the attested, persistent key.
@@ -47,9 +48,25 @@ async function admin({store,app,action,d,identity,now,env}){
   if(['history','security','templates','licenses'].includes(action)){
     if(typeof store.list!=='function')fail('query_unavailable',503);
     const page=await store.list({history:'Audit',security:'Security',templates:'Templates',licenses:'Licenses'}[action],app,d.cursor??null);
-    return action==='licenses'?{...page,rows:page.rows.map(l=>visible(l,now))}:page;
+    if(action!=='licenses')return page;
+    const policy=await store.transaction(tx=>tx.get(policies(app)));
+    return {...page,rows:page.rows.map(l=>visible(l,now,policy))};
   }
   if(action==='policy-read')return store.transaction(async tx=>({minimumVersion:(await tx.get(policies(app)))?.minimumVersion??null}));
+  if(action==='trial-policy-read')return store.transaction(async tx=>({autoTrial:autoTrialPolicy(await tx.get(policies(app)))}));
+  if(action==='trial-policy'){
+    if(typeof d.enabled!=='boolean'||!Number.isSafeInteger(d.durationMs)||d.durationMs<60000||d.durationMs>365*86400000||(!d.enabled&&!['new-only','all'].includes(d.stopMode))||(d.enabled&&d.stopMode!==undefined)||d.stopMode==='all'&&d.confirm!==true)fail('invalid_options',400);
+    return store.transaction(async tx=>{
+      const prior=await tx.get(policies(app));if(!prior)fail('policy_unconfigured',503);
+      const t=autoTrialPolicy(prior);
+      // A cutoff is an irreversible generation barrier, including offline leases once checked.
+      const next={...t,enabled:d.enabled,durationMs:d.durationMs};
+      if(d.stopMode==='all'){if(t.generation>=2100000000)fail('invalid_options',400);next.revokedThrough=t.generation;next.generation=t.generation+1;}
+      await tx.put(policies(app),{...prior,autoTrial:next});
+      await audit(tx,app,null,'trial-policy',identity.uid,now,{enabled:next.enabled,durationMs:next.durationMs,stopMode:d.stopMode??null});
+      return {autoTrial:next};
+    });
+  }
   if(action==='issue'){
     const id=random(),code=d.method==='code'?random():null;
     const l=issueLicense(id,app,d,now);
@@ -75,7 +92,7 @@ async function admin({store,app,action,d,identity,now,env}){
   }
   if(action==='policy'){
     if(!Number.isSafeInteger(d.minimumVersion)||d.minimumVersion<1||d.minimumVersion>2100000000)fail('invalid_version',400);
-    return store.transaction(async tx=>{await tx.put(policies(app),{minimumVersion:d.minimumVersion});await audit(tx,app,null,'policy',identity.uid,now,{minimumVersion:d.minimumVersion});return {minimumVersion:d.minimumVersion};});
+    return store.transaction(async tx=>{await tx.put(policies(app),{...await tx.get(policies(app)),minimumVersion:d.minimumVersion});await audit(tx,app,null,'policy',identity.uid,now,{minimumVersion:d.minimumVersion});return {minimumVersion:d.minimumVersion};});
   }
   if(action==='template-save'||action==='template-read'){
     const id=d.id?safeId(d.id):action==='template-save'?random():fail('invalid_id',400);
@@ -94,10 +111,11 @@ async function admin({store,app,action,d,identity,now,env}){
   const id=safeId(d.licenseId);
   return store.transaction(async tx=>{
     const l=await tx.get(licenses(id));if(!l||l.app!==app||l.deleted===true)fail('not_found',404);
+    const policy=await tx.get(policies(app));
     if(action==='delete'){
       // Never turn a live/suspended/expired-but-renewable entitlement into a
       // hidden record. Revocation must be an explicit prior action.
-      if(l.status!=='revoked'||d.confirm!==true)fail('delete_requires_revocation',409);
+      if(effectiveStatus(l,now,policy)!=='revoked'||d.confirm!==true)fail('delete_requires_revocation',409);
       // Keep a minimal revoked tombstone for existing signed offline leases
       // and immutable redemption hashes; no customer/device/secret metadata.
       if(l.method==='gmail'){
@@ -112,7 +130,9 @@ async function admin({store,app,action,d,identity,now,env}){
       await audit(tx,app,id,'delete',identity.uid,now);
       return {deleted:true,id};
     }
-    if(action==='read')return {license:visible(l,now)};
+    if(action==='read')return {license:visible(l,now,policy)};
+    if(autoTrialRevoked(l,policy))fail('revoked',403);
+    if(l.tier==='trial'&&l.autoTrialGeneration&&['reset-device','reset-gmail'].includes(action))fail('trial_binding_fixed',403);
     if(action==='code-reveal'||action==='code-import'){
       if(l.method!=='code')fail('code_not_applicable',400);
       if(action==='code-import'){
@@ -151,7 +171,7 @@ async function admin({store,app,action,d,identity,now,env}){
       }
     }
     await tx.put(licenses(id),next);await audit(tx,app,id,action,identity.uid,now,{...(d.overrideFixed===true&&typeof d.reason==='string'&&d.reason.trim()&&d.reason.length<=200?{overrideFixed:true,reason:d.reason}:{}),...(action==='reset-device'?{deviceId:d.deviceId}:{}),...(action==='reset-gmail'?{accountChangeAt:next.accountChangeAt}: {})});
-    return {license:visible(next,now)};
+    return {license:visible(next,now,policy)};
   });
 }
 export function createWorker(deps={}){
@@ -165,7 +185,7 @@ export function createWorker(deps={}){
     const m=/^\/v1\/(admin\/)?apps\/([a-z0-9-]+)\/([a-z-]+)$/.exec(new URL(req.url).pathname);
     if(!m||!Object.hasOwn(APPS,m[2]))return reply({error:'not_found'},404);
     app=m[2];action=m[3];isAdmin=!!m[1];
-    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security','code-reveal','code-import','delete']:['challenge','activate','renew','status'];
+    const allowed=isAdmin?['issue','read','licenses','policy','policy-read','readiness','suspend','resume','revoke','extend','upgrade','reset-device','reset-gmail','template-save','template-read','templates','history','security','code-reveal','code-import','delete','trial-policy','trial-policy-read']:['challenge','activate','renew','status'];
     if(!allowed.includes(action))return reply({error:'not_found'},404);
     if(origin&&(!isAdmin||!ORIGINS.has(origin)))fail('origin_denied',403);
     if(req.method==='OPTIONS'&&isAdmin&&ORIGINS.has(origin))return new Response(null,{status:204,headers});
@@ -230,12 +250,35 @@ export function createWorker(deps={}){
     const deviceId=await (deps.verifyDevice??verifyDevice)(env,d,c,app,identity.uid,appCheck);
     const result=await store.transaction(async tx=>{
       const current=await tx.get(challengePath);if(!valid(current)||current.challenge!==c.challenge)fail('challenge_invalid',403);
-      let id;
+      const policy=await tx.get(policies(app));if(!policy)fail('policy_unconfigured',503);
+      let id,license;
       if(action==='renew')id=safeId(d.licenseId);
       else if(d.code){if(!idPattern.test(d.code))fail('invalid_code',403);id=(await tx.get(codes(app,await digest(d.code))))?.licenseId;}
-      else id=(await tx.get(await emails(app,identity.email)))?.licenseId;
+      else {
+        id=(await tx.get(await emails(app,identity.email)))?.licenseId;
+        // Only a new client explicitly asking for auto-trial can create one.
+        // Existing manually assigned Gmail licenses retain priority.
+        if(!id&&d.autoTrial===true&&c.version>=13){
+          const e=emailKey(identity.email);
+          if(!identity.uid||!validEmail(e)||!/^[a-f0-9]{64}$/.test(deviceId))fail('invalid_binding',400);
+          const paths=await Promise.all([trialClaim(app,'uid',identity.uid),trialClaim(app,'email',e),trialClaim(app,'key',deviceId)]);
+          const [u,m,k]=await Promise.all(paths.map(p=>tx.get(p)));
+          if(u||m||k){
+            if(!u||!m||!k||u.licenseId!==m.licenseId||u.licenseId!==k.licenseId)fail('trial_already_used',403);
+            id=u.licenseId;
+          }else{
+            const t=autoTrialPolicy(policy);
+            if(!t.enabled)fail('trial_disabled',403);
+            id=random();
+            license={...issueLicense(id,app,{method:'gmail',email:e,policy:'fixed',maxDevices:1,maxAccounts:1,tier:'trial',durationMs:t.durationMs,offlineMs:Math.min(t.durationMs,72*3600000),activationMs:86400000},clock()),autoTrialGeneration:t.generation};
+            for(const p of paths)await tx.put(p,{app,licenseId:id});
+            await audit(tx,app,id,'auto-trial-issue',identity.uid,clock());
+          }
+        }
+      }
       if(!id)fail('license_not_found',403);
-      const license=await tx.get(licenses(id));if(!license||license.app!==app)fail('license_not_found',403);
+      license=license??await tx.get(licenses(id));if(!license||license.app!==app)fail('license_not_found',403);
+      if(autoTrialRevoked(license,policy))fail('revoked',403);
       if(license.deleted===true)fail('revoked',403);
       if(action==='renew'&&(license.activatedAt===null||((license.maxAccounts??1)>1&&!license.accounts.some(a=>a.uid===identity.uid&&a.email===emailKey(identity.email)))))fail('activation_required',403);
       if(action==='activate'&&((!!d.code)!==(license.method==='code')))fail('wrong_activation_method',403);
@@ -249,7 +292,6 @@ export function createWorker(deps={}){
         // activation deadline. Unregistered code holders still cannot.
         if(!approvedReplacement)fail('activation_expired',403);
       }
-      const policy=await tx.get(policies(app));if(!policy)fail('policy_unconfigured',503);
       const g=grant(license,{uid:identity.uid,email:identity.email,deviceId,version:c.version},time,policy.minimumVersion);
       const lease=await (deps.sign??signLease)({...g.claims,challengeId:d.challengeId},env);
       await tx.put(licenses(id),g.license);await tx.put(challengePath,{...current,used:true});

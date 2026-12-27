@@ -26,7 +26,17 @@ export function issueLicense(id,app,options,now) {
     uid:null,email:null,issuedAt:now,activateBy:now+activationMs,activatedAt:null,
     expiresAt:!permanent&&start==='issue'?now+durationMs:null,...(permanent?{permanent:true}:{}),status:'active',devices:[],retiredDevices:[],revision:1,accountChangeAt:null};
 }
-export function effectiveStatus(l,now) {
+export function autoTrialPolicy(policy) {
+  const t=policy?.autoTrial;
+  if(t===undefined)return {enabled:false,durationMs:7*DAY,generation:1,revokedThrough:0};
+  if(typeof t.enabled!=='boolean'||!int(t.durationMs,60000,365*DAY)||!int(t.generation,1,2100000000)||!int(t.revokedThrough,0,t.generation-1))fail('invalid_record',503);
+  return t;
+}
+export function autoTrialRevoked(l,policy){
+  return l.tier==='trial'&&Number.isSafeInteger(l.autoTrialGeneration)&&l.autoTrialGeneration<=autoTrialPolicy(policy).revokedThrough;
+}
+export function effectiveStatus(l,now,policy) {
+  if(autoTrialRevoked(l,policy))return 'revoked';
   if(l.status!=='active')return l.status;
   if(l.expiresAt!==null&&l.expiresAt<=now)return 'expired';
   if(l.activatedAt===null&&l.activateBy<=now)return 'activation_expired';
@@ -75,7 +85,7 @@ export function grant(original,{uid,email,deviceId,version},now,minVersion) {
   const until=Math.min(entitlementEnd,now+l.offlineMs);
   if(until<=now)fail('expired',403);
   d.lastSeen=now;d.leaseUntil=Math.max(d.leaseUntil,until);if(account){account.lastSeen=now;account.leaseUntil=Math.max(account.leaseUntil,until);}l.revision++;
-  return {license:l,claims:{schema:1,app:l.app,licenseId:l.id,uid,deviceId,version,tier:l.tier,issuedAt:now,expiresAt:until,licenseExpiresAt:entitlementEnd,...(l.permanent===true?{permanent:true}:{}),revision:l.revision}};
+  return {license:l,claims:{schema:1,app:l.app,licenseId:l.id,uid,deviceId,version,tier:l.tier,issuedAt:now,expiresAt:until,licenseExpiresAt:entitlementEnd,...(l.permanent===true?{permanent:true}:{}),...(l.tier==='trial'&&l.autoTrialGeneration?{autoTrial:true}:{}),revision:l.revision}};
 }
 export function administer(original,action,args,now) {
   const l=structuredClone(original);

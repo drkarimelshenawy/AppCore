@@ -16,11 +16,11 @@ const policies={
  'replace-device':['استبدال الجهاز بموافقتك','نفس حساب Google، ويمكنك السماح بجهاز بديل بعد انتهاء التصريح السابق.'],
  'replace-account':['تغيير الحساب بموافقتك','تستطيع تحديد بريد بديل مع بقاء قيود الأجهزة. ينتظر انتهاء التصاريح القديمة.']
 };
-const labels={code_vault_unconfigured:'خزينة الأكواد غير مهيأة بعد. لا يمكن حفظ كود جديد قبل تهيئتها.',code_vault_unavailable:'تعذر فتح خزينة الأكواد المشفرة.',code_not_applicable:'هذا الترخيص يتم تفعيله بالبريد ولا يحتاج كودًا.',code_not_saved:'الكود القديم غير محفوظ في الخزينة.',code_does_not_match:'الكود لا يخص هذا الترخيص؛ لم يتم حفظه.',code_already_saved:'الكود محفوظ بالفعل؛ استخدم زر الإظهار.',rate_limited:'طلبات كثيرة، انتظر قليلًا ثم حاول مجددًا.',account_mismatch:'الحساب غير مطابق',device_limit:'تم استنفاد الأجهزة المسموحة',account_limit:'تم استنفاد الحسابات المسموحة',account_retired:'هذا الحساب تم استبداله',unknown_account:'حدد الحساب المطلوب استبداله',device_reset_pending:'بانتظار انتهاء تصريح الجهاز القديم',account_drain_pending:'بانتظار انتهاء التصاريح السابقة',fixed_binding_override_required:'يلزم سبب وموافقة صريحة لتجاوز الارتباط الثابت',licensing_disabled:'خدمة التراخيص متوقفة',storage_unavailable:'تعذر الاتصال بقاعدة البيانات',gateway_unavailable:'تعذر التحقق من هوية خدمة التخزين',invalid_options:'راجع المدد وعدد الأجهزة وطريقة التفعيل',invalid_email:'البريد الإلكتروني غير صحيح',invalid_duration:'المدة غير صحيحة',gmail_license_exists:'يوجد ترخيص مرتبط بهذا الحساب',not_found:'العنصر غير موجود',invalid_id:'حدد ترخيصًا أو قالبًا صالحًا',signing_unavailable:'خدمة التوقيع غير جاهزة',signing_key_mismatch:'مفاتيح التوقيع غير متطابقة',gateway_unconfigured:'حساب التخزين المخصص غير جاهز',policy_unconfigured:'حدد أقل إصدار مسموح أولًا',invalid_status:'الإجراء غير متاح لهذه الحالة',unknown_device:'حدد الجهاز الصحيح',revoked:'الترخيص ملغى نهائيًا',delete_requires_revocation:'ألغِ الترخيص نهائيًا أولًا ثم احذفه.'};
+const labels={trial_binding_fixed:'لا يمكن تغيير حساب أو جهاز التجربة المجانية قبل الترقية إلى كامل.',trial_disabled:'التجربة المجانية مغلقة.',trial_already_used:'سبق الاستفادة من التجربة المجانية.',code_vault_unconfigured:'خزينة الأكواد غير مهيأة بعد. لا يمكن حفظ كود جديد قبل تهيئتها.',code_vault_unavailable:'تعذر فتح خزينة الأكواد المشفرة.',code_not_applicable:'هذا الترخيص يتم تفعيله بالبريد ولا يحتاج كودًا.',code_not_saved:'الكود القديم غير محفوظ في الخزينة.',code_does_not_match:'الكود لا يخص هذا الترخيص؛ لم يتم حفظه.',code_already_saved:'الكود محفوظ بالفعل؛ استخدم زر الإظهار.',rate_limited:'طلبات كثيرة، انتظر قليلًا ثم حاول مجددًا.',account_mismatch:'الحساب غير مطابق',device_limit:'تم استنفاد الأجهزة المسموحة',account_limit:'تم استنفاد الحسابات المسموحة',account_retired:'هذا الحساب تم استبداله',unknown_account:'حدد الحساب المطلوب استبداله',device_reset_pending:'بانتظار انتهاء تصريح الجهاز القديم',account_drain_pending:'بانتظار انتهاء التصاريح السابقة',fixed_binding_override_required:'يلزم سبب وموافقة صريحة لتجاوز الارتباط الثابت',licensing_disabled:'خدمة التراخيص متوقفة',storage_unavailable:'تعذر الاتصال بقاعدة البيانات',gateway_unavailable:'تعذر التحقق من هوية خدمة التخزين',invalid_options:'راجع المدد وعدد الأجهزة وطريقة التفعيل',invalid_email:'البريد الإلكتروني غير صحيح',invalid_duration:'المدة غير صحيحة',gmail_license_exists:'يوجد ترخيص مرتبط بهذا الحساب',not_found:'العنصر غير موجود',invalid_id:'حدد ترخيصًا أو قالبًا صالحًا',signing_unavailable:'خدمة التوقيع غير جاهزة',signing_key_mismatch:'مفاتيح التوقيع غير متطابقة',gateway_unconfigured:'حساب التخزين المخصص غير جاهز',policy_unconfigured:'حدد أقل إصدار مسموح أولًا',invalid_status:'الإجراء غير متاح لهذه الحالة',unknown_device:'حدد الجهاز الصحيح',revoked:'الترخيص ملغى نهائيًا',delete_requires_revocation:'ألغِ الترخيص نهائيًا أولًا ثم احذفه.'};
 const date=n=>n===null||n===undefined?'—':new Date(n).toLocaleString('ar-EG',{dateStyle:'medium',timeStyle:'short'});
 const stateOf=l=>l.effectiveStatus==='active'&&l.activatedAt==null?'pending':l.effectiveStatus;
 const textState=l=>states[stateOf(l)]||'غير معروف';
-const tierText=l=>l.tier==='trial'?'تجريبي':'كامل';
+const tierText=l=>l.tier==='trial'?(l.autoTrialGeneration?'تجربة مجانية تلقائية':'تجريبي'):'كامل';
 const accountCount=l=>(l.maxAccounts??1)>1?(l.accounts||[]).filter(a=>a.uid!==null).length:(l.uid||l.email?1:0);
 const scopeText=(accounts,devices)=>accounts===1&&devices===1?'حساب وجهاز ثابتان':accounts===1?'حساب واحد وأجهزة متعددة':devices===1?'جهاز واحد وحسابات متعددة':'حسابات وأجهزة متعددة';
 const identity=l=>(l.maxAccounts??1)>1?((l.accounts||[]).find(a=>a.uid!==null)?.email||l.targetEmails?.[0]||'ترخيص متعدد الحسابات')+' · '+(l.maxAccounts??1)+' حساب':l.email||l.targetEmail||'ترخيص بكود غير مرتبط';
@@ -66,7 +66,7 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
    tell('');
  }
  for(const [key,label] of [['list','التراخيص'],['issue','إصدار جديد'],['settings','الإعدادات والسجلات']]){
-   const b=button(label,()=>{setView(key);if(key==='list'&&!selected&&!listRows.length)loadList();});tabButtons[key]=b;tabs.append(b);
+   const b=button(label,()=>{setView(key);if(key==='list'&&!selected&&!listRows.length)loadList();if(key==='settings'&&!currentTrial)loadTrial();});tabButtons[key]=b;tabs.append(b);
    views[key]=el('section',undefined,'license-view');views[key].hidden=key!=='list';panel.append(views[key]);
  }
  async function call(op,params,onResult,{silent=false}={}){
@@ -187,8 +187,8 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
    }
    if(l.permanent!==true)bar.append(button('تمديد الصلاحية',()=>chooseEditor('extend')));
    if(l.tier==='trial')bar.append(button('ترقية إلى كامل',()=>chooseEditor('upgrade')));
-   if((l.devices||[]).some(d=>d.releaseAt==null))bar.append(button('استبدال جهاز',()=>chooseEditor('reset-device')));
-   if((l.maxAccounts??1)===1||(l.accounts||[]).length)bar.append(button('استبدال حساب',()=>chooseEditor('reset-gmail')));
+   if(!(l.tier==='trial'&&l.autoTrialGeneration)&&(l.devices||[]).some(d=>d.releaseAt==null))bar.append(button('استبدال جهاز',()=>chooseEditor('reset-device')));
+   if(!(l.tier==='trial'&&l.autoTrialGeneration)&&((l.maxAccounts??1)===1||(l.accounts||[]).length))bar.append(button('استبدال حساب',()=>chooseEditor('reset-gmail')));
    const danger=disclosure(detailWrap,'إجراءات نهائية','الإلغاء النهائي لا يمكن التراجع عنه.');
    danger.append(button('إلغاء الترخيص نهائيًا',()=>confirm('هل أنت متأكد من إلغاء الترخيص نهائيًا؟ لا يمكن استئنافه بعد ذلك.',()=>confirm('تأكيد نهائي للإلغاء؟',()=>update('revoke'))),false,'license-danger'));
  }
@@ -274,6 +274,34 @@ export function licensingPanel({el,card,action,connected,request,endpointConfigu
  },true,'license-issue-submit'));
  // Owner-only administrative functions are preserved, but no longer mixed with everyday issuance.
  const settings=views.settings;
+ const trialBlock=block(settings,'التجربة المجانية التلقائية','CashTracker · حساب Google وجهاز واحد، مرة واحدة. لا تؤثر على التراخيص اليدوية أو الكاملة.');
+ const trialForm=form(trialBlock);
+ let currentTrial=null;
+ const trialEnabled=field(trialForm,'التجربة المجانية','select','off',[['off','إيقاف'],['on','تشغيل']]);
+ const trialDuration=durationControl(trialForm,'مدة التجربة المجانية',false);
+ trialDuration.load(7*D);
+ const trialStop=field(trialForm,'عند الإيقاف','select','new-only',[['new-only','إيقاف التجارب الجديدة فقط'],['all','إلغاء التجارب التلقائية الحالية والجديدة']]);
+ const trialHelp=el('p','اقرأ الإعدادات الحالية أولًا قبل الحفظ.','license-muted');
+ function renderTrial(t){
+   currentTrial=t;trialEnabled.value=t.enabled?'on':'off';trialDuration.load(t.durationMs);
+   trialStop.value='new-only';trialHelp.textContent=t.enabled?'التجربة التلقائية مفعلة: '+durationText(t.durationMs):'التجربة التلقائية متوقفة.';
+ }
+ function trialRefresh(){
+   trialStop.parentElement.hidden=trialEnabled.value==='on';
+   trialStop.disabled=trialEnabled.value==='on';
+ }
+ trialEnabled.addEventListener('change',trialRefresh);trialRefresh();
+ const loadTrial=()=>call('trial-policy-read',{},r=>{if(r.autoTrial){renderTrial(r.autoTrial);trialRefresh();}});
+ trialForm.append(button('قراءة إعدادات التجربة',loadTrial),button('حفظ إعدادات التجربة',()=>{
+   if(!currentTrial){tell('اقرأ إعدادات التجربة الحالية أولًا.',true);return;}
+   const enabled=trialEnabled.value==='on',durationMs=trialDuration.ms(),stopMode=trialStop.value;
+   if(!trialForm.reportValidity()||!Number.isSafeInteger(durationMs)||durationMs<M||durationMs>365*D){tell('مدة التجربة من دقيقة حتى 365 يومًا.',true);return;}
+   const payload={enabled,durationMs,...(!enabled?{stopMode}: {})};
+   if(!enabled&&stopMode==='all'){if(!window.confirm('إلغاء جميع التجارب المجانية التلقائية الحالية؟ لن تتأثر التراخيص اليدوية أو الكاملة.')||!window.confirm('تأكيد نهائي: لن تعود هذه التجارب للعمل عند إعادة تشغيل التجربة المجانية.'))return;return call('trial-policy',{...payload,confirm:true},r=>{renderTrial(r.autoTrial);trialRefresh();});}
+   if(!window.confirm(enabled?'تشغيل التجربة المجانية للحسابات الجديدة؟':'منع التجارب الجديدة وترك الحالية تكمل مدتها؟'))return;
+   return call('trial-policy',payload,r=>{renderTrial(r.autoTrial);trialRefresh();});
+ },true),trialHelp);
+
  const ready=block(settings,'حالة الخدمة');const readyOutput=el('div',undefined,'license-result');ready.append(button('فحص جاهزية الخدمة',()=>call('readiness',{},r=>{
    readyOutput.replaceChildren();
    for(const [label,value] of [['التخزين',r.storage===true],['التوقيع',r.signing],['محرك التحقق',r.attestationRuntime],['ربط Google',r.attestationConfigured],['التحقق',r.attestationEnabled],['فحص الحالة',r.statusEnabled],['محدد الطلبات',r.rateLimitBinding],['خزينة الأكواد المشفرة',r.codeVaultConfigured]])readyOutput.append(el('p',label+': '+(value?'جاهز ✓':'غير جاهز')));

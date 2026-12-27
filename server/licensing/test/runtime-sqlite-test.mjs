@@ -3,7 +3,7 @@ import {DurableObject} from "cloudflare:workers";
 import {createWorker} from "../worker.mjs";
 import {sqliteLicenseStore} from "../sqlite-store.mjs";
 import production,{CashTrackerLicenses} from "../runtime-worker.mjs";
-import {b64,digest} from "../crypto.mjs";
+import {b64,digest,unb64} from "../crypto.mjs";
 export {CashTrackerLicenses};
 const enc=new TextEncoder(),DAY=86400000;
 const appId="1:316863421809:android:606949df6ce237754f2ad0";
@@ -28,7 +28,7 @@ export class SqliteFixture extends DurableObject{
     attestations++;assert(url==="https://attestation.internal/verify","exact_attestation_route");
     const d=JSON.parse(options.body);
     if(d.attestation?.deny)return Response.json({error:"device_untrusted"},{status:403});
-    return Response.json({verified:true,challenge:d.challenge,deviceId,appId,version:d.version,hardwareBacked:true,deviceLocked:true,verifiedBoot:true,deviceIntegrity:true});
+    return Response.json({verified:true,challenge:d.challenge,deviceId:await digest(unb64(d.publicKey)),appId,version:d.version,hardwareBacked:true,deviceLocked:true,verifiedBoot:true,deviceIntegrity:true});
    }}};
   const w=createWorker({store,now:()=>now,verifyUser:async token=>({uid:token.split(".")[0],email:token.split(".")[0]+"@example.invalid"}),verifyApp:async token=>token==="local-app"?appId:"wrong",limiter:{limit:async()=>({success:true})}});
   const call=async(op,data={},uid="owner",admin=true,appCheck="local-app")=>{
@@ -127,6 +127,54 @@ export class SqliteFixture extends DurableObject{
   ok("authorized mail accounts work without code",(await mailActivate("mail-one"))[0]===200&&(await mailActivate("mail-two"))[0]===200&&(await mailActivate("mail-three"))[1].error==="license_not_found");
   await admin("revoke",{licenseId:mailLicense.license.id});await admin("delete",{licenseId:mailLicense.license.id,confirm:true});
   ok("deletion clears only matching mail indexes", (await admin("issue",mailMulti))[0]===200);
+  // Automatic trials use an immutable per-UID, email and attested-key journal;
+  // manual licensing is never in the generation cutoff.
+  const td=7*DAY,trialKey=await key(),anotherTrialKey=await key(),newKey=await key();
+  async function trial(uid,k=trialKey,version=13,extra={autoTrial:true}){
+    const [cs,ch]=await user("challenge",{version},uid);
+    if(cs!==200)return [cs,ch];
+    return user("activate",{...extra,challengeId:ch.id,publicKey:await exported(k.publicKey,"spki"),signature:await sign(k.privateKey,ch.challenge),attestation:{}},uid);
+  }
+  const tp=async(uid,lease,k)=>({lease:lease.lease,publicKey:await exported(k.publicKey,"spki"),nonce:"t".repeat(32),timestamp:now,signature:await sign(k.privateKey,["appcore-licensing-status-v1","cashtracker",uid,lease.licenseId,await digest(lease.lease),"t".repeat(32),now].join(":"))});
+  ok("automatic trial disabled by default",(await admin("trial-policy-read"))[1].autoTrial.enabled===false&&(await trial("trial-a"))[1].error==="trial_disabled");
+  ok("nonowner cannot change trial policy",(await call("trial-policy",{enabled:true,durationMs:td},"customer"))[0]===403);
+  ok("enable trial policy",(await admin("trial-policy",{enabled:true,durationMs:td}))[0]===200);
+  ok("legacy client or no explicit request never issues",(await trial("trial-a",trialKey,12))[1].error==="license_not_found"&&(await trial("trial-a",trialKey,13,{}))[1].error==="license_not_found");
+  const race=await Promise.all([trial("trial-a"),trial("trial-a")]);
+  const a=race[0][1],a2=race[1][1];
+  ok("concurrent trial activation creates exactly one license",race.every(x=>x[0]===200)&&a.licenseId===a2.licenseId);
+  const aRecord=(await admin("read",{licenseId:a.licenseId}))[1].license;
+  ok("trial signed and bounded by original entitlement",JSON.parse(new TextDecoder().decode(unb64(a.lease.split(".")[1]))).autoTrial===true&&aRecord.tier==="trial"&&aRecord.autoTrialGeneration===1&&aRecord.expiresAt===now+td&&a.expiresAt===now+3*DAY);
+  ok("different UID same attested device key refused",(await trial("trial-other"))[1].error==="trial_already_used");
+  ok("same UID different attested key refused",(await trial("trial-a",newKey))[1].error==="trial_already_used");
+  await admin("policy",{minimumVersion:10});
+  ok("version policy edits preserve trial setting",(await admin("trial-policy-read"))[1].autoTrial.enabled===true);
+  await admin("trial-policy",{enabled:false,durationMs:td,stopMode:"new-only"});
+  ok("new-only stop denies genuinely new claims",(await trial("trial-b",anotherTrialKey))[1].error==="trial_disabled");
+  ok("new-only stop preserves existing signed lease",(await user("status",await tp("trial-a",a,trialKey),"trial-a"))[1].status==="active");
+  now+=1000;
+  const [re,renewTrial]=await trial("trial-a");
+  ok("existing trial may retry without extending entitlement",re===200&&renewTrial.licenseId===a.licenseId&&(await admin("read",{licenseId:a.licenseId}))[1].license.expiresAt===aRecord.expiresAt);
+  await admin("trial-policy",{enabled:true,durationMs:td});
+  const [bs,b]=await trial("trial-b",anotherTrialKey);
+  ok("enable admits new eligible account",bs===200);
+  const [,manualFresh]=await admin("issue",{...gp,email:"trial-manual@example.invalid"});
+  const [,manualTrial]=await admin("issue",{...gp,tier:"trial",email:"manual-trial@example.invalid"});
+  const [,manualTrialLease]=await trial("manual-trial",trialKey);
+  ok("manual direct mail has priority over trial",(await trial("trial-manual",trialKey))[1].licenseId===manualFresh.license.id);
+  ok("trial all-stop requires explicit confirmation",(await admin("trial-policy",{enabled:false,durationMs:td,stopMode:"all"}))[0]===400);
+  ok("upgrade retains normal full access",(await admin("upgrade",{licenseId:a.licenseId,durationMs:DAY}))[1].license.tier==="full");
+  await admin("trial-policy",{enabled:false,durationMs:td,stopMode:"all",confirm:true});
+  ok("all-stop revokes only automatic trial tier",(await user("status",await tp("trial-b",b,anotherTrialKey),"trial-b"))[1].status==="revoked"&&(await user("status",await tp("trial-a",a,trialKey),"trial-a"))[1].status==="active"&&(await admin("read",{licenseId:manualFresh.license.id}))[1].license.effectiveStatus==="active"&&(await user("status",await tp("manual-trial",manualTrialLease,trialKey),"manual-trial"))[1].status==="active"&&(await admin("read",{licenseId:manualTrial.license.id}))[1].license.effectiveStatus==="active");
+  ok("all-stop visible in management",(await admin("read",{licenseId:b.licenseId}))[1].license.effectiveStatus==="revoked");
+  ok("all-stop blocks activation and upgrade",(await trial("trial-b",anotherTrialKey))[1].error==="revoked"&&(await admin("upgrade",{licenseId:b.licenseId,durationMs:DAY}))[0]===403);
+  ok("bulk-revoked record can be explicitly deleted",(await admin("delete",{licenseId:b.licenseId,confirm:true}))[1].deleted===true);
+  await admin("trial-policy",{enabled:true,durationMs:DAY});
+  ok("re-enabling never revives deleted trial",(await trial("trial-b",anotherTrialKey))[1].error==="revoked");
+  const [ns,n]=await trial("trial-new",newKey);
+  ok("new generation works with newly selected duration",ns===200&&(await admin("read",{licenseId:n.licenseId}))[1].license.expiresAt===now+DAY);
+  now+=DAY;
+  ok("expired trial never starts another entitlement",(await trial("trial-new",newKey))[1].error==="expired");
   // Pagination and fixed app partition, real SQLite index.
   await store.transaction(async tx=>{for(let n=0;n<53;n++)await tx.put("licensingTemplates/cashtracker_"+String(n).padStart(3,"0"),{app:"cashtracker",name:String(n)});});
   const page=await store.list("Templates","cashtracker"),next=await store.list("Templates","cashtracker",page.next);
