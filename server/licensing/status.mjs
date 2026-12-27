@@ -25,10 +25,14 @@ export function licenseStatus(l,policy,claims,identity,now,nonce){
  let status=effectiveStatus(l,now);
  if(status==="active"){
   const d=l.devices.find(x=>x.id===claims.deviceId);
-  if(l.uid!==claims.uid||l.email!==emailKey(identity.email)||(l.targetEmail&&l.targetEmail!==emailKey(identity.email))||l.accountChangeAt!==null)status="account_changed";
+  const multi=(l.maxAccounts??1)>1,email=emailKey(identity.email);
+  const a=multi?l.accounts?.find(a=>a.uid===claims.uid&&a.email===email):null;
+  const accountValid=multi?Boolean(a&&(!l.targetEmails.length||l.targetEmails.includes(email))&&!(a.notBefore>now)&&!l.retiredAccounts.some(x=>x.uid===claims.uid||x.email===email)):
+    l.uid===claims.uid&&l.email===email&&(!l.targetEmail||l.targetEmail===email)&&l.accountChangeAt===null;
+  if(!accountValid)status="account_changed";
   else if(l.retiredDevices.includes(claims.deviceId)||!d||d.releaseAt!==null)status="device_retired";
   else if(claims.version<policy.minimumVersion)status="update_required";
-  else if(claims.expiresAt<=now||d.leaseUntil<=now)status="renewal_required";
+  else if(claims.expiresAt<=now||d.leaseUntil<=now||multi&&a.leaseUntil<=now)status="renewal_required";
  }
  // Do not signal a confirmed status for malformed/unknown persisted states.
  if(!["active","revoked","suspended","expired","activation_expired","account_changed","device_retired","update_required","renewal_required"].includes(status))fail("status_unavailable",503);

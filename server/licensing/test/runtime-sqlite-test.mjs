@@ -75,6 +75,58 @@ export class SqliteFixture extends DurableObject{
   let wrong=false;try{await store.transaction(tx=>tx.put("customers/forbidden",{app:"cashtracker"}));}catch{wrong=true;}ok("other collections impossible",wrong);
   let locked=false;const codePath=[...this.ctx.storage.sql.exec("SELECT path FROM licensing_records WHERE kind='Codes'")][0].path;
   try{await store.transaction(tx=>tx.put(codePath,{licenseId:"bad"}));}catch{locked=true;}ok("code records immutable",locked);
+  // Deletion requires revocation, explicit owner confirmation and leaves
+  // only a minimal revoked tombstone; a signed old lease still gets denial.
+  const [otherIssued,otherRecord]=await admin("issue",{method:"gmail",email:"another@example.invalid",policy:"fixed",maxDevices:1,durationMs:DAY,offlineMs:DAY,activationMs:DAY,tier:"full"});
+  ok("active license cannot be deleted",otherIssued===200&&(await admin("delete",{licenseId:otherRecord.license.id,confirm:true}))[0]===409);
+  ok("nonowner cannot delete",(await call("delete",{licenseId:id,confirm:true},"customer"))[0]===403);
+  ok("delete requires explicit confirmation",(await admin("delete",{licenseId:id}))[0]===409);
+  ok("revoked license deleted",(await admin("delete",{licenseId:id,confirm:true}))[1].deleted===true);
+  ok("deleted record hidden and unrelated record unchanged",(await admin("read",{licenseId:id}))[0]===404&&!(await admin("licenses"))[1].rows.some(l=>l.id===id)&&(await admin("licenses"))[1].rows.some(l=>l.id===otherRecord.license.id&&l.status==="active"));
+  const tomb=await store.snapshot(["licensingLicenses/"+id,"licensingSecrets/"+id]);
+  ok("tombstones contain no personal data or encrypted code",tomb[0].deleted===true&&Object.keys(tomb[0]).sort().join(",")==="app,deleted,id,status"&&tomb[1].deleted===true&&!tomb[1].sealed);
+  ok("deleted lease still receives confirmed revoked status",(await user("status",await proof()))[1].status==="revoked");
+  ok("deleted code cannot be revealed or imported",(await admin("code-reveal",{licenseId:id}))[0]===404&&(await admin("code-import",{licenseId:id,code:record.code}))[0]===404);
+  [,c]=await user("challenge",{version:10});
+  ok("deleted code cannot be activated",(await user("activate",await evidence(c)))[1].error==="revoked");
+  ok("minimal deletion audit retained",(await admin("history"))[1].rows.some(x=>x.action==="delete"&&x.licenseId===id));
+  const gp={method:"gmail",email:"renewable@example.invalid",policy:"fixed",maxDevices:1,durationMs:DAY,offlineMs:DAY,activationMs:DAY,tier:"full"};
+  const [,gmailRecord]=await admin("issue",gp);
+  await admin("revoke",{licenseId:gmailRecord.license.id});
+  await admin("delete",{licenseId:gmailRecord.license.id,confirm:true});
+  ok("deleted gmail may be issued a new distinct license",(await admin("issue",gp))[0]===200);
+  const [lifeCode,life]=await admin("issue",{method:"code",policy:"fixed",tier:"full",permanent:true,maxDevices:1,durationMs:null,offlineMs:DAY,activationMs:DAY});
+  ok("permanent record is explicit and has no expiry",lifeCode===200&&life.license.permanent===true&&life.license.expiresAt===null);
+  [,c]=await user("challenge",{version:10});
+  const lifeActivation={...await evidence(c),code:life.code};
+  const [lifeStatus,lifeGrant]=await user("activate",lifeActivation);
+  ok("permanent activation has bounded offline lease",lifeStatus===200&&lifeGrant.expiresAt===now+DAY);
+  const [multiCode,multi]=await admin("issue",{method:"code",policy:"fixed",tier:"full",maxAccounts:2,maxDevices:1,durationMs:7*DAY,offlineMs:DAY,activationMs:DAY});
+  ok("multi-account code issued",multiCode===200&&multi.license.maxAccounts===2);
+  async function activateMulti(uid,renew=false){
+   const [,ch]=await user("challenge",{version:10},uid);
+   return user(renew?"renew":"activate",{challengeId:ch.id,...(renew?{licenseId:multi.license.id}:{code:multi.code}),publicKey:pub,signature:await sign(device.privateKey,ch.challenge),attestation:{}},uid);
+  }
+  ok("unregistered UID cannot renew a multi-account license by ID",(await activateMulti("notregistered",true))[1].error==="activation_required");
+  const [m1,mLease1]=await activateMulti("multi-one"),[m2,mLease2]=await activateMulti("multi-two");
+  const lr=(await admin("read",{licenseId:multi.license.id}))[1].license;
+  ok("two accounts activate on same hardware with separate signed leases",m1===200&&m2===200&&mLease1.lease!==mLease2.lease&&lr.accounts.length===2&&lr.devices.length===1);
+  ok("third account rejected",(await activateMulti("multi-three"))[1].error==="account_limit");
+  const mproof=async(uid,lease)=>({lease:lease.lease,publicKey:pub,nonce:"m".repeat(32),timestamp:now,signature:await sign(device.privateKey,["appcore-licensing-status-v1","cashtracker",uid,multi.license.id,await digest(lease.lease),"m".repeat(32),now].join(":"))});
+  ok("both accounts get their own active status",(await user("status",await mproof("multi-one",mLease1),"multi-one"))[1].status==="active"&&(await user("status",await mproof("multi-two",mLease2),"multi-two"))[1].status==="active");
+  ok("different UID cannot reuse the other account lease",(await user("status",await mproof("multi-one",mLease1),"multi-two"))[0]===403);
+  const [rep]=await admin("reset-gmail",{licenseId:multi.license.id,accountEmail:"multi-two@example.invalid",email:"multi-new@example.invalid",overrideFixed:true,reason:"approved"});
+  ok("one account replacement is independent",rep===200&&(await user("status",await mproof("multi-two",mLease2),"multi-two"))[1].status==="account_changed"&&(await user("status",await mproof("multi-one",mLease1),"multi-one"))[1].status==="active");
+  ok("replacement cannot activate during prior offline lease",(await activateMulti("multi-new"))[1].error==="account_drain_pending");
+  now+=DAY;
+  ok("replacement activates after drain",(await activateMulti("multi-new"))[0]===200);
+  const mailMulti={method:"gmail",policy:"fixed",tier:"full",maxAccounts:2,maxDevices:1,durationMs:7*DAY,offlineMs:DAY,activationMs:DAY,emails:["mail-one@example.invalid","mail-two@example.invalid"]};
+  const [mailIssued,mailLicense]=await admin("issue",mailMulti);
+  ok("explicit email allowlist indexed atomically",mailIssued===200&&(await admin("issue",mailMulti))[1].error==="gmail_license_exists");
+  async function mailActivate(uid){const [,ch]=await user("challenge",{version:10},uid);return user("activate",{challengeId:ch.id,publicKey:pub,signature:await sign(device.privateKey,ch.challenge),attestation:{}},uid);}
+  ok("authorized mail accounts work without code",(await mailActivate("mail-one"))[0]===200&&(await mailActivate("mail-two"))[0]===200&&(await mailActivate("mail-three"))[1].error==="license_not_found");
+  await admin("revoke",{licenseId:mailLicense.license.id});await admin("delete",{licenseId:mailLicense.license.id,confirm:true});
+  ok("deletion clears only matching mail indexes", (await admin("issue",mailMulti))[0]===200);
   // Pagination and fixed app partition, real SQLite index.
   await store.transaction(async tx=>{for(let n=0;n<53;n++)await tx.put("licensingTemplates/cashtracker_"+String(n).padStart(3,"0"),{app:"cashtracker",name:String(n)});});
   const page=await store.list("Templates","cashtracker"),next=await store.list("Templates","cashtracker",page.next);

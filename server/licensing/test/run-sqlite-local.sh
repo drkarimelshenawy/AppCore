@@ -37,9 +37,9 @@ start(){
  cat "$TMP/log";exit 1
 }
 start
-curl --noproxy '*' --fail --silent --show-error --max-time 20 "http://127.0.0.1:$PORT/local-test" >"$TMP/result.json"
+curl --noproxy '*' --fail --silent --show-error --max-time 20 "http://127.0.0.1:$PORT/local-test" >"$TMP/result.json" || { cat "$TMP/log"; exit 1; }
 cat "$TMP/result.json"
-node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(x.productionDisabled!==503||x.privatePathDenied!==404||!x.assetProtected||!x.sqlite||x.passed!==21)process.exit(1)' "$TMP/result.json"
+node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(x.productionDisabled!==503||x.privatePathDenied!==404||!x.assetProtected||!x.sqlite||x.passed!==46)process.exit(1)' "$TMP/result.json"
 kill "$pid";wait "$pid" || true;pid=""
 start
 curl --noproxy '*' --fail --silent --max-time 5 "http://127.0.0.1:$PORT/persist" >"$TMP/persist.json"

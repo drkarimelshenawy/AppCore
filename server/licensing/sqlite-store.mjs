@@ -39,9 +39,18 @@ export function sqliteLicenseStore(storage){
    for(const [path,value] of writes){
     const {kind,id}=checked(path),record=reads.get(path);
     const {json,scope}=serialized(value);
-    if(record&&immutable.has(kind))fail('immutable_record',409);
-    if(!record)sql.exec("INSERT INTO licensing_records(path,kind,id,scope,value,version) VALUES (?,?,?,?,?,1)",path,kind,id,scope,json);
-    else sql.exec("UPDATE licensing_records SET value=?,scope=?,version=? WHERE path=?",json,scope,record.version+1,path);
+    // Only allow irreversible redaction of a stored secret after owner
+    // revocation/deletion. No replacement ciphertext, no resurrection.
+    const licensePath='licensingLicenses/'+id;
+    const tombstone=writes.get(licensePath),priorLicense=reads.get(licensePath)?.value;
+    const safeTombstone=tombstone?.deleted===true&&tombstone.status==='revoked'&&tombstone.app===priorLicense?.app&&tombstone.id===id&&priorLicense?.status==='revoked'&&Object.keys(tombstone).sort().join(',')==='app,deleted,id,status';
+    const secretRedaction=kind==='Secrets'&&safeTombstone&&record&&record.value.deleted!==true&&value.deleted===true&&value.app===record.value.app&&value.licenseId===record.value.licenseId&&Object.keys(value).sort().join(',')==='app,deleted,licenseId';
+    if(kind==='Licenses'&&value.deleted===true&&!safeTombstone)fail('invalid_delete',409);
+    if(record&&immutable.has(kind)&&!secretRedaction)fail('immutable_record',409);
+    if(kind==='Licenses'&&record?.value.deleted===true)fail('immutable_record',409);
+    const visibleScope=kind==='Licenses'&&value.deleted===true?null:scope;
+    if(!record)sql.exec("INSERT INTO licensing_records(path,kind,id,scope,value,version) VALUES (?,?,?,?,?,1)",path,kind,id,visibleScope,json);
+    else sql.exec("UPDATE licensing_records SET value=?,scope=?,version=? WHERE path=?",json,visibleScope,record.version+1,path);
    }
    return true;
   });

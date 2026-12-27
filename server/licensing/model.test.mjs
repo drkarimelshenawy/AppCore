@@ -170,3 +170,75 @@ test('owner-only acceptance never permits other clients and still requires real 
  env.LICENSING_OWNER_TEST_ENABLED='false';
  assert.equal((await call('apps/cashtracker/challenge',{version:10},'owner'))[0],503);
 });
+
+test('one-minute, hourly, monthly and annual licenses keep exact millisecond expiry',()=>{
+ for(const durationMs of [60000,3600000,30*day,365*day]){
+  const record=issueLicense('x','cashtracker',{...cfg,tier:'full',durationMs,offlineMs:Math.min(durationMs,3*day)},now);
+  const granted=g(record);
+  assert.equal(granted.license.expiresAt,now+durationMs);
+  assert.equal(granted.claims.expiresAt,now+Math.min(durationMs,3*day));
+  assert.throws(()=>g(granted.license,a,now+durationMs),/expired/);
+ }
+});
+test('permanent entitlement has no stored expiration, bounded offline lease and legacy numeric claim',()=>{
+ const record=issueLicense('x','cashtracker',{...cfg,tier:'full',permanent:true,durationMs:null},now);
+ const granted=g(record);
+ assert.equal(granted.license.permanent,true);assert.equal(granted.license.expiresAt,null);
+ assert.equal(granted.claims.permanent,true);assert.equal(granted.claims.licenseExpiresAt,253402300799000);
+ assert.equal(granted.claims.expiresAt,now+cfg.offlineMs);
+ const later=g(granted.license,a,now+3650*day*2);assert.equal(later.license.expiresAt,null);
+ assert.equal(later.claims.expiresAt,now+3650*day*2+cfg.offlineMs);
+ assert.throws(()=>g(administer(granted.license,'revoke',{},now)),/revoked/);
+ assert.throws(()=>g(administer(granted.license,'suspend',{},now)),/suspended/);
+ assert.throws(()=>administer(granted.license,'extend',{durationMs:day},now),/invalid_duration/);
+ assert.throws(()=>issueLicense('x','cashtracker',{...cfg,tier:'trial',permanent:true,durationMs:null},now),/invalid_options/);
+ assert.throws(()=>issueLicense('x','cashtracker',{...cfg,tier:'full',permanent:true,durationMs:day},now),/invalid_options/);
+});
+
+test('one account can occupy up to five distinct devices without multiplying accounts',()=>{
+ const record=issueLicense('x','cashtracker',{...cfg,maxAccounts:1,maxDevices:5},now);
+ const r=g(record).license;
+ let x=r;for(const ch of ['b','c','d','e'])x=g(x,{...a,deviceId:ch.repeat(64)}).license;
+ assert.equal(x.devices.length,5);assert.throws(()=>g(x,{...a,deviceId:'f'.repeat(64)}),/device_limit/);
+ assert.throws(()=>g(x,{...a,uid:'u2',email:'other@example.com'}),/account_mismatch/);
+});
+test('multiple accounts share one device; account/device quotas are independent and stable',()=>{
+ const record=issueLicense('x','cashtracker',{...cfg,maxAccounts:2,maxDevices:1},now);
+ const second={uid:'u2',email:'b@example.com',deviceId:a.deviceId,version:10};
+ const x=g(g(record).license,second).license;
+ assert.equal(x.accounts.length,2);assert.equal(x.devices.length,1);
+ assert.throws(()=>g(x,{...second,uid:'u3',email:'c@example.com'}),/account_limit/);
+ assert.throws(()=>g(x,{...second,deviceId:b.deviceId}),/device_limit/);
+ assert.throws(()=>g(x,{...second,uid:'attacker'}),/account_mismatch/);
+ assert.equal(x.targetEmail,'!multi-account-v2!'); // older worker fails closed on rollback
+});
+test('two accounts and two devices use global distinct device slots, not a cross-product allowance',()=>{
+ const record=issueLicense('x','cashtracker',{...cfg,maxAccounts:2,maxDevices:2},now);
+ const second={uid:'u2',email:'b@example.com',deviceId:a.deviceId,version:10};
+ let x=g(g(record).license,second).license;x=g(x,{...second,deviceId:b.deviceId}).license;x=g(x,b).license;
+ assert.equal(x.accounts.length,2);assert.equal(x.devices.length,2);
+ assert.throws(()=>g(x,{...a,deviceId:'c'.repeat(64)}),/device_limit/);
+});
+test('multi-account whitelist is exact and account replacement reserves one slot until old leases drain',()=>{
+ const record=issueLicense('x','cashtracker',{...cfg,maxAccounts:2,maxDevices:1,emails:['a@example.com','b@example.com']},now);
+ assert.throws(()=>g(record,{...a,email:'stranger@example.com'}),/account_mismatch/);
+ assert.throws(()=>issueLicense('x','cashtracker',{...cfg,maxAccounts:2,method:'gmail',emails:['a@example.com']},now),/invalid_email/);
+ assert.throws(()=>issueLicense('x','cashtracker',{...cfg,maxAccounts:2,emails:['a@example.com','A@example.com']},now),/invalid_email/);
+ const second={uid:'u2',email:'b@example.com',deviceId:a.deviceId,version:10};
+ const next={uid:'u3',email:'new@example.com',deviceId:a.deviceId,version:10};
+ const x=g(g(record).license,second).license;
+ const replaced=administer(x,'reset-gmail',{accountEmail:second.email,email:next.email,overrideFixed:true,reason:'approved'},now+1);
+ assert.equal(replaced.accounts.length,2);assert.ok(replaced.targetEmails.includes(next.email));assert.ok(!replaced.targetEmails.includes(second.email));
+ assert.throws(()=>g(replaced,next,now+1),/account_drain_pending/);
+ const y=g(replaced,next,now+3*day).license;assert.equal(y.accounts.length,2);
+ assert.throws(()=>g(y,second,now+3*day),/account_mismatch|account_retired/);assert.doesNotThrow(()=>g(y,a,now+3*day));
+});
+test('open code replacement reserves the specific new email rather than creating a free slot',()=>{
+ const record=issueLicense('x','cashtracker',{...cfg,maxAccounts:2,maxDevices:1},now);
+ const second={uid:'u2',email:'b@example.com',deviceId:a.deviceId,version:10};
+ const x=g(g(record).license,second).license;
+ const replaced=administer(x,'reset-gmail',{accountEmail:second.email,email:'new@example.com',overrideFixed:true,reason:'approved'},now+1);
+ assert.throws(()=>g(replaced,{...second,uid:'u3',email:'stranger@example.com'},now+3*day),/account_limit/);
+ assert.throws(()=>g(replaced,second,now+3*day),/account_retired/);
+ assert.doesNotThrow(()=>g(replaced,{...second,uid:'u3',email:'new@example.com'},now+3*day));
+});
