@@ -75,9 +75,9 @@ def validate_candidate(old,candidate,bundle):
  errors=(candidate.get('durable_objects') or {}).get('errors') or []
  check(not errors,'Durable Object reconciliation errors; not deployed')
 
-def deploy_worker():
+def deploy_worker(token=None):
  bundle=base64.b64decode(BUNDLE_B64);check(hashlib.sha256(bundle).hexdigest()==BUNDLE_SHA,'Bundle hash mismatch')
- token=getpass.getpass('Worker API token (hidden, never stored): ').strip();check(bool(token),'No token supplied')
+ token=(token or getpass.getpass('Worker API token (hidden, never stored): ')).strip();check(bool(token),'No token supplied')
  def call(method,route,obj=None):
   data=json.dumps(obj).encode() if obj is not None else None
   request=Request(CF_API+route,data=data,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/merge-patch+json' if method=='PATCH' else 'application/json'})

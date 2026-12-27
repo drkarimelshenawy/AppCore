@@ -1,0 +1,5 @@
+# Identity marker for Cloudflare Workers Builds. Use npm run deploy ONLY.
+# Direct "wrangler deploy" must fail before touching production: no main file.
+name = "appcore-licensing"
+main = "DO_NOT_DEPLOY_DIRECTLY.mjs"
+compatibility_date = "2026-12-23"
