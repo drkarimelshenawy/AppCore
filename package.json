@@ -1,0 +1,11 @@
+{
+  "name": "appcore-licensing-guarded-build",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "deploy": "python3 deployment/licensing-worker-build/deploy.py"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

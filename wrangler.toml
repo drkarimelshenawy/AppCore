@@ -1,0 +1,5 @@
+# Root entry for Cloudflare Workers Builds. Use npm run deploy only.
+# Do not deploy directly: this marker deliberately has no executable entry point.
+name = "appcore-licensing"
+main = "DO_NOT_DEPLOY_DIRECTLY.mjs"
+compatibility_date = "2026-12-23"
