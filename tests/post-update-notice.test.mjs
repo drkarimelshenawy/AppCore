@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {postUpdateSupported,normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from '../dashboard/post-update-notice.mjs';
+import {postUpdateSupported,normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION,postUpdateCollection} from '../dashboard/post-update-notice.mjs';
 import {centralReleaseStore} from '../dashboard/central-release.mjs';
 import {cashtrackerSigner} from '../dashboard/apk-trust.mjs';
 
@@ -30,4 +30,14 @@ test('publication atomically stores exact-build note; preview/prepare and disabl
  assert.equal(writes[1][1].releaseRevision,writes[0][1].revision);
  assert.equal(writes[1][1].developerIntro,true);
  assert.ok(writes.every(x=>!x[0].includes('Jobs')));
+});
+
+test('ExMore version notes use a distinct exact-build collection and retain CashTracker scope',()=> {
+ assert.equal(postUpdateCollection('cashtracker'),POST_UPDATE_COLLECTION);
+ assert.equal(postUpdateCollection('exmore'),'exmorePostUpdateNotices');
+ assert.equal(postUpdateSupported('exmore','android','production'),true);
+ assert.equal(postUpdateSupported('exmore','android','pilot'),false);
+ const notice=normalizePostUpdateNotice({enabled:true,body:'ExMore'},'exmore','android','production');
+ const record=postUpdateRecord({...verified,projectId:'exmore',versionCode:101,versionName:'4.4.5',platform:'android',channel:'production',state:'published',revision:1},notice,0);
+ assert.equal(record.projectId,'exmore');assert.equal(record.versionCode,101);
 });

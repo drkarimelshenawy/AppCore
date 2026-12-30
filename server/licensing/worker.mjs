@@ -4,7 +4,7 @@ import {issueLicense,grant,administer,effectiveStatus,emailKey,validEmail,fail,a
 import {digest,random,signLease,verifyProof,unb64} from './crypto.mjs';
 import {verifyStatusProof,licenseStatus} from './status.mjs';
 import {sealCode,openCode,codeVaultReady} from './code-vault.mjs';
-const APPS={cashtracker:'1:316863421809:android:606949df6ce237754f2ad0'};
+const APPS={cashtracker:'1:316863421809:android:606949df6ce237754f2ad0',exmore:'1:316863421809:android:65ce4eb0f7ea7bd34f2ad0'};
 const ORIGINS=new Set(['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com','https://appcore-licensing.dr-karimelshenawy.workers.dev']);
 const idPattern=/^[A-Za-z0-9_-]{32}$/;
 const collection=(kind,id)=>'licensing'+kind+'/'+id;
@@ -193,9 +193,11 @@ export function createWorker(deps={}){
     // Optional strictly owner-only acceptance window; no test verdict, no
     // client-side bypass. Non-owner clients cannot exercise any operation while
     // the general service is disabled. Default flags remain false.
-    const ownerTest=env.LICENSING_ENABLED!=='true'&&env.LICENSING_OWNER_TEST_ENABLED==='true'&&typeof env.LICENSING_OWNER_UID==='string'&&env.LICENSING_OWNER_UID.length>0;
-    if(env.LICENSING_ENABLED!=='true'&&!ownerTest&&!(isAdmin&&action==='readiness'))fail('licensing_disabled',503);
-    if(!isAdmin&&action==='status'&&env.LICENSING_STATUS_ENABLED!=='true')fail('status_disabled',503);
+    const enabled=app==='exmore'?env.EXMORE_LICENSING_ENABLED==='true':env.LICENSING_ENABLED==='true';
+    const statusEnabled=app==='exmore'?env.EXMORE_LICENSING_STATUS_ENABLED==='true':env.LICENSING_STATUS_ENABLED==='true';
+    const ownerTest=!enabled&&(app==='exmore'?env.EXMORE_LICENSING_OWNER_TEST_ENABLED==='true':env.LICENSING_OWNER_TEST_ENABLED==='true')&&typeof env.LICENSING_OWNER_UID==='string'&&env.LICENSING_OWNER_UID.length>0;
+    if(!enabled&&!ownerTest&&!(isAdmin&&action==='readiness'))fail('licensing_disabled',503);
+    if(!isAdmin&&action==='status'&&!statusEnabled)fail('status_disabled',503);
     const d=await body(req),now=clock();
     identity=await (deps.verifyUser??verifyAccountUser)(bearer(req),env.LICENSING_FIREBASE_API_KEY,fetchImpl,Math.floor(now/1000));
     let appCheck;
@@ -222,7 +224,7 @@ export function createWorker(deps={}){
         const r=await env.ATTESTATION_VERIFIER.fetch('https://attestation.internal/readiness',{method:'POST',signal:AbortSignal.timeout(5000)});
         if(r.ok){const a=await r.json();attestationRuntime=a?.runtime===true;attestationConfigured=a?.configured===true;attestationEnabled=a?.enabled===true;}
       }catch{}}
-      return reply({enabled:env.LICENSING_ENABLED==='true',ownerTestEnabled:ownerTest,statusEnabled:env.LICENSING_STATUS_ENABLED==='true',storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function',codeVaultConfigured});
+      return reply({enabled,ownerTestEnabled:ownerTest,statusEnabled,storage:true,minimumVersion:policy?.minimumVersion??null,signing,attestationBinding,attestationRuntime,attestationConfigured,attestationEnabled,rateLimitBinding:typeof env.LICENSING_RATE_LIMITER?.limit==='function',codeVaultConfigured});
     }
     if(isAdmin)return reply(await admin({store,app,action,d,identity,now,env}));
     if(action==='status'){
@@ -258,7 +260,7 @@ export function createWorker(deps={}){
         id=(await tx.get(await emails(app,identity.email)))?.licenseId;
         // Only a new client explicitly asking for auto-trial can create one.
         // Existing manually assigned Gmail licenses retain priority.
-        if(!id&&d.autoTrial===true&&c.version>=13){
+        if(!id&&d.autoTrial===true&&c.version>=(app==="exmore"?101:13)){
           const e=emailKey(identity.email);
           if(!identity.uid||!validEmail(e)||!/^[a-f0-9]{64}$/.test(deviceId))fail('invalid_binding',400);
           const paths=await Promise.all([trialClaim(app,'uid',identity.uid),trialClaim(app,'email',e),trialClaim(app,'key',deviceId)]);

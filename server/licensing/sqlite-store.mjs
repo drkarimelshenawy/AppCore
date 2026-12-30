@@ -13,10 +13,10 @@ function checked(path){
  if(!m||!groups.has(m[1]))fail('invalid_storage_path',500);
  return {kind:m[1],id:m[2],path};
 }
-function serialized(value){
+function serialized(value,app){
  if(!obj(value))fail('invalid_record',503);
  const json=JSON.stringify(value);
- if(enc.encode(json).length>maxRecordBytes||Object.hasOwn(value,'app')&&value.app!=='cashtracker')fail('invalid_record',503);
+ if(enc.encode(json).length>maxRecordBytes||Object.hasOwn(value,'app')&&value.app!==app)fail('invalid_record',503);
  return {json,scope:value.app??null};
 }
 function parse(row){
@@ -25,7 +25,8 @@ function parse(row){
  if(!obj(value)||!Number.isSafeInteger(row.version)||row.version<1)fail('invalid_record',503);
  return {value,version:row.version};
 }
-export function sqliteLicenseStore(storage){
+export function sqliteLicenseStore(storage,scopeApp='cashtracker'){
+ if(!['cashtracker','exmore'].includes(scopeApp))fail('invalid_scope',500);
  const sql=storage.sql;
  sql.exec("CREATE TABLE IF NOT EXISTS licensing_records (path TEXT PRIMARY KEY, kind TEXT NOT NULL, id TEXT NOT NULL, scope TEXT, value TEXT NOT NULL, version INTEGER NOT NULL CHECK(version > 0))");
  sql.exec("CREATE INDEX IF NOT EXISTS licensing_scope_kind_id ON licensing_records(kind,scope,id DESC)");
@@ -38,7 +39,7 @@ export function sqliteLicenseStore(storage){
    }
    for(const [path,value] of writes){
     const {kind,id}=checked(path),record=reads.get(path);
-    const {json,scope}=serialized(value);
+    const {json,scope}=serialized(value,scopeApp);
     // Only allow irreversible redaction of a stored secret after owner
     // revocation/deletion. No replacement ciphertext, no resurrection.
     const licensePath='licensingLicenses/'+id;
@@ -57,7 +58,7 @@ export function sqliteLicenseStore(storage){
  }
  return {
   async list(kind,app,cursor=null){
-   if(!listed.has(kind)||app!=='cashtracker'||cursor!==null&&!idPattern.test(cursor))fail('invalid_query',400);
+   if(!listed.has(kind)||app!==scopeApp||cursor!==null&&!idPattern.test(cursor))fail('invalid_query',400);
    const rows=[...(cursor===null?
     sql.exec("SELECT id,value,version FROM licensing_records WHERE kind=? AND scope=? ORDER BY id DESC LIMIT 51",kind,app):
     sql.exec("SELECT id,value,version FROM licensing_records WHERE kind=? AND scope=? AND id<? ORDER BY id DESC LIMIT 51",kind,app,cursor))];
@@ -79,7 +80,7 @@ export function sqliteLicenseStore(storage){
       return structuredClone(reads.get(path)?.value??null);
      },
      async put(path,value){
-      checked(path);serialized(value);
+      checked(path);serialized(value,scopeApp);
       if(!reads.has(path))await tx.get(path);
       writes.set(path,structuredClone(value));
      }

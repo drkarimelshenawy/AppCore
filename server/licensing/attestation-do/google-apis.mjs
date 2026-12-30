@@ -67,12 +67,13 @@ export function createGoogleApis(env, request = fetch, clock = Date.now) {
     }
     return new Set(await pendingRevocations);
   }
-  async function decodeIntegrity(token) {
+  async function decodeIntegrity(token,pkg="com.cashtracker.app") {
+    require(["com.cashtracker.app","com.exmore.app"].includes(pkg),"wrong_application");
     require(typeof token==="string" && token.trim().length>0 && token.length<=32768,"integrity_required");
     const binding = env.PLAY_INTEGRITY_GCP;
     require(typeof binding?.fetch==="function","integrity_auth_unavailable");
     try {
-      return await readJson((url,options)=>binding.fetch(url,options),DECODE_URL,
+      return await readJson((url,options)=>binding.fetch(url,options),pkg==="com.cashtracker.app"?DECODE_URL:"https://playintegrity.googleapis.com/v1/com.exmore.app:decodeIntegrityToken",
         {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({integrityToken:token})},262144,15000);
     } catch {
       // A transport rejection or permission failure is not a verified device verdict.

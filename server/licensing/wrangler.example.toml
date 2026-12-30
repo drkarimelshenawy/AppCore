@@ -12,6 +12,9 @@ run_worker_first = true
 LICENSING_ENABLED = "false"
 LICENSING_OWNER_TEST_ENABLED = "false"
 LICENSING_STATUS_ENABLED = "false"
+EXMORE_LICENSING_ENABLED = "false"
+EXMORE_LICENSING_OWNER_TEST_ENABLED = "false"
+EXMORE_LICENSING_STATUS_ENABLED = "false"
 [[durable_objects.bindings]]
 name = "LICENSING_DATABASE"
 class_name = "CashTrackerLicenses"

@@ -3,12 +3,12 @@
 import {DurableObject} from "cloudflare:workers";
 import {createWorker} from "./worker.mjs";
 import {sqliteLicenseStore} from "./sqlite-store.mjs";
-const allowed=/^\/v1\/(?:admin\/)?apps\/cashtracker\/[a-z-]+$/;
+const allowed=/^\/v1\/(?:admin\/)?apps\/(cashtracker|exmore)\/[a-z-]+$/;
 const assets=new Set(["/admin/","/admin/index.html","/admin/style.css","/admin/app.mjs","/admin/config.mjs","/admin/licensing.mjs","/admin/licensing-config.mjs"]);
 const unavailable=()=>Response.json({error:"storage_unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
 export class CashTrackerLicenses extends DurableObject{
- constructor(ctx,env){super(ctx,env);this.core=createWorker({store:sqliteLicenseStore(ctx.storage)});}
- async fetch(req){return this.core.fetch(req,this.env);}
+ constructor(ctx,env){super(ctx,env);this.storage=ctx.storage;}
+ async fetch(req){const app=allowed.exec(new URL(req.url).pathname)?.[1]; if(!app)return unavailable(); return createWorker({store:sqliteLicenseStore(this.storage,app)}).fetch(req,this.env);}
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
@@ -27,6 +27,6 @@ export default {async fetch(req,env){
  if(!env.LICENSING_DATABASE)return unavailable();
  // Never choose a data partition based on caller IDs. Existing CashTracker
  // licenses and all related indices/audit rows are atomic in one object.
- try{return await env.LICENSING_DATABASE.get(env.LICENSING_DATABASE.idFromName("cashtracker-licenses-v1")).fetch(req);}
+ try{return await env.LICENSING_DATABASE.get(env.LICENSING_DATABASE.idFromName(allowed.exec(path)[1]+"-licenses-v1")).fetch(req);}
  catch{return unavailable();}
 }};

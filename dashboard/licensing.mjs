@@ -24,8 +24,8 @@ const tierText=l=>l.tier==='trial'?(l.autoTrialGeneration?'تجربة مجاني
 const accountCount=l=>(l.maxAccounts??1)>1?(l.accounts||[]).filter(a=>a.uid!==null).length:(l.uid||l.email?1:0);
 const scopeText=(accounts,devices)=>accounts===1&&devices===1?'حساب وجهاز ثابتان':accounts===1?'حساب واحد وأجهزة متعددة':devices===1?'جهاز واحد وحسابات متعددة':'حسابات وأجهزة متعددة';
 const identity=l=>(l.maxAccounts??1)>1?((l.accounts||[]).find(a=>a.uid!==null)?.email||l.targetEmails?.[0]||'ترخيص متعدد الحسابات')+' · '+(l.maxAccounts??1)+' حساب':l.email||l.targetEmail||'ترخيص بكود غير مرتبط';
-export function licensingPanel({el,card,action,connected,request,endpointConfigured=Boolean(LICENSE_API)}){
- const panel=card('إدارة التراخيص','CashTracker');panel.classList.add('license-shell');
+export function licensingPanel({el,card,action,connected,request,endpointConfigured=Boolean(LICENSE_API),appName="CashTracker"}){
+ const panel=card('إدارة التراخيص',appName);panel.classList.add('license-shell');
  if(!connected){panel.append(el('p','سجل الدخول بحساب الإدارة أولًا.'));return panel;}
  if(!endpointConfigured){panel.append(el('p','منظومة التراخيص غير منشورة بعد.'));return panel;}
  const tabs=el('nav',undefined,'license-tabs');tabs.setAttribute('aria-label','أقسام التراخيص');

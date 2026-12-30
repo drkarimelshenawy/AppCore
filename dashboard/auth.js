@@ -4,7 +4,7 @@ import {broadcastStore} from './broadcast-store.mjs?v=cashtracker-notice-present
 import {resolveApkOperationState,receiptForApk,storeApkReceipt} from './apk-operation-state.mjs?v=operation-timeline-4';
 import {summarizeInstallations} from './installation-contract.mjs';
 import {apkKey,validAsset,candidateFromRecord,centralAsset,uploadLimit} from './apk-trust.mjs';
-import {centralReleaseStore} from './central-release.mjs?v=post-update-notice-2';
+import {centralReleaseStore} from './central-release.mjs?v=post-update-notice-exmore-1';
 import {identityMetadata,canonicalProjectId} from './identity.mjs';
 import {normalizeConfig,configId} from './config-contract.mjs';
 import {createGatewayClient} from './gateway-client.mjs';
@@ -844,12 +844,13 @@ window.appcoreHatchtrackerPilot=async(action,input={})=>{
 
 
 // Uses the existing admin session; never send credentials to an arbitrary URL.
-window.appcoreLicensing=async(action,data)=>{
+window.appcoreLicensing=async(action,data,app="cashtracker")=>{
+  if(!["cashtracker","exmore"].includes(app))throw Error("invalid_app");
   const user=auth.currentUser,ticket=generation;
   if(!ready||user?.uid!==owner||!LICENSE_API||!/^https:\/\/appcore-licensing\.dr-karimelshenawy\.workers\.dev$/.test(LICENSE_API))throw Error('licensing_unavailable');
   if(!/^[a-z-]+$/.test(action))throw Error('invalid_action');
   const token=await user.getIdToken();if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
-  const r=await fetch(LICENSE_API+'/v1/admin/apps/cashtracker/'+action,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(35000)});
+  const r=await fetch(LICENSE_API+'/v1/admin/apps/'+app+'/'+action,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(35000)});
   const d=await r.json();if(ticket!==generation||auth.currentUser!==user)throw Error('session_changed');
   if(!r.ok)throw Error(d.error||'licensing_unavailable');return d;
 };
