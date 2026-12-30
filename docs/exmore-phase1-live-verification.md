@@ -17,7 +17,12 @@ Read-only live REST probes after publishing:
 - Before publishing, ExMore build 101 lookup was HTTP 403.
 
 ## QA build
-ExMore artifact-only workflow on development branch commit ba077e0025df7c34629c8e3a1d434d436f31e68f, Actions run 52747574052. Original keystore fingerprint check completed successfully. This run is not a release, and has no release-write or AppCore deployment step. See the run for its final result.
+ExMore artifact-only workflow on development branch commit ba077e0025df7c34629c8e3a1d434d436f31e68f, Actions run 52747574052. Original keystore fingerprint check succeeded, then Kotlin compilation failed on three nullable Google email references. Fixed them with fail-closed nonempty email checks (ExMore d8a68160c6f338a882634b680cd6d9eb5c09ea28 and a4eb492850e0d187a70ca6e825acc7174ef0c667). Retest build commit 344f796a43c4f85ed9ea3d4da95e1a4c23f83df2, run 52748516962. No release-write or AppCore deployment step. See the second run for its final result.
+
+## Local acceptance
+- 64 Node tests passed; 5 browser-DOM dashboard tests passed after installing the missing local jsdom dependency.
+- Real Cloudflare workerd SQLite runtime: 70 checks per application (140 total), including signed leases, renew/revoke, automatic trial with app-specific minimum build (101 for ExMore), status proof, ownership, wrong-scope record rejection, and both independent objects' persistence after restart. Test users and upstream attestation responses are synthetic; no live license issued.
+- Both Worker entrypoints were bundled using esbuild, externalizing Cloudflare/Node runtime modules, then syntax checked; no live deployment.
 
 ## Remaining gates
 Test the compiled original-key APK and genuine Google integrity verdict on a supported physical Android device; build and validate the updated Worker and dashboard before owner-only acceptance; leave production license activation off until approved. Preserve existing CashTracker service and credentials.
