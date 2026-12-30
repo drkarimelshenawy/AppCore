@@ -38,10 +38,18 @@ start(){
 }
 start
 curl --noproxy '*' --fail --silent --show-error --max-time 20 "http://127.0.0.1:$PORT/local-test" >"$TMP/result.json" || { cat "$TMP/log"; exit 1; }
-cat "$TMP/result.json"
-node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(x.productionDisabled!==503||x.privatePathDenied!==404||!x.assetProtected||!x.sqlite||x.passed!==69)process.exit(1)' "$TMP/result.json"
+curl --noproxy '*' --fail --silent --show-error --max-time 20 "http://127.0.0.1:$PORT/local-test-exmore" >"$TMP/exmore.json" || { cat "$TMP/log"; exit 1; }
+for app in cashtracker exmore; do
+ file="$TMP/result.json"; [[ "$app" != exmore ]] || file="$TMP/exmore.json"
+ cat "$file"; echo
+ node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(x.productionDisabled!==503||x.privatePathDenied!==404||!x.assetProtected||!x.sqlite||x.passed!==70||x.app!==process.argv[2])process.exit(1)' "$file" "$app"
+done
 kill "$pid";wait "$pid" || true;pid=""
 start
 curl --noproxy '*' --fail --silent --max-time 5 "http://127.0.0.1:$PORT/persist" >"$TMP/persist.json"
-cat "$TMP/persist.json"
-node -e 'if(JSON.parse(require("fs").readFileSync(process.argv[1])).persisted!==true)process.exit(1)' "$TMP/persist.json"
+curl --noproxy '*' --fail --silent --show-error --max-time 5 "http://127.0.0.1:$PORT/persist-exmore" >"$TMP/exmore-persist.json"
+for app in cashtracker exmore; do
+ file="$TMP/persist.json"; [[ "$app" != exmore ]] || file="$TMP/exmore-persist.json"
+ cat "$file"; echo
+ node -e 'const x=JSON.parse(require("fs").readFileSync(process.argv[1]));if(!x.persisted||!x.isolated||x.app!==process.argv[2])process.exit(1)' "$file" "$app"
+done
