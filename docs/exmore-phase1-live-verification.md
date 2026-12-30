@@ -24,5 +24,7 @@ ExMore artifact-only workflow on development branch commit ba077e0025df7c34629c8
 - Real Cloudflare workerd SQLite runtime: 70 checks per application (140 total), including signed leases, renew/revoke, automatic trial with app-specific minimum build (101 for ExMore), status proof, ownership, wrong-scope record rejection, and both independent objects' persistence after restart. Test users and upstream attestation responses are synthetic; no live license issued.
 - Both Worker entrypoints were bundled using esbuild, externalizing Cloudflare/Node runtime modules, then syntax checked; no live deployment.
 
+- Firestore Emulator v1.19.8: both exact-build publication suites passed (2/2), including guest read, non-owner write denial, owner atomic publication, mismatched app/build rejection, collection listing denial, and post-publication mutation denial. No live records created. Test commit 44afba03109cccc5a42194bef3c71d25b53f02cb.
+
 ## Remaining gates
 Test the compiled original-key APK and genuine Google integrity verdict on a supported physical Android device; build and validate the updated Worker and dashboard before owner-only acceptance; leave production license activation off until approved. Preserve existing CashTracker service and credentials.
