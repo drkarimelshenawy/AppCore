@@ -6,24 +6,28 @@ import production,{CashTrackerLicenses} from "../runtime-worker.mjs";
 import {b64,digest,unb64} from "../crypto.mjs";
 export {CashTrackerLicenses};
 const enc=new TextEncoder(),DAY=86400000;
-const appId="1:316863421809:android:606949df6ce237754f2ad0";
+const appIds={cashtracker:"1:316863421809:android:606949df6ce237754f2ad0",exmore:"1:316863421809:android:65ce4eb0f7ea7bd34f2ad0"};
 const key=()=>crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
 const exported=async(k,fmt)=>b64(await crypto.subtle.exportKey(fmt,k));
 const sign=async(k,msg)=>b64(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},k,enc.encode(msg)));
 function assert(x,code){if(!x)throw Error(code);}
 export class SqliteFixture extends DurableObject{
  async fetch(req){
-  const store=sqliteLicenseStore(this.ctx.storage),checks=[];
+  const path=new URL(req.url).pathname;
+  const app=path.endsWith("-exmore")?"exmore":"cashtracker",appId=appIds[app];
+  const store=sqliteLicenseStore(this.ctx.storage,app),checks=[];
   const ok=(label,v)=>{assert(v,label);checks.push(label)};
-  if(new URL(req.url).pathname==="/persist"){
-   const p=await store.snapshot(["licensingPolicies/cashtracker"]);
-   return Response.json({persisted:p[0]?.minimumVersion===10});
+  if(path.startsWith("/persist")){
+   const p=await store.snapshot(["licensingPolicies/"+app]);
+   const other=app==="cashtracker"?"exmore":"cashtracker";
+   const [foreign]=await store.snapshot(["licensingPolicies/"+other]);
+   return Response.json({persisted:p[0]?.minimumVersion===10,isolated:foreign===null,app});
   }
   const signer=await key(),device=await key(),other=await key();
   const pub=await exported(device.publicKey,"spki");
   const deviceId=await digest(new Uint8Array(await crypto.subtle.exportKey("spki",device.publicKey)));
   let now=1760000000000,attestations=0;
-  const env={LICENSING_ENABLED:"true",LICENSING_STATUS_ENABLED:"true",LICENSING_OWNER_UID:"owner",LICENSING_CODE_VAULT_KEY:b64(new Uint8Array(32).fill(7)),LICENSING_SIGNING_KID:"local-fixture",LICENSING_SIGNING_PKCS8:await exported(signer.privateKey,"pkcs8"),LICENSING_SIGNING_SPKI:await exported(signer.publicKey,"spki"),
+  const env={LICENSING_ENABLED:app==="cashtracker"?"true":"false",LICENSING_STATUS_ENABLED:app==="cashtracker"?"true":"false",EXMORE_LICENSING_ENABLED:app==="exmore"?"true":"false",EXMORE_LICENSING_STATUS_ENABLED:app==="exmore"?"true":"false",LICENSING_OWNER_UID:"owner",LICENSING_CODE_VAULT_KEY:b64(new Uint8Array(32).fill(7)),LICENSING_SIGNING_KID:"local-fixture",LICENSING_SIGNING_PKCS8:await exported(signer.privateKey,"pkcs8"),LICENSING_SIGNING_SPKI:await exported(signer.publicKey,"spki"),
    ATTESTATION_VERIFIER:{fetch:async(url,options)=>{
     attestations++;assert(url==="https://attestation.internal/verify","exact_attestation_route");
     const d=JSON.parse(options.body);
@@ -32,7 +36,7 @@ export class SqliteFixture extends DurableObject{
    }}};
   const w=createWorker({store,now:()=>now,verifyUser:async token=>({uid:token.split(".")[0],email:token.split(".")[0]+"@example.invalid"}),verifyApp:async token=>token==="local-app"?appId:"wrong",limiter:{limit:async()=>({success:true})}});
   const call=async(op,data={},uid="owner",admin=true,appCheck="local-app")=>{
-   const r=await w.fetch(new Request("https://local.test/v1/"+(admin?"admin/":"")+"apps/cashtracker/"+op,{method:"POST",headers:{Authorization:"Bearer "+uid+".test.test","Content-Type":"application/json","X-Firebase-AppCheck":appCheck},body:JSON.stringify(data)}),env);
+   const r=await w.fetch(new Request("https://local.test/v1/"+(admin?"admin/":"")+"apps/"+app+"/"+op,{method:"POST",headers:{Authorization:"Bearer "+uid+".test.test","Content-Type":"application/json","X-Firebase-AppCheck":appCheck},body:JSON.stringify(data)}),env);
    return [r.status,await r.json()];
   };
   const admin=(op,data={})=>call(op,data);
@@ -57,7 +61,7 @@ export class SqliteFixture extends DurableObject{
   now+=1000;[,c]=await user("challenge",{version:10});
   const [renewed,lease]=await user("renew",{licenseId:id,challengeId:c.id,publicKey:pub,signature:await sign(device.privateKey,c.challenge),attestation:{}});
   ok("renew extends original lease",renewed===200&&lease.expiresAt>active.expiresAt);
-  const proof=async(k=device,nonce="n".repeat(32))=>({lease:lease.lease,publicKey:await exported(k.publicKey,"spki"),nonce,timestamp:now,signature:await sign(k.privateKey,["appcore-licensing-status-v1","cashtracker","customer",id,await digest(lease.lease),nonce,now].join(":"))});
+  const proof=async(k=device,nonce="n".repeat(32))=>({lease:lease.lease,publicKey:await exported(k.publicKey,"spki"),nonce,timestamp:now,signature:await sign(k.privateKey,["appcore-licensing-status-v1",app,"customer",id,await digest(lease.lease),nonce,now].join(":"))});
   const dbVersions=()=>JSON.stringify([...this.ctx.storage.sql.exec("SELECT path,version FROM licensing_records ORDER BY path")]);
   const versions=dbVersions(),attestationCount=attestations;
   const [status,details]=await user("status",await proof());
@@ -72,7 +76,7 @@ export class SqliteFixture extends DurableObject{
   [,c]=await user("challenge",{version:10});
   ok("revoked user cannot renew",(await user("renew",{licenseId:id,challengeId:c.id,publicKey:pub,signature:await sign(device.privateKey,c.challenge),attestation:{}}))[0]===403);
   ok("history persisted",(await admin("history"))[1].rows.some(x=>x.action==="revoke"&&x.licenseId===id));
-  let wrong=false;try{await store.transaction(tx=>tx.put("customers/forbidden",{app:"cashtracker"}));}catch{wrong=true;}ok("other collections impossible",wrong);
+  let wrong=false;try{await store.transaction(tx=>tx.put("customers/forbidden",{app}));}catch{wrong=true;}ok("other collections impossible",wrong);
   let locked=false;const codePath=[...this.ctx.storage.sql.exec("SELECT path FROM licensing_records WHERE kind='Codes'")][0].path;
   try{await store.transaction(tx=>tx.put(codePath,{licenseId:"bad"}));}catch{locked=true;}ok("code records immutable",locked);
   // Deletion requires revocation, explicit owner confirmation and leaves
@@ -112,7 +116,7 @@ export class SqliteFixture extends DurableObject{
   const lr=(await admin("read",{licenseId:multi.license.id}))[1].license;
   ok("two accounts activate on same hardware with separate signed leases",m1===200&&m2===200&&mLease1.lease!==mLease2.lease&&lr.accounts.length===2&&lr.devices.length===1);
   ok("third account rejected",(await activateMulti("multi-three"))[1].error==="account_limit");
-  const mproof=async(uid,lease)=>({lease:lease.lease,publicKey:pub,nonce:"m".repeat(32),timestamp:now,signature:await sign(device.privateKey,["appcore-licensing-status-v1","cashtracker",uid,multi.license.id,await digest(lease.lease),"m".repeat(32),now].join(":"))});
+  const mproof=async(uid,lease)=>({lease:lease.lease,publicKey:pub,nonce:"m".repeat(32),timestamp:now,signature:await sign(device.privateKey,["appcore-licensing-status-v1",app,uid,multi.license.id,await digest(lease.lease),"m".repeat(32),now].join(":"))});
   ok("both accounts get their own active status",(await user("status",await mproof("multi-one",mLease1),"multi-one"))[1].status==="active"&&(await user("status",await mproof("multi-two",mLease2),"multi-two"))[1].status==="active");
   ok("different UID cannot reuse the other account lease",(await user("status",await mproof("multi-one",mLease1),"multi-two"))[0]===403);
   const [rep]=await admin("reset-gmail",{licenseId:multi.license.id,accountEmail:"multi-two@example.invalid",email:"multi-new@example.invalid",overrideFixed:true,reason:"approved"});
@@ -130,16 +134,17 @@ export class SqliteFixture extends DurableObject{
   // Automatic trials use an immutable per-UID, email and attested-key journal;
   // manual licensing is never in the generation cutoff.
   const td=7*DAY,trialKey=await key(),anotherTrialKey=await key(),newKey=await key();
-  async function trial(uid,k=trialKey,version=13,extra={autoTrial:true}){
+  const trialVersion=app==="exmore"?101:13;
+  async function trial(uid,k=trialKey,version=trialVersion,extra={autoTrial:true}){
     const [cs,ch]=await user("challenge",{version},uid);
     if(cs!==200)return [cs,ch];
     return user("activate",{...extra,challengeId:ch.id,publicKey:await exported(k.publicKey,"spki"),signature:await sign(k.privateKey,ch.challenge),attestation:{}},uid);
   }
-  const tp=async(uid,lease,k)=>({lease:lease.lease,publicKey:await exported(k.publicKey,"spki"),nonce:"t".repeat(32),timestamp:now,signature:await sign(k.privateKey,["appcore-licensing-status-v1","cashtracker",uid,lease.licenseId,await digest(lease.lease),"t".repeat(32),now].join(":"))});
+  const tp=async(uid,lease,k)=>({lease:lease.lease,publicKey:await exported(k.publicKey,"spki"),nonce:"t".repeat(32),timestamp:now,signature:await sign(k.privateKey,["appcore-licensing-status-v1",app,uid,lease.licenseId,await digest(lease.lease),"t".repeat(32),now].join(":"))});
   ok("automatic trial disabled by default",(await admin("trial-policy-read"))[1].autoTrial.enabled===false&&(await trial("trial-a"))[1].error==="trial_disabled");
   ok("nonowner cannot change trial policy",(await call("trial-policy",{enabled:true,durationMs:td},"customer"))[0]===403);
   ok("enable trial policy",(await admin("trial-policy",{enabled:true,durationMs:td}))[0]===200);
-  ok("legacy client or no explicit request never issues",(await trial("trial-a",trialKey,12))[1].error==="license_not_found"&&(await trial("trial-a",trialKey,13,{}))[1].error==="license_not_found");
+  ok("legacy client or no explicit request never issues",(await trial("trial-a",trialKey,trialVersion-1))[1].error==="license_not_found"&&(await trial("trial-a",trialKey,trialVersion,{}))[1].error==="license_not_found");
   const race=await Promise.all([trial("trial-a"),trial("trial-a")]);
   const a=race[0][1],a2=race[1][1];
   ok("concurrent trial activation creates exactly one license",race.every(x=>x[0]===200)&&a.licenseId===a2.licenseId);
@@ -176,21 +181,26 @@ export class SqliteFixture extends DurableObject{
   now+=DAY;
   ok("expired trial never starts another entitlement",(await trial("trial-new",newKey))[1].error==="expired");
   // Pagination and fixed app partition, real SQLite index.
-  await store.transaction(async tx=>{for(let n=0;n<53;n++)await tx.put("licensingTemplates/cashtracker_"+String(n).padStart(3,"0"),{app:"cashtracker",name:String(n)});});
-  const page=await store.list("Templates","cashtracker"),next=await store.list("Templates","cashtracker",page.next);
+  await store.transaction(async tx=>{for(let n=0;n<53;n++)await tx.put("licensingTemplates/"+app+"_"+String(n).padStart(3,"0"),{app,name:String(n)});});
+  const page=await store.list("Templates",app),next=await store.list("Templates",app,page.next);
   ok("stable bounded pagination",page.rows.length===50&&next.rows.length===3&&new Set([...page.rows,...next.rows].map(x=>x.id)).size===53);
-  return Response.json({passed:checks.length,checks,sqlite:true});
+  const foreignApp=app==="cashtracker"?"exmore":"cashtracker";
+  let foreignRejected=false;try{await store.transaction(tx=>tx.put("licensingTemplates/foreign",{app:foreignApp}));}catch{foreignRejected=true;}
+  ok("foreign application record rejected by real SQLite storage",foreignRejected);
+  return Response.json({passed:checks.length,checks,sqlite:true,app});
  }
 }
 export default {async fetch(req,env){
  const p=new URL(req.url).pathname;
  if(env.LOCAL_TEST_ONLY!=="yes")return new Response(null,{status:404});
- if(p==="/persist")return env.FIXTURE.get(env.FIXTURE.idFromName("local")).fetch(req);
- if(p!=="/local-test")return new Response(null,{status:404});
- const disabled=await production.fetch(new Request("https://local.test/v1/apps/cashtracker/challenge",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}),{LICENSING_DATABASE:env.PRODUCTION});
+ const isEx=p.endsWith("-exmore"),app=isEx?"exmore":"cashtracker";
+ const fixture=env.FIXTURE.get(env.FIXTURE.idFromName("local-"+app));
+ if(p==="/persist"||p==="/persist-exmore")return fixture.fetch(req);
+ if(p!=="/local-test"&&p!=="/local-test-exmore")return new Response(null,{status:404});
+ const disabled=await production.fetch(new Request("https://local.test/v1/apps/"+app+"/challenge",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}),{LICENSING_DATABASE:env.PRODUCTION});
  const wrong=await production.fetch(new Request("https://local.test/records",{method:"POST"}),{LICENSING_DATABASE:env.PRODUCTION});
  const asset=await production.fetch(new Request("https://local.test/admin/"),{ADMIN_ASSETS:{fetch:()=>new Response("admin",{headers:{"Content-Type":"text/html"}})}});
  const assetProtected=asset.status===200&&asset.headers.get("Cache-Control")==="no-store"&&asset.headers.get("X-Frame-Options")==="DENY"&&asset.headers.get("Content-Security-Policy").includes("frame-ancestors 'none'");
- const r=await env.FIXTURE.get(env.FIXTURE.idFromName("local")).fetch(req);
+ const r=await fixture.fetch(req);
  return Response.json({productionDisabled:disabled.status,privatePathDenied:wrong.status,assetProtected,...await r.json()});
 }};
