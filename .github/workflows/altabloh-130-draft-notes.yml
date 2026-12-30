@@ -1,0 +1,48 @@
+name: Add verified migration caveat to AlTabloh draft only
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/altabloh-130-draft-notes.yml']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  notes:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Update only exact existing draft notes with revision precondition
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.parse,datetime
+          root='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/'
+          livepath='simpleReleases/altabloh_android_production'; draftpath='simpleReleaseDrafts/altabloh_android_production'
+          def req(p,body=None):
+              r=urllib.request.Request(root+p,headers={'Authorization':'Bearer '+os.environ['TOKEN'],'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode(),method='GET' if body is None else 'PATCH')
+              with urllib.request.urlopen(r,timeout=20) as x:return json.load(x)
+          live=req(livepath); f=live['fields']
+          assert f['versionCode']['integerValue']=='1020900' and f['revision']['integerValue']=='17'
+          draft=req(draftpath); d=draft['fields']
+          assert d['versionCode']['integerValue']=='1030000' and d['sha256']['stringValue']=='a069b0323953372ed65702a7677300df76184350fc380083bfb28e8157f6d990'
+          assert d['state']['stringValue']=='prepared' and d['mode']['stringValue']=='optional' and d['minimumVersion']['integerValue']=='0'
+          notes='تحسين منظومة الحزم المستقلة. ملاحظة الانتقال من 1.2.9: عند التحديث من داخل النسخة القديمة، ستحتاج إلى تنزيل حزم Smart وOCR والملاحة التي كنت تستخدمها مرة أخرى من مدير الحزم. لا تحذف التطبيق قبل التحديث حتى تحافظ على بياناتك.'
+          v={'notes':{'stringValue':notes},'revision':{'integerValue':str(int(d['revision']['integerValue'])+1)},'updatedAt':{'timestampValue':datetime.datetime.now(datetime.timezone.utc).isoformat()}}
+          q=urllib.parse.urlencode([('currentDocument.updateTime',draft['updateTime'])]+[('updateMask.fieldPaths',k) for k in v])
+          req(draftpath+'?'+q,{'fields':v})
+          after=req(draftpath)['fields']
+          assert all(after[k]==val for k,val in v.items() if k!='updatedAt')
+          assert all(after[k]==val for k,val in d.items() if k not in v)
+          assert req(livepath)['updateTime']==live['updateTime']
+          print('PASS draft migration notes only; live 1.2.9 revision 17 unchanged.')
+          PY
