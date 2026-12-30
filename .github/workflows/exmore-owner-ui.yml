@@ -1,0 +1,35 @@
+name: ExMore owner-only licensing UI
+on:
+  push:
+    branches: ['chore/exmore-inactive-build-20261230']
+    paths: ['.github/workflows/exmore-owner-ui.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-hosting
+  cancel-in-progress: false
+jobs:
+  deploy-ui:
+    if: github.repository == 'drkarimelshenawy/AppCore' && contains(github.event.head_commit.message, '[approved-exmore-owner-ui]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact live baseline and syntax before authentication
+        run: |
+          set -euo pipefail
+          python3 staging/publish-exmore-owner-ui.py
+      - uses: google-github-actions/auth@v3
+        id: google
+        with:
+          project_id: appcore-2026
+          token_format: access_token
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Replace only the pinned licensing UI assets
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: python3 staging/publish-exmore-owner-ui.py --deploy
