@@ -59,3 +59,5 @@ credential unavailable in this execution environment. An inactive version MUST N
 activated while verifier compatibility and physical-device acceptance remain outstanding.
 No new API token or Google credential was created, no Preview build setting was modified,
 and no Cloudflare or Hosting deployment was performed.
+
+Repeat real local workerd runtime checks from the exact AppCore checkpoint: 70/70 CashTracker, 70/70 ExMore, both persisted/isolated after restart; verifier 12/12. A read-only request to each live status path returned HTTP 403 with Cloudflare error 1010 from the execution environment; no live status or activation result was obtained and no bypass attempted.
