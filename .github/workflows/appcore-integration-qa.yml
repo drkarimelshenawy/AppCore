@@ -55,7 +55,7 @@ jobs:
           npm --prefix functions test
       - name: Firestore and Functions emulator tests
         run: |
-          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4
+          npm install --no-save --no-package-lock firebase@11.10.0 @firebase/rules-unit-testing@4 jsdom@26
           npx --yes firebase-tools@14.27.0 emulators:exec --only firestore,functions --project demo-appcore 'node --test --test-concurrency=1 tests/*.test.cjs'
       - name: Live public config smoke test
         run: |
