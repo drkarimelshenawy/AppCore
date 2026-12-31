@@ -218,6 +218,33 @@ test('ExMore vc103 post-update notice automatically includes developer intro onl
   button(root,'معاينة التحديث').onclick();assert.equal(published,null);assert.ok(walk(root).some(n=>n.textContent==='تحديث تجريبي'));
   await button(root,'اعتماد ونشر الإصدار').onclick();
   assert.deepEqual(published.postUpdateNotice,{enabled:true,body:'تحديث تجريبي',developerIntro:true});
-  assert.deepEqual(calls,['read','read','publish']);
+  assert.deepEqual(calls,['read','read','readDraft','publish']);
+ }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
+});
+
+test('ExMore prepared prerelease vc103 is selected by exact attestation; older same-name vc86 is blocked',async()=>{
+ const oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;globalThis.confirm=()=>true;
+ const prefix='https://github.com/drkarimelshenawy/todo-shift-android/releases/download/';
+ const apk=(vc,size,sha,tag='v4.4.7-vc'+vc)=>({projectId:'exmore',versionCode:vc,versionName:vc===102?'4.4.6':'4.4.7',applicationId:'com.exmore.app',url:prefix+tag+'/ExMore.apk',sha256:sha.repeat(64),size,signerSha256:'a'.repeat(64)});
+ const verified=apk(103,23823408,'d','v4.4.7-vc103-candidate'),old=apk(86,22564137,'e'),live={...apk(102,23757872,'c'),state:'published',revision:18,mode:'optional'};
+ const draft={...verified,platform:'android',channel:'production',state:'prepared',notes:'new draft',revision:1};
+ globalThis.fetch=async()=>Response.json([old,verified].map(a=>({draft:false,prerelease:a===verified,tag_name:a.url.split('/').at(-2),assets:[{name:'ExMore.apk',state:'uploaded',browser_download_url:a.url,size:a.size,digest:'sha256:'+a.sha256}]})));
+ const calls=[];let submitted=null;
+ try{
+  const root=releaseManager({el,card,action,select,apps:[{id:'exmore',name:'ExMore',platforms:['android']}],scopeApp:'exmore',production:true,
+   api:async(op,input)=>{calls.push(op);if(op==='read')return live;if(op==='readDraft')return draft;if(op==='publish'){submitted=input;return {...verified,state:'published',revision:19,mode:'optional'}}throw Error('unexpected '+op)},
+   verification:async(op,project,c)=>{assert.equal(op,'read');return {record:[verified,old,live].find(a=>a.sha256===(c.sha256||c.digest.slice(7)))};}});
+  await flush();const channel=find(root,n=>n.label==='نوع الإصدار');channel.value='production';channel.onchange();await flush();
+  assert.ok(walk(root).some(n=>n.textContent.includes('4.4.7 (103)')));
+  await button(root,'جلب إصدارات GitHub').onclick();
+  const list=find(root,n=>n.label==='الإصدار من GitHub');
+  assert.equal(list.value,'0');assert.match(list.options[1].textContent,/\(103\)/);
+  list.value='1';await list.onchange();
+  assert.equal(button(root,'معاينة التحديث').disabled,true);assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
+  await button(root,'اعتماد ونشر الإصدار').onclick();assert.equal(submitted,null);
+  list.value='0';await list.onchange();button(root,'معاينة التحديث').onclick();assert.equal(submitted,null);
+  assert.ok(walk(root).some(n=>n.textContent.includes('4.4.7 (103)')));
+  assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,false);
+  assert.equal(calls.includes('publish'),false);
  }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
 });
