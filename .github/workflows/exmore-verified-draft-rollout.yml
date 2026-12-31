@@ -1,0 +1,57 @@
+name: ExMore verified draft and rollback UI only
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/exmore-verified-draft-rollout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: appcore-hosting
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify scoped diff and regression tests
+        run: |
+          set -euo pipefail
+          git diff --name-only 116712babc2ad710485a890d641c8069435d119a HEAD | grep -vE '^(dashboard/(index.html|app.js|release-manager.mjs)|tests/(dashboard-verification-flow|release-distribution-ui|post-update-notice)\.test\.mjs|\.github/workflows/exmore-verified-draft-rollout.yml)$' > /tmp/unexpected || true
+          test ! -s /tmp/unexpected
+          node --check dashboard/app.js
+          node --check dashboard/release-manager.mjs
+          node --test tests/dashboard-verification-flow.test.mjs tests/post-update-notice.test.mjs tests/simple-apk-trust.test.mjs tests/release-distribution-ui.test.mjs tests/final-operations.test.mjs tests/cashtracker-appcore.test.mjs tests/hatchtracker-dashboard-routing.test.mjs
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          project_id: appcore-2026
+          token_format: access_token
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-deploy@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Deploy only the reviewed UI assets, preserve all other Hosting files and config
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          spec=importlib.util.spec_from_file_location('isolated','scripts/publish-exmore-notice-isolated.py')
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          m.BASELINE={'index.html':'99cecc9cee368b697211b7bc495744fb28edbf73d97c1b08c4b253ad2289c945','app.js':'b021f1c5393d600db91c67c6422f166920bf31d8ccd3e08a1de30d39270598c3','release-manager.mjs':'916c53ad002dbaf2592892e42b3e5a68951dc5d8e4c35a23b3aed486d62317af'}
+          m.PATCH={'index.html':'bd860f59badf7b9522e8f1ea67bf78adf8533cabc76f3e1336e6d03c90ea4b25','app.js':'cf8af607bd2245121eba47fd6713aea3fe1eb8adf37c9db5b930d5eee2bc87e7','release-manager.mjs':'3f9111cca76a52707969c09c4f488535152516fd14d1cca591e0f008d52812f0'}
+          # Existing isolated deploy helper verifies the exact live baseline and manifest.
+          data=m.verify_assets()
+          m.deploy(data)
+          print('PASS: only three reviewed UI assets changed; no Firestore, notification, license, or release writes.')
+          PY
