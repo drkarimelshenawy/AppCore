@@ -136,7 +136,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   const wrap = (label,node) => {const row=el('label',label);row.append(node);return row};
   let staged=null, verificationState='not-requested';
-  let selected, candidates=[], published=null, generation=0, busy=false;
+  let selected, candidates=[], published=null, generation=0, busy=false, preparedExmore=null;
   const isHatch=()=>['hatchtracker','cashtracker'].includes(app.value);
   const target = () => ({app:app.value,platform:platform.value,channel:isHatch()?'production':channel.value});
   let dynamic=[];
@@ -169,7 +169,10 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   const report = message => { (writing?finalStatus:status).textContent=message; };
   function invalidate(){reviewed=false;preview.hidden=true;finalStatus.textContent='';publish.disabled=true;}
-  function updateButtons(){refreshPostUpdate();publish.disabled=busy||loading||!selected||!reviewed;previewMessage.disabled=busy||loading||!selected;stages();syncWizard();}
+  const exmoreProduction=()=>canonicalProjectId(app.value)==='exmore'&&platform.value==='android'&&channel.value==='production';
+  const rollbackBlocked=()=>exmoreProduction()&&!!selected&&!!published&&selected.versionCode<published.versionCode;
+  const rollbackMessage=()=>t('هذا الملف أقدم من الإصدار المنشور ('+published.versionCode+'). اختر رقم بناء أحدث.','This APK is older than the published build ('+published.versionCode+'). Choose a newer build.');
+  function updateButtons(){refreshPostUpdate();publish.disabled=busy||loading||!selected||!reviewed||rollbackBlocked();previewMessage.disabled=busy||loading||!selected||rollbackBlocked();stages();syncWizard();}
   function display(value) {
     if(value)verificationState='verified';
     if(selected!==value){if(selected?.versionCode!==value?.versionCode){postUpdateEnabled.checked=false;postUpdateBody.value=''}invalidate();}
@@ -199,7 +202,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   async function load() {
     const request=++generation, scope=target();archiveReadGeneration++;archiveLoad.disabled=false;archiveRows.replaceChildren();
-    loading=true;invalidate();published=null;noticeEvidence=null;noticeKey=noticeJobId='';display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.replaceChildren(el('small',t('جارٍ التحميل…','Loading…')));previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
+    loading=true;invalidate();published=null;preparedExmore=null;noticeEvidence=null;noticeKey=noticeJobId='';display(null);noticeStatus.hidden=true;noticeStatus.textContent='';current.replaceChildren(el('small',t('جارٍ التحميل…','Loading…')));previousRows.replaceChildren();previous.open=false;report(t('جارٍ تحميل بيانات الإصدار...','Loading release details...'));
     mode.value='optional';minimum.value='0';available.value=deadline.value=notes.value='';postUpdateEnabled.checked=false;postUpdateBody.value='';stopped.checked=false;policyChanged(false);
     for(const node of Object.values(messages))node.value='';preview.hidden=true;
     if (!scope.app || !scope.platform){loading=false;updateButtons();return;}
@@ -208,7 +211,19 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       if (request!==generation) return;
       published=live;observePublished(live);report('');
       renderPublished(live);
-      const saved=live;
+      let saved=live;
+      if(scope.app==='exmore'&&scope.platform==='android'&&scope.channel==='production'&&verification){
+        const draft=await api('readDraft',scope);
+        if(request!==generation)return;
+        if(draft?.state==='prepared'&&draft.projectId==='exmore'&&draft.platform==='android'&&draft.channel==='production'&&Number.isSafeInteger(draft.versionCode)&&draft.versionCode>(live?.versionCode||0)){
+          const {record}=await verification('read',scope.app,draft);
+          if(request!==generation)return;
+          if(record?.projectId==='exmore'&&record.versionCode===draft.versionCode&&record.versionName===draft.versionName&&record.url===draft.url&&record.sha256===draft.sha256&&record.size===draft.size&&record.signerSha256===draft.signerSha256){
+            preparedExmore=record;saved=draft;
+            if(!dynamic.some(a=>a.projectId===record.projectId&&a.sha256===record.sha256))dynamic.push(record);
+          }
+        }
+      }
       const simpleExmore=['exmore','hatchtracker','cashtracker'].includes(scope.app);
       mode.value=!simpleExmore&&saved?.mode==='required'?'required':'optional';
       minimum.value='0';available.value=deadline.value='';stopped.checked=false;notes.value=saved?.notes||'';
@@ -220,6 +235,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
         if(!value&&saved.sha256&&verification){const result=await verification('read',scope.app,saved);value=result.record;}
         if(request===generation)display(value);
       }
+      if(request===generation&&preparedExmore)report(t('تم اختيار المسودة الموثقة تلقائيًا — بناء '+preparedExmore.versionCode+'؛ لم تُنشر بعد.','Verified draft selected — build '+preparedExmore.versionCode+'; not published.'));
       if(request===generation&&published&&canNotify()&&readNotice)await refreshNotice();
     } catch {if(request===generation)report(t('تعذر قراءة نوع الإصدار. تحقق من الاتصال والصلاحيات.','Could not read this release type. Check authentication and access rules.'))}
     finally{if(request===generation){loading=false;display(selected);}}
@@ -241,9 +257,12 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
       report(t('تم التحقق من إصدار Web على الموقع.','Web version verified on its deployed host.'));
       return;
     }
-    staged=null;resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);candidates=(await discoverReleases(canonicalProjectId(app.value))).slice().sort(compareCandidates);archiveAssets=false;assetSearch.value='';
-    latest.hidden=!candidates.length;latest.textContent=candidates.length?t('أحدث ملف حسب رقم الإصدار الظاهر: ','Newest file by displayed version: ')+candidates[0].name:'';
+    staged=null;resetFollower();verificationEvidence={};verificationState='not-requested';verificationCanRequest=true;verificationReceipt.hidden=true;verificationReceipt.replaceChildren();display(null);try{candidates=(await discoverReleases(canonicalProjectId(app.value))).slice();}catch(error){if(!exmoreProduction()||!preparedExmore)throw error;candidates=[];}
+    if(exmoreProduction()&&preparedExmore){const d=preparedExmore,parts=d.url.split('/');const prepared={url:d.url,name:parts.at(-1),tag:parts.at(-2),digest:'sha256:'+d.sha256,size:d.size};candidates=[prepared,...candidates.filter(c=>c.url!==d.url||c.digest!==prepared.digest)];}
+    candidates.sort(compareCandidates);archiveAssets=false;assetSearch.value='';
+    latest.hidden=!candidates.length;latest.textContent=candidates.length?(exmoreProduction()&&preparedExmore?t('المسودة المعتمدة للفحص: ','Verified prepared draft: '):t('أحدث ملف حسب رقم الإصدار الظاهر: ','Newest file by displayed version: '))+candidates[0].name:'';
     renderAssetOptions('');
+    if(exmoreProduction()&&preparedExmore){const idx=candidates.findIndex(c=>!!matchAttestation(c,[preparedExmore]));if(idx>=0){renderAssetOptions(String(idx));display(preparedExmore);report(t('المسودة الموثقة جاهزة للمراجعة — بناء '+preparedExmore.versionCode,'Verified draft ready for review — build '+preparedExmore.versionCode));return;}}
     report(candidates.length?t('اختر الإصدار المطلوب ثم اطلب الفحص.','Choose a release. It will be verified before publication.'):t('لم يعثر GitHub على ملفات APK عامة.','GitHub returned no public APK assets.'));
   }));
   const awaiting=new Set(['queued','queued-or-processed','requested','unconfirmed','dispatch-pending','dispatch-delayed','workflow-queued','workflow-running','status-unavailable','attestation-pending','receipt-missing']);
@@ -262,7 +281,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   function activeCandidate(){return staged||(source.value==='github'&&assets.value!==''?candidates[Number(assets.value)]:null)}
   // Sorting and filtering are presentation-only: never infer APK identity or trust from filenames.
   function displayVersion(c){const verified=matchAttestation(c,pins());const visible=verified?.versionName||c.tag+' '+c.name;const groups=String(visible).match(/[0-9]+(?:\.[0-9]+)+/g)||[];return groups[0]||'';}
-  function compareCandidates(a,b){const v1=displayVersion(a),v2=displayVersion(b);if(v1&&v2){const order=v2.localeCompare(v1,'en',{numeric:true});if(order)return order;}else if(v1!==v2)return v1?-1:1;const x=matchAttestation(a,pins()),y=matchAttestation(b,pins());return x&&y?y.versionCode-x.versionCode:0;}
+  function compareCandidates(a,b){if(exmoreProduction()){const x=matchAttestation(a,pins()),y=matchAttestation(b,pins());if(x&&y&&x.versionCode!==y.versionCode)return y.versionCode-x.versionCode;if(!!x!==!!y)return x?-1:1;}const v1=displayVersion(a),v2=displayVersion(b);if(v1&&v2){const order=v2.localeCompare(v1,'en',{numeric:true});if(order)return order;}else if(v1!==v2)return v1?-1:1;const x=matchAttestation(a,pins()),y=matchAttestation(b,pins());return x&&y?y.versionCode-x.versionCode:0;}
   function renderAssetOptions(keep=assets.value){
     const query=assetSearch.value.trim().toLocaleLowerCase();const matches=candidates.map((c,i)=>({c,i})).filter(({c})=>!query||[c.name,c.tag,displayVersion(c)].join(' ').toLocaleLowerCase().includes(query));
     const shown=(archiveAssets||query?matches:matches.slice(0,5)).slice();const prior=candidates[Number(keep)];if(keep!==''&&prior&&!shown.some(({i})=>String(i)===keep))shown.push({c:prior,i:Number(keep)});
@@ -277,7 +296,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   assetSearch.addEventListener('input',()=>renderAssetOptions());
   function updateAssetLabels(){
     for(const o of assets.options){if(o.value==='')continue;const i=Number(o.value),c=candidates[i];if(!c)continue;const verified=matchAttestation(c,pins());const active=source.value==='github'&&assets.value===String(i)&&!staged;
-      o.textContent=c.name+' — '+(verified?t('تم الفحص ✓','Verified ✓'):active&&awaiting.has(verificationState)?t('بانتظار نتيجة الفحص','Awaiting check'):t('لم يُعتمد بعد','Not verified'));}
+      o.textContent=c.name+(exmoreProduction()&&verified?' ('+verified.versionCode+')':'')+' — '+(verified?t('تم الفحص ✓','Verified ✓'):active&&awaiting.has(verificationState)?t('بانتظار نتيجة الفحص','Awaiting check'):t('لم يُعتمد بعد','Not verified'));}
   }
   function showVerification(result){
     if(result.requestSaved||['queued','queued-or-processed','dispatch-pending','dispatch-delayed','workflow-queued','workflow-running','workflow-failed','attestation-pending','receipt-missing','status-unavailable','retryable','trust-required','rejected','busy'].includes(result.status))verificationEvidence.requestSaved=true;
@@ -285,7 +304,7 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     verificationState=result.record?'verified':result.status||'unconfirmed';verificationCanRequest=result.canRequest!==false;
     verificationReceipt.replaceChildren();verificationReceipt.hidden=true;
     if(!result.record&&(Number.isFinite(result.elapsed)||result.runUrl||result.conclusion||result.reason)){verificationReceipt.hidden=false;const parts=[];if(Number.isFinite(result.elapsed))parts.push(t('المدة منذ الطلب: ','Time since request: ')+Math.floor(result.elapsed/60)+':'+String(result.elapsed%60).padStart(2,'0'));if(result.conclusion)parts.push(t('نتيجة التشغيل: ','Run conclusion: ')+(({failure:t('فشل','Failure'),cancelled:t('أُلغي','Cancelled'),timed_out:t('انتهت المهلة','Timed out'),success:t('نجح التشغيل','Run succeeded'),startup_failure:t('فشل البدء','Startup failure')})[result.conclusion]||result.conclusion));if(result.reason)parts.push(t('السبب المتاح: ','Available reason: ')+result.reason);verificationReceipt.append(el('small',parts.join(' · ')));if(typeof result.runUrl==='string'&&/^https:\/\/github\.com\/drkarimelshenawy\/AppCore\/actions\/runs\/[0-9]+$/.test(result.runUrl)){const link=el('a',t('عرض تفاصيل التشغيل','View run details'));link.href=result.runUrl;link.target='_blank';link.rel='noopener noreferrer';verificationReceipt.append(link)}}
-    if(result.record){resetFollower();if(!dynamic.some(x=>x.projectId===result.record.projectId&&x.sha256===result.record.sha256))dynamic.push(result.record);display(result.record);report(t('تم فحص التوقيع والملف بنجاح.','Signature and APK verified.'));return;}
+    if(result.record){resetFollower();if(!dynamic.some(x=>x.projectId===result.record.projectId&&x.sha256===result.record.sha256))dynamic.push(result.record);display(result.record);report(rollbackBlocked()?rollbackMessage():t('تم فحص التوقيع والملف بنجاح.','Signature and APK verified.'));return;}
     const descriptions={
       'not-requested':t('لم يُطلب الفحص بعد.','Verification not requested.'),
       'queued':t('طلب الفحص محفوظ — بانتظار النتيجة.','Verification queued — awaiting result.'),
@@ -353,10 +372,10 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
     catch(error){if(!file.files[0]||!stageApk||!production)throw error;report(t('ملف جديد: ارفع APK ثم اطلب الفحص.','New file: use Upload and verify APK.'));}
   });
   async function write(){
-    if(!selected||!reviewed||busy||loading)return;
+    if(!selected||!reviewed||busy||loading||rollbackBlocked())return;
     writing=true;finalStatus.textContent='';
     try{await run(async()=>{
-      if(!selected)return;
+      if(!selected||rollbackBlocked())return;
       if(mode.value==='deadline'&&!deadline.value){report(t('حدد موعد بدء الإلزام أولًا.','Choose the required-from date first.'));return;}
       if(mode.value==='scheduled'&&!available.value){report(t('حدد موعد النشر أولًا.','Choose the publication date first.'));return;}
       const policy={mode:mode.value,minimumVersion:0,availableAt:0,mandatoryAt:0,stopped:false};
@@ -374,11 +393,11 @@ export function releaseManager({el,card,action,select,apps,scopeApp,fixedApp=fal
   }
   for(const [key,label] of Object.entries({titleAr:'عنوان التحديث بالعربية / Arabic title',titleEn:'English title',messageAr:'رسالة التحديث بالعربية / Arabic message',messageEn:'English message',notesEn:'English release notes'}))messageFields.append(wrap(label,messages[key]));
   const previewMessage=action(t('معاينة التحديث','Preview update'),()=>{
-    if(!selected)return;
+    if(!selected||rollbackBlocked())return;
     if(mode.value==='deadline'&&!deadline.value){finalStatus.textContent=t('حدد موعد بدء الإلزام أولًا.','Choose the required-from date first.');return;}
     if(mode.value==='scheduled'&&!available.value){finalStatus.textContent=t('حدد موعد النشر أولًا.','Choose the publication date first.');return;}
     const content=localizedPresentation({...Object.fromEntries(Object.entries(messages).map(([k,v])=>[k,v.value])),notes:notes.value},english?'en':'ar');
-    preview.replaceChildren(el('p',app.selectedOptions[0]?.textContent+' · '+platform.selectedOptions[0]?.textContent+' · '+channel.selectedOptions[0]?.textContent),el('p',t('نوع التحديث: ','Policy: ')+mode.selectedOptions[0]?.textContent),...(deadline.value?[el('p',t('موعد الإلزام: ','Required from: ')+deadline.value.replace('T',' '))]:[]),...(available.value?[el('p',t('موعد الإتاحة: ','Available from: ')+available.value.replace('T',' '))]:[]),...(minimum.value!=='0'?[el('p',t('الحد الأدنى: ','Minimum version: ')+minimum.value)]:[]),...(stopped.checked?[el('p',t('تنبيه: التوزيع متوقف','Warning: distribution stopped'))]:[]),...(legacy.checked?[el('p',t('يشمل التطبيق الحالي (تحديث اختياري)','Includes current Android client (optional)'))]:[]),el('strong',content.title),el('p',selected?selected.versionName+(selected.size?' · '+(selected.size/1048576).toFixed(2)+' MB':''):t('لم يُحدد إصدار','No release selected')),el('p',content.message),el('p',content.notes),el('p',platform.value==='web'?t('تحديث سريع للتطبيق','Quick app update'):t('تحديث الآن','Update now')));
+    preview.replaceChildren(el('p',app.selectedOptions[0]?.textContent+' · '+platform.selectedOptions[0]?.textContent+' · '+channel.selectedOptions[0]?.textContent),el('p',t('نوع التحديث: ','Policy: ')+mode.selectedOptions[0]?.textContent),...(deadline.value?[el('p',t('موعد الإلزام: ','Required from: ')+deadline.value.replace('T',' '))]:[]),...(available.value?[el('p',t('موعد الإتاحة: ','Available from: ')+available.value.replace('T',' '))]:[]),...(minimum.value!=='0'?[el('p',t('الحد الأدنى: ','Minimum version: ')+minimum.value)]:[]),...(stopped.checked?[el('p',t('تنبيه: التوزيع متوقف','Warning: distribution stopped'))]:[]),...(legacy.checked?[el('p',t('يشمل التطبيق الحالي (تحديث اختياري)','Includes current Android client (optional)'))]:[]),el('strong',content.title),el('p',selected?selected.versionName+(exmoreProduction()?' ('+selected.versionCode+')':'')+(selected.size?' · '+(selected.size/1048576).toFixed(2)+' MB':''):t('لم يُحدد إصدار','No release selected')),el('p',content.message),el('p',content.notes),el('p',platform.value==='web'?t('تحديث سريع للتطبيق','Quick app update'):t('تحديث الآن','Update now')));
     try{
       const postUpdate=postUpdateValue();
       if(postUpdate?.enabled)preview.append(el('strong',t('الجديد في هذا التحديث — بعد التثبيت','What is new — after installation')),el('p',postUpdate.body),...(postUpdate.developerIntro?[el('small',t('مقدمة شعار المطور مفعلة','Developer intro enabled'))]:[]));
