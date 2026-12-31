@@ -3,7 +3,7 @@ import datetime, hashlib, json, os, pathlib, subprocess, urllib.error, urllib.pa
 base='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/'
 root=pathlib.Path(os.environ['RUNNER_TEMP'])/'exmore-candidate'
 apk=root/'ExMore-4.4.7-vc103.apk'
-source='86caa7df36ffa4515a0f6f94055f73579716fa29'
+source='9dc11e56bdfb62c8fbd96f9fe581e2cdb30cd3ec'
 url='https://github.com/drkarimelshenawy/todo-shift-android/releases/download/v4.4.7-vc103-candidate/'+apk.name
 signer='aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9'
 assert (root/'SOURCE-COMMIT.txt').read_text().strip()==source
@@ -15,7 +15,7 @@ for vc in [100,102]:
     assert result['status']=='PASS' and result['baselineVersionCode']==vc and result['candidateVersionCode']==103 and result['syntheticMarkerRetained'] is True
     assert result['old']['uid']==result['new']['uid'] and result['old']['dataDir']==result['new']['dataDir']
 stats=json.loads((root/'JUNIT-SUMMARY.json').read_text())
-assert stats['tests']>0 and stats['failures']==stats['errors']==0
+assert stats['tests']>=707 and stats['failures']==stats['errors']==stats['skipped']==0
 def req(path,body=None,pre=None,optional=False):
     q=base+path+('?' + urllib.parse.urlencode(pre) if pre else '')
     req=urllib.request.Request(q,headers={'Authorization':'Bearer '+os.environ['GOOGLE_ACCESS_TOKEN'],'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode(),method='GET' if body is None else 'PATCH')
