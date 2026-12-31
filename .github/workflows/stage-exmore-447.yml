@@ -40,7 +40,7 @@ jobs:
               grep -Fx 'cceda9148a1c9686631b32ed4d5582430d08c7ce' "$out/SOURCE-COMMIT.txt"
               break
             fi
-            if status=$(gh api repos/drkarimelshenawy/todo-shift-android/actions/runs/52974088225 --jq 'if .status == "completed" then .conclusion else "pending" end' 2>/dev/null); then
+            if status=$(gh api repos/drkarimelshenawy/todo-shift-android/actions/runs/52974180843 --jq 'if .status == "completed" then .conclusion else "pending" end' 2>/dev/null); then
               case "$status" in pending|success) ;; *) echo "ExMore candidate workflow ended: $status"; exit 1;; esac
             fi
             sleep 30
