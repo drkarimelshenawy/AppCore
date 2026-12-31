@@ -1,0 +1,79 @@
+name: Prepare ExMore 4.4.7 vc103 only (no live update)
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/stage-exmore-447.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: exmore-draft-vc103
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require successful AppCore integration QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run watch 52874080922 -R "$GITHUB_REPOSITORY" --exit-status --interval 30
+          gh run view 52874080922 -R "$GITHUB_REPOSITORY" --json conclusion,headSha | jq -e '.conclusion=="success" and .headSha=="60ad7083e181d631b6246fcf3dba3da16089570f"'
+      - name: Wait for exact signed ExMore release and both upgrade checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url=https://github.com/drkarimelshenawy/todo-shift-android/releases/download/v4.4.7-vc103-candidate
+          out="$RUNNER_TEMP/exmore-candidate"
+          mkdir -p "$out"
+          for i in $(seq 1 130); do
+            if curl -fsSL --max-time 20 "$url/SOURCE-COMMIT.txt" -o "$out/SOURCE-COMMIT.txt"; then
+              grep -Fx '86caa7df36ffa4515a0f6f94055f73579716fa29' "$out/SOURCE-COMMIT.txt"
+              break
+            fi
+            if status=$(gh api repos/drkarimelshenawy/todo-shift-android/actions/runs/52874084771 --jq 'if .status == "completed" then .conclusion else "pending" end' 2>/dev/null); then
+              case "$status" in pending|success) ;; *) echo "ExMore candidate workflow ended: $status"; exit 1;; esac
+            fi
+            sleep 30
+          done
+          grep -Fx '86caa7df36ffa4515a0f6f94055f73579716fa29' "$out/SOURCE-COMMIT.txt"
+          for file in ExMore-4.4.7-vc103.apk SHA256SUMS JUNIT-SUMMARY.json UPGRADE-vc100.json UPGRADE-vc102.json; do
+            curl -fsSL --max-time 150 --retry 4 "$url/$file" -o "$out/$file"
+          done
+          (cd "$out"; sha256sum -c SHA256SUMS)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Attest exact APK and prepare ExMore draft only
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          OPERATIONS_CONFIRM: 'true'
+        run: |
+          set -euo pipefail
+          export APPCORE_AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt" APPCORE_APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          python3 tools/stage-exmore-447.py
