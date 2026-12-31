@@ -1,0 +1,47 @@
+name: Read-only ExMore vc103 rollback diagnostic
+on:
+  push:
+    branches: [feat/appcore-command-center]
+    paths: ['.github/workflows/diagnose-exmore-vc103-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  diagnose:
+    if: github.repository == 'drkarimelshenawy/AppCore' && github.ref == 'refs/heads/feat/appcore-command-center'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/316863421809/locations/global/workloadIdentityPools/appcore-github/providers/github
+          service_account: appcore-worker@appcore-2026.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Read ExMore records only; no writes
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.error
+          base='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/'
+          def get(path):
+              request=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+os.environ['GOOGLE_ACCESS_TOKEN']})
+              try:
+                  with urllib.request.urlopen(request,timeout=30) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  if e.code==404:return None
+                  raise
+          def show(path,d):
+              keys={'projectId','appId','platform','channel','revision','state','versionCode','versionName','version','code','sha256','url','mode','stopped','minimumVersion','verification','applicationId','size'}
+              data={k:next(iter(v.values())) for k,v in d.get('fields',{}).items() if k in keys} if d else None
+              print(path, json.dumps(data,ensure_ascii=False))
+          for path in ['simpleReleases/exmore_android_production','simpleReleaseDrafts/exmore_android_production','simpleReleases/exmore_android_pilot','simpleReleaseDrafts/exmore_android_pilot','publishedReleases/exmore','simpleApkAttestations/exmore_8d1967dd461063be6b1c75d36b366d2d19a700d57e8a8222c2a921e1480d8d56','exmorePostUpdateNotices/103']:
+              show(path,get(path))
+          for row in (get('simpleReleaseArchive/exmore_android_production/revisions?pageSize=100') or {}).get('documents',[]):
+              show(row['name'].rsplit('/',1)[-1],row)
+          PY
