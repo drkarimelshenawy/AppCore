@@ -54,3 +54,14 @@ test('ExMore 4.4.7 vc103 atomically writes only its own exact-build notice and r
  assert.equal(writes[1][1].versionName,'4.4.7');
  assert.equal(writes[1][1].projectId,'exmore');
 });
+
+test('ExMore live vc102 rejects same-name vc86, permits exact vc103 only in simulated transaction',async()=>{
+ const previous={projectId:'exmore',revision:18,versionCode:102,versionName:'4.4.6',sha256:'c'.repeat(64)};
+ const writes=[];
+ let candidate;
+ const api=centralReleaseStore({db:{},doc:(_, ...p)=>p.join('/'),getDoc:async()=>({exists:()=>true,data:()=>candidate}),runTransaction:async(_,fn)=>fn({get:async()=>({exists:()=>true,data:()=>previous}),set:(...x)=>writes.push(x)}),serverTimestamp:()=>0,assertOwner:()=>()=>{},publicOrigin:()=>true});
+ const input=vc=>{candidate={...verified,projectId:'exmore',applicationId:'com.exmore.app',versionCode:vc,versionName:'4.4.7',sha256:'d'.repeat(64),url:'https://github.com/drkarimelshenawy/todo-shift-android/releases/download/test-vc'+vc+'/ExMore.apk'};
+ return {...req,app:'exmore',url:candidate.url,sha256:candidate.sha256,versionCode:vc,expectedRevision:18}};
+ await assert.rejects(api('publish',input(86)),/Version rollback rejected/);assert.equal(writes.length,0);
+ await api('publish',input(103));assert.equal(writes.length,1);assert.equal(writes[0][0],'simpleReleases/exmore_android_production');assert.equal(writes[0][1].versionCode,103);
+});
