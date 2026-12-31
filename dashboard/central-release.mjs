@@ -1,4 +1,4 @@
-import {normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from './post-update-notice.mjs?v=2';
+import {normalizePostUpdateNotice,postUpdateRecord,postUpdateCollection} from './post-update-notice.mjs?v=exmore-103-1';
 import {normalizePresentation} from './release-presentation.mjs';
 import {canonicalProjectId} from './identity.mjs';
 import {validatePolicy} from './update-policy-v2.mjs';
@@ -94,7 +94,7 @@ export function centralReleaseStore({db, doc, getDoc, runTransaction, serverTime
       // Drafts cannot hide or replace an already distributed release.
       tx.set(target,record);
       // Save metadata atomically with the exact verified APK. A draft or emergency action never sends a post-update notice.
-      if(action==='publish'&&postUpdate)tx.set(doc(db,POST_UPDATE_COLLECTION,String(record.versionCode)),postUpdateRecord(record,postUpdate,serverTimestamp()));
+      if(action==='publish'&&postUpdate)tx.set(doc(db,postUpdateCollection(record.projectId),String(record.versionCode)),postUpdateRecord(record,postUpdate,serverTimestamp()));
       if(archive){if(priorArchive&&!priorArchived.exists())tx.set(priorArchive,previous);tx.set(doc(db,'simpleReleaseArchive',key,'revisions',String(record.revision)),record);}
       if (writesLegacy) tx.set(legacyRef,{
         appId:legacyKey, code:record.versionCode, version:record.versionName, url:record.url,

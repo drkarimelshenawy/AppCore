@@ -9,6 +9,7 @@ function selected(a){const v=Array.isArray(a.modules)?a.modules.filter(m=>Object
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function card(title,detail){const n=el('section',undefined,'card');n.append(el('h2',title),el('p',detail));return n;}
 const pages=[
+ ['licensing','التراخيص','Licensing','shield'],
  ['accounts','الحسابات المسجلة','Registered Accounts','shield'],
  ['updates','التحديثات','Updates','download'],['followup','المتابعة','Monitoring','pulse'],['advanced','الأدوات المتقدمة','Advanced tools','terminal'],['devices','الأجهزة والحسابات','Devices & Accounts','device'],['remote','التحكم عن بُعد','Remote controls','settings'],
  ['keepalive','حارس استمرارية الخدمات','Smart Active Keep-Alive','workflow'],
@@ -64,7 +65,7 @@ function heading(title,detail,english){const n=el('div',undefined,'page-heading'
 function grid(cards,cls='card-grid'){const n=el('div',undefined,cls);n.append(...cards.filter(Boolean));return n}
 function metric(label,value,ico,detail){const n=el('section',undefined,'card metric-card'),r=el('div',undefined,'metric-icon');r.append(el('p',label),icon(ico));n.append(r,el('div',String(value),'metric'),el('small',detail));return n}
 function sectionHeading(label){const n=el('div',undefined,'section-heading');n.append(el('h2',label));main.append(n);return n}
-const dailyNav=[['overview','الرئيسية'],['apps','التطبيقات'],['updates','التحديثات'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['followup','الخدمات'],['logs','سجل العمليات'],['settings','الإعدادات']];
+const dailyNav=[['licensing','التراخيص'],['overview','الرئيسية'],['apps','التطبيقات'],['updates','التحديثات'],['notifications','الإشعارات'],['devices','الأجهزة والحسابات'],['followup','الخدمات'],['logs','سجل العمليات'],['settings','الإعدادات']];
 function fold(title,...nodes){const d=el('details',undefined,'daily-fold');d.append(el('summary',title),...nodes.filter(Boolean));return d}
 function stack(nodes){const d=el('div',undefined,'daily-stack');d.append(...nodes.filter(Boolean));return d}
 function step(n,title,...nodes){const box=el('section',undefined,'daily-step'),h=el('div',undefined,'daily-step-heading');h.append(el('span',String(n),'daily-step-number'),el('h2',title));box.append(h,...nodes.filter(Boolean));return box}
@@ -373,7 +374,7 @@ function v2ReleasePanel(scopeApp){
  const eligible=apps.filter(a=>a.id===scopeApp&&['exmore','3al-tabloh','sona3','hatchtracker','cashtracker'].includes(a.id)&&permitted(a,'releases'));
  if(!eligible.length){root.replaceChildren(empty('لا توجد تطبيقات مخصصة للتحديثات.'));return root}
  const select=(entries,label)=>{const s=el('select');s.setAttribute('aria-label',label);for(const [value,text] of entries){const o=el('option',text);o.value=value;s.append(o)}return s};
- import('./release-manager.mjs?v=post-update-notice-2').then(({releaseManager})=>{
+ import('./release-manager.mjs?v=post-update-notice-exmore-2').then(({releaseManager})=>{
   if(!root.isConnected||!connected)return;
   if(typeof window.appcoreSimpleRelease!=='function'){root.replaceChildren(empty('اتصال إدارة التحديثات غير جاهز. أعد فتح القسم.'));return}
   root.replaceChildren(releaseManager({el,card,action,select,apps:eligible,scopeApp,fixedApp:true,api:(...a)=>window.appcoreSimpleRelease(...a),observedHistory:observedReleaseHistory,production:['https://appcore-2026.web.app','https://appcore-2026.firebaseapp.com'].includes(location.origin),verification:(...a)=>window.appcoreApkVerification(...a),stageApk:(...a)=>window.appcoreStageApk(...a),listRequests:(...a)=>window.appcoreApkRequests(...a),onNotify:id=>navigate(id,'notifications'),readNotice:(projectId,versionCode,id)=>window.appcoreBroadcastV2('readUpdate',{projectId,versionCode,id}),enableNotice:projectId=>window.appcoreBroadcastV2('enableUpdate',{projectId,confirm:true}),updateNotify:async(projectId,versionCode,resend=false)=>{const q=await window.appcoreBroadcastV2('queueUpdate',{projectId,versionCode,resend,confirm:true});if(q.status!=='queued'||(q.existing&&!resend))return q;return {...q,...await window.appcoreBroadcastV2('send',{projectId,id:q.id,confirm:true})}}}));
@@ -421,6 +422,7 @@ function show(key){active=key;updateMobileDock(key);main.replaceChildren();for(c
  }
  if(key==='keepalive'){main.append(connected?keepAlivePanel():empty('سجل الدخول بحساب المالك.'));return;}
  if(key==='monitor'){main.append(grid([publicHealthPanel(),healthSummary(),connected&&apps.some(x=>x.id==='sona3')?sona3AlertPanel():null]));return}
+ if(key==='licensing'){const selected=useAppPicker(key,x=>['cashtracker','exmore'].includes(x.id));if(!selected)return;const placeholder=card('التراخيص','جارٍ تحميل الوحدة…');main.append(placeholder);import('./licensing.mjs?v=license-exmore-phase1-1').then(({licensingPanel})=>{if(active==='licensing'&&placeholder.isConnected)placeholder.replaceWith(licensingPanel({el,card,action,connected,appName:selected.name||selected.id,request:(op,d)=>window.appcoreLicensing(op,d,selected.id)}));}).catch(()=>{if(placeholder.isConnected)placeholder.replaceChildren(el('p','تعذر تحميل وحدة التراخيص.'));});return}
  if(key==='settings'){main.append(settingsPanel(),fold('الأدوات الفنية',action('فتح الأدوات المتقدمة',()=>navigate('advanced')),action('التحكم عن بُعد',()=>navigate('remote')),action('التحليلات المتاحة',()=>navigate('analytics'))),connected?fold('حالة التكاملات الخارجية',externalStatusPanel()):empty('سجل الدخول لعرض التكاملات.'));return}
  if(!connected){main.append(empty('سجل الدخول بحساب الإدارة لفتح أدوات هذا القسم.'));return}
  const target=useAppPicker(key,key==='analytics'?x=>appTabs(x).some(([k])=>k==='analytics'):key==='notifications'?x=>supported(x)||permitted(x,'notifications'):key==='operations'?x=>appTabs(x).some(([k])=>k==='operations'):()=>true);if(!target)return;

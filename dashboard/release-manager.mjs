@@ -1,4 +1,4 @@
-import {postUpdateSupported,normalizePostUpdateNotice} from './post-update-notice.mjs?v=2';
+import {postUpdateSupported,normalizePostUpdateNotice} from './post-update-notice.mjs?v=exmore-103-1';
 import {distributionChoices} from './release-distribution.mjs';
 import {verificationStages,createVerificationFollower} from './apk-operation-state.mjs?v=operation-timeline-4';
 import {canonicalProjectId} from './identity.mjs';

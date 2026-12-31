@@ -191,3 +191,33 @@ test('CashTracker post-update notice automatically includes developer intro only
   assert.deepEqual(calls,['read','publish']);
  }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
 });
+
+test('ExMore vc103 post-update notice automatically includes developer intro only on verified publication',async()=>{
+ const oldFetch=globalThis.fetch,oldConfirm=globalThis.confirm;globalThis.confirm=()=>true;
+ const sha='d'.repeat(64),name='ExMore-4.4.7.apk',url='https://github.com/drkarimelshenawy/todo-shift-android/releases/download/synthetic-test/'+name;
+ globalThis.fetch=async()=>Response.json([{draft:false,prerelease:false,tag_name:'synthetic-test',assets:[{state:'uploaded',name,browser_download_url:url,digest:'sha256:'+sha,size:42}]}]);
+ const verified={projectId:'exmore',url,sha256:sha,size:42,versionCode:103,versionName:'4.4.7',applicationId:'com.exmore.app',signerSha256:'aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9'};
+ let published=null;const calls=[];
+ try{
+  const root=releaseManager({el,card,action,select,apps:[{id:'exmore',name:'ExMore',platforms:['android']}],scopeApp:'exmore',production:true,
+   api:async(op,input)=>{calls.push(op);if(op==='publish'){published=input;return {...verified,state:'published',mode:'optional',revision:1,stopped:false}}return null},
+   verification:async()=>({record:verified,status:'verified'})});
+  await flush();
+  const channel=find(root,n=>n.label==='نوع الإصدار');
+  const noticePanel=find(root,n=>n.tag==='label'&&n.textContent==='إرفاق إشعار ما بعد التحديث').parent;
+  assert.equal(noticePanel.hidden,true);
+  channel.value='production';await channel.onchange();await flush();
+  await button(root,'جلب إصدارات GitHub').onclick();
+  const list=find(root,n=>n.label==='الإصدار من GitHub');list.value='0';await list.onchange();
+  const label=find(root,n=>n.tag==='label'&&n.textContent==='إرفاق إشعار ما بعد التحديث');
+  const enabled=label.children[0]; assert.equal(enabled.disabled,false);assert.equal(!!enabled.checked,false);
+  const body=find(root,n=>n.placeholder==='اكتب الجديد الذي سيظهر بعد تثبيت الإصدار');
+  enabled.checked=true;enabled.events.input();assert.equal(body.hidden,false);
+  button(root,'معاينة التحديث').onclick();assert.equal(button(root,'اعتماد ونشر الإصدار').disabled,true);
+  body.value='تحديث تجريبي';body.events.input();assert.ok(!walk(root).some(n=>n.tag==='label'&&n.textContent==='عرض مقدمة شعار المطور'));
+  button(root,'معاينة التحديث').onclick();assert.equal(published,null);assert.ok(walk(root).some(n=>n.textContent==='تحديث تجريبي'));
+  await button(root,'اعتماد ونشر الإصدار').onclick();
+  assert.deepEqual(published.postUpdateNotice,{enabled:true,body:'تحديث تجريبي',developerIntro:true});
+  assert.deepEqual(calls,['read','read','publish']);
+ }finally{globalThis.fetch=oldFetch;globalThis.confirm=oldConfirm}
+});

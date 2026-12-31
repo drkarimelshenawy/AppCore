@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {postUpdateSupported,normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION} from '../dashboard/post-update-notice.mjs';
+import {postUpdateSupported,normalizePostUpdateNotice,postUpdateRecord,POST_UPDATE_COLLECTION,postUpdateCollection} from '../dashboard/post-update-notice.mjs';
 import {centralReleaseStore} from '../dashboard/central-release.mjs';
 import {cashtrackerSigner} from '../dashboard/apk-trust.mjs';
 
@@ -30,4 +30,27 @@ test('publication atomically stores exact-build note; preview/prepare and disabl
  assert.equal(writes[1][1].releaseRevision,writes[0][1].revision);
  assert.equal(writes[1][1].developerIntro,true);
  assert.ok(writes.every(x=>!x[0].includes('Jobs')));
+});
+
+test('ExMore version notes use a distinct exact-build collection and retain CashTracker scope',()=> {
+ assert.equal(postUpdateCollection('cashtracker'),POST_UPDATE_COLLECTION);
+ assert.equal(postUpdateCollection('exmore'),'exmorePostUpdateNotices');
+ assert.equal(postUpdateSupported('exmore','android','production'),true);
+ assert.equal(postUpdateSupported('exmore','android','pilot'),false);
+ const notice=normalizePostUpdateNotice({enabled:true,body:'ExMore'},'exmore','android','production');
+ const record=postUpdateRecord({...verified,projectId:'exmore',versionCode:103,versionName:'4.4.7',platform:'android',channel:'production',state:'published',revision:1},notice,0);
+ assert.equal(record.projectId,'exmore');assert.equal(record.versionCode,103);
+});
+
+test('ExMore 4.4.7 vc103 atomically writes only its own exact-build notice and release', async()=>{
+ const writes=[], build={...verified,projectId:'exmore',applicationId:'com.exmore.app',signerSha256:'aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9',versionCode:103,versionName:'4.4.7',url:'https://github.com/drkarimelshenawy/todo-shift-android/releases/download/synthetic-test/ExMore.apk'};
+ const api=centralReleaseStore({db:{},doc:(_, ...p)=>p.join('/'),getDoc:async()=>({exists:()=>true,data:()=>build}),runTransaction:async(_,fn)=>fn({get:async()=>({exists:()=>false}),set:(...x)=>writes.push(x)}),serverTimestamp:()=>0,assertOwner:()=>()=>{},publicOrigin:()=>true});
+ const input={...req,app:'exmore',versionCode:103,url:build.url,postUpdateNotice:{enabled:true,body:'synthetic vc103',developerIntro:true}};
+ await api('prepare',input);
+ assert.deepEqual(writes.map(w=>w[0]),['simpleReleaseDrafts/exmore_android_production']);
+ writes.length=0;
+ await api('publish',input);
+ assert.deepEqual(writes.map(w=>w[0]),['simpleReleases/exmore_android_production','exmorePostUpdateNotices/103']);
+ assert.equal(writes[1][1].versionName,'4.4.7');
+ assert.equal(writes[1][1].projectId,'exmore');
 });
