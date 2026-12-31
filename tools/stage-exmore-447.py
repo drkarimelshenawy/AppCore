@@ -3,16 +3,18 @@ import datetime, hashlib, json, os, pathlib, subprocess, urllib.error, urllib.pa
 base='https://firestore.googleapis.com/v1/projects/appcore-2026/databases/(default)/documents/'
 root=pathlib.Path(os.environ['RUNNER_TEMP'])/'exmore-candidate'
 apk=root/'ExMore-4.4.7-vc103.apk'
-source='9dc11e56bdfb62c8fbd96f9fe581e2cdb30cd3ec'
+source='cceda9148a1c9686631b32ed4d5582430d08c7ce'
 url='https://github.com/drkarimelshenawy/todo-shift-android/releases/download/v4.4.7-vc103-candidate/'+apk.name
 signer='aecf41e372d7204dacf6ebb93f02414b265c8d97fd5508023287aa2fc6da6ea9'
 assert (root/'SOURCE-COMMIT.txt').read_text().strip()==source
+assert (root/'TESTED-APP-SOURCE.txt').read_text().strip()=='9dc11e56bdfb62c8fbd96f9fe581e2cdb30cd3ec'
 sha=hashlib.sha256(apk.read_bytes()).hexdigest()
 size=apk.stat().st_size
 assert (root/'SHA256SUMS').read_text().split()==[sha,apk.name]
 for vc in [100,102]:
     result=json.loads((root/f'UPGRADE-vc{vc}.json').read_text())
-    assert result['status']=='PASS' and result['baselineVersionCode']==vc and result['candidateVersionCode']==103 and result['syntheticMarkerRetained'] is True
+    assert result['status']=='PASS' and result['baselineVersionCode']==vc and result['candidateVersionCode']==103 and result['syntheticMarkerRetained'] is True and result['syntheticDatabaseRecordsRetained'] is True
+    assert result['oldLaunch']['foregroundStableSeconds']>=10 and result['newLaunch']['foregroundStableSeconds']>=10
     assert result['old']['uid']==result['new']['uid'] and result['old']['dataDir']==result['new']['dataDir']
 stats=json.loads((root/'JUNIT-SUMMARY.json').read_text())
 assert stats['tests']>=707 and stats['failures']==stats['errors']==stats['skipped']==0

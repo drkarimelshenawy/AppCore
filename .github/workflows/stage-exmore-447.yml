@@ -37,16 +37,16 @@ jobs:
           mkdir -p "$out"
           for i in $(seq 1 130); do
             if curl -fsSL --max-time 20 "$url/SOURCE-COMMIT.txt" -o "$out/SOURCE-COMMIT.txt"; then
-              grep -Fx '9dc11e56bdfb62c8fbd96f9fe581e2cdb30cd3ec' "$out/SOURCE-COMMIT.txt"
+              grep -Fx 'cceda9148a1c9686631b32ed4d5582430d08c7ce' "$out/SOURCE-COMMIT.txt"
               break
             fi
-            if status=$(gh api repos/drkarimelshenawy/todo-shift-android/actions/runs/52879455706 --jq 'if .status == "completed" then .conclusion else "pending" end' 2>/dev/null); then
+            if status=$(gh api repos/drkarimelshenawy/todo-shift-android/actions/runs/52929292343 --jq 'if .status == "completed" then .conclusion else "pending" end' 2>/dev/null); then
               case "$status" in pending|success) ;; *) echo "ExMore candidate workflow ended: $status"; exit 1;; esac
             fi
             sleep 30
           done
-          grep -Fx '9dc11e56bdfb62c8fbd96f9fe581e2cdb30cd3ec' "$out/SOURCE-COMMIT.txt"
-          for file in ExMore-4.4.7-vc103.apk SHA256SUMS JUNIT-SUMMARY.json UPGRADE-vc100.json UPGRADE-vc102.json; do
+          grep -Fx 'cceda9148a1c9686631b32ed4d5582430d08c7ce' "$out/SOURCE-COMMIT.txt"
+          for file in ExMore-4.4.7-vc103.apk SHA256SUMS JUNIT-SUMMARY.json TESTED-APP-SOURCE.txt UPGRADE-vc100.json UPGRADE-vc102.json; do
             curl -fsSL --max-time 150 --retry 4 "$url/$file" -o "$out/$file"
           done
           (cd "$out"; sha256sum -c SHA256SUMS)
