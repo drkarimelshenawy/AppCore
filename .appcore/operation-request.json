@@ -1,6 +1,6 @@
 {
-  "operation": "broadcast",
-  "notificationId": "cd333059-1986-4c29-bdb3-7b9515d260cf",
+  "operation": "verifyapk",
+  "notificationId": "exmore_e8291237f20f45c7c4dafa3ab23f2ce42e65f26137d1ca487b51a8b3def74368",
   "confirm": true,
-  "invocation": "0aa46afc-0df3-4649-bd5f-9a01d1990581"
+  "invocation": "1edb9b8e-b1f2-4029-a265-7b4c6e49c74b"
 }
